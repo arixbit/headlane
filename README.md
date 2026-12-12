@@ -64,9 +64,20 @@ Early. What exists today:
   branch button opens the Branches popup: search, Recent / Local /
   Remote branches (upstream ahead/behind shown), and per-branch
   Checkout (remote checkout creates the tracking local branch),
-  New Branch from…, Rename…, Delete… (safe delete first; an
-  unmerged branch asks again before forcing; the current branch
-  cannot be deleted), Merge into Current and Rebase Current onto….
+  New Branch from…, Compare with Current, Show Diff with Working
+  Tree, Rename…, Delete… (safe delete first; an unmerged branch
+  asks again before forcing; the current branch cannot be
+  deleted), Merge into Current and Rebase Current onto…. The two
+  comparisons are read-only and live in the inspector, like
+  Compare with Local: Compare with Current diffs the branch tip
+  against the current branch tip — the net difference between the
+  branches as they stand, not a merge-base diff that would hide
+  what the current branch changed since the fork — with the
+  commit counts only in each branch beside it, and Show Diff with
+  Working Tree diffs the branch against the working tree,
+  uncommitted and untracked files included. Identical branches
+  say so instead of showing a blank inspector; ✕ or selecting
+  another commit leaves the comparison.
   A dirty tree that blocks checkout, and a conflicting merge or
   rebase, surface git's own error; conflicts stay visible in
   Changes under a Continue/Abort banner. Resolve Conflicts… (or
@@ -139,7 +150,8 @@ Early. What exists today:
   apply/pop with reinstate-index, drop, clear, branch from stash),
   and Log commit operations (checkout revision, tag, cherry-pick,
   revert, reset soft/mixed/hard/keep, message amend, compare with
-  the working tree, interactive rebase), remote management
+  the working tree, branch compare with current / with the
+  working tree, interactive rebase), remote management
   (define remote, fetch one remote, delete a remote branch,
   identity read), stash entries in the Log, and the merge tool's
   engine (conflict stages, marker parsing incl. diff3/CRLF,
@@ -153,10 +165,10 @@ Early. What exists today:
   PNGs are not pushed yet).
 
 The Rebased operation list is worked through. Remaining: the PNG
-icons, branch compare-with-current, and real-Mac verification.
+icons and real-Mac verification.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
-look, graph lane rendering, Branches popup and submenu feel,
+look, graph lane rendering, Branches popup, submenu and branch-compare inspector feel,
 Push/Update/Stash/Unstash dialog feel, Log context menu and its
 dialogs, interactive rebase dialog feel, merge tool three-pane
 look and chunk navigation, Log filter toolbar and search focus,

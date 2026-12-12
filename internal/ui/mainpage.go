@@ -12,8 +12,9 @@
 // rebase, and Fetch refreshes remote-tracking refs (sync.go).
 // The Log's Graph column draws real branch lanes (internal/graph).
 // The top-bar branch button opens the Branches popup (branches.go):
-// recent/local/remote branches with checkout, new, rename, delete,
-// merge and rebase, plus a Continue/Abort banner while an operation
+// recent/local/remote branches with checkout, new, compare with
+// current, show diff with working tree, rename, delete, merge and
+// rebase, plus a Continue/Abort banner while an operation
 // is in progress. The Log's commit context menu (logops.go) carries
 // checkout revision, new branch/tag, cherry-pick, revert, reset,
 // compare with local, edit commit message and copy revision number,
@@ -173,9 +174,22 @@ type App struct {
 	parentKind     string // "cherry-pick" or "revert"
 	parentTarget   git.Commit
 	parentChoice   *ui.Signal[int]
-	compareHash    *ui.Signal[string] // "" or the commit compared with local
-	compareFiles   []git.FileChange
-	opDetail       *ui.Signal[string] // rebase stop: "edit\x00<subject>", "break", or ""
+	// Compare mode hosted in the inspector (logops.go): the Log's
+	// Compare with Local, and the Branches popup's Compare with
+	// Current / Show Diff with Working Tree. compareHash is the
+	// old side's commit in every kind.
+	compareHash     *ui.Signal[string] // "" or the old side's commit
+	compareFiles    []git.FileChange
+	compareKind     string // "", "local", "branch", "branch-worktree"
+	compareRef      string // full branch ref, branch kinds only
+	compareName     string // branch display name, branch kinds only
+	compareCurrent  string // current tip hash, branch kinds only
+	compareTitle    *ui.Signal[string]
+	compareNote     *ui.Signal[string] // divergence counts, branch kinds
+	compareEntering bool               // first refresh of a compare; errors banner
+	compareEmpty    string             // detail line when nothing differs
+	compareSuffix   string             // "(vs local)", "(vs 'main')", …
+	opDetail        *ui.Signal[string] // rebase stop: "edit\x00<subject>", "break", or ""
 
 	// Interactive rebase dialog (rebase.go).
 	rebaseOpen     *ui.Signal[bool]
@@ -314,6 +328,8 @@ func NewApp(dir string) *App {
 		parentOpen:      ui.NewSignal(false),
 		parentChoice:    ui.NewSignal(1),
 		compareHash:     ui.NewSignal(""),
+		compareTitle:    ui.NewSignal(""),
+		compareNote:     ui.NewSignal(""),
 		opDetail:        ui.NewSignal(""),
 		rebaseOpen:      ui.NewSignal(false),
 		rebaseRows:      ui.NewSignalFunc[[]rebaseRow](nil, nil),
@@ -462,14 +478,17 @@ func (a *App) load() {
 			a.selected.Set("")
 		}
 	}
-	if a.compareHash.Peek() != "" {
-		if slices.ContainsFunc(commits, func(c git.Commit) bool {
-			return c.Hash == a.compareHash.Peek()
-		}) {
-			a.refreshCompare()
+	if a.compareKind != "" {
+		if a.compareKind == "local" && !slices.ContainsFunc(commits,
+			func(c git.Commit) bool { return c.Hash == a.compareHash.Peek() }) {
+			// The compared commit left the Log (reset, amend):
+			// compare mode has nothing to anchor to.
+			a.clearCompare()
 		} else {
-			a.compareHash.Set("")
-			a.compareFiles = nil
+			// Branch kinds re-resolve by ref, so a moved or
+			// deleted branch, or a new current branch, is
+			// reflected — or ends the compare with the error.
+			a.refreshCompare()
 		}
 	}
 }
@@ -756,14 +775,19 @@ func (a *App) current() git.Commit {
 // loadCommitFiles fills the Changes outline for the selected commit
 // and selects its first file, which in turn loads the diff.
 func (a *App) loadCommitFiles(hash string) {
-	if a.compareHash.Peek() != "" {
-		if hash == a.compareHash.Peek() {
+	if a.compareKind != "" {
+		// Staying on the compared commit (local), or on HEAD —
+		// the current side of a branch comparison — keeps the
+		// compare; selecting any other commit leaves it.
+		anchor := a.compareHash.Peek()
+		if a.compareKind != "local" && a.repo != nil {
+			anchor = a.repo.Head
+		}
+		if hash == anchor && hash != "" {
 			a.refreshCompare()
 			return
 		}
-		// Selecting another commit leaves compare mode.
-		a.compareHash.Set("")
-		a.compareFiles = nil
+		a.clearCompare()
 	}
 	a.commitFiles = nil
 	a.outline.Set(nil)
@@ -810,7 +834,7 @@ func (a *App) loadCommitFiles(hash string) {
 func (a *App) loadDiff() {
 	commit := a.current()
 	path := a.selectedFile.Peek()
-	if a.compareHash.Peek() != "" {
+	if a.compareKind != "" {
 		for i := range a.compareFiles {
 			if a.compareFiles[i].Path == path && a.repo != nil {
 				a.loadCompareDiff(&a.compareFiles[i])
@@ -819,7 +843,9 @@ func (a *App) loadDiff() {
 		}
 		a.diff.Old.Reset("")
 		a.diff.New.Reset("")
-		a.detailLine.Set("")
+		// No differing file selected: identical sides say so
+		// instead of showing a blank inspector.
+		a.detailLine.Set(a.compareEmpty)
 		return
 	}
 	var file *git.FileChange
@@ -1328,14 +1354,24 @@ func (a *App) changesOutline() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string {
-				if a.compareHash.Get() != "" {
-					return "Changes vs Local"
+				if title := a.compareTitle.Get(); title != "" {
+					return title
 				}
 				return "Changes"
 			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 			ui.Box().Style(s.Grow(1))
-			ui.Show(func() bool { return a.compareHash.Get() != "" }, func() {
-				ui.Button("✕ Compare").Key("compare-exit").Label("Exit compare with local").
+			ui.Show(func() bool { return a.compareTitle.Get() != "" }, func() {
+				ui.Button("✕ Compare").Key("compare-exit").
+					Label(func() string {
+						_ = a.compareTitle.Get() // re-label per kind
+						switch a.compareKind {
+						case "branch":
+							return "Exit compare with current"
+						case "branch-worktree":
+							return "Exit diff with working tree"
+						}
+						return "Exit compare with local"
+					}).
 					OnClick(a.exitCompare)
 			})
 			for _, tool := range []string{"◧", "↩", "▾"} {
@@ -1368,6 +1404,10 @@ func (a *App) detailsAndDiff() {
 		panelHeader("Commit Details")
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(3)).Children(func() {
 			ui.Text(func() string {
+				_ = a.compareTitle.Get() // depend on compare enter/exit
+				if a.compareKind == "branch" || a.compareKind == "branch-worktree" {
+					return a.compareTitle.Peek()
+				}
 				if c := a.current(); c.Hash != "" {
 					if a.compareHash.Get() == c.Hash {
 						return "Compare " + c.Short + " with Local — " + c.Subject
@@ -1377,6 +1417,10 @@ func (a *App) detailsAndDiff() {
 				return "Select a commit to view Changes"
 			}).Style(s.FontSize(13), s.FontWeight(s.Bold), oneLine)
 			ui.Text(func() string {
+				_ = a.compareTitle.Get() // depend on compare enter/exit
+				if a.compareKind == "branch" || a.compareKind == "branch-worktree" {
+					return a.compareNote.Get()
+				}
 				c := a.current()
 				if c.Hash == "" {
 					return ""
@@ -1384,7 +1428,11 @@ func (a *App) detailsAndDiff() {
 				return fmt.Sprintf("%s  ·  %s  ·  %s", c.Short, c.Author,
 					c.Date.Local().Format("2006-01-02 15:04"))
 			}).Style(s.FontSize(11), muted, oneLine)
-			ui.Show(func() bool { return a.current().Body != "" }, func() {
+			ui.Show(func() bool {
+				_ = a.compareTitle.Get() // depend on compare enter/exit
+				return a.current().Body != "" &&
+					a.compareKind != "branch" && a.compareKind != "branch-worktree"
+			}, func() {
 				ui.Text(func() string { return a.current().Body }).
 					Style(s.FontSize(11), muted)
 			})

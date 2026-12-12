@@ -398,40 +398,120 @@ func (a *App) copyRevisions(targets []git.Commit) {
 	})
 }
 
-// --- compare with local
+// --- compare mode (inspector-hosted)
 
-// enterCompare hosts IntelliJ's Compare with Local in the inspector:
-// the Changes outline lists commit-vs-working-tree files and the
-// diff's new side is the file on disk. Selecting another commit or
-// the header's ✕ leaves compare mode.
+// Compare mode hosts three IntelliJ comparisons in the inspector,
+// all with the compared thing as the old side and the current
+// state as the new side: the Log's Compare with Local (a commit
+// against the working tree), and the Branches popup's Compare with
+// Current (a branch tip against the current branch tip) and Show
+// Diff with Working Tree (a branch against the working tree,
+// uncommitted and untracked included). The Changes outline lists
+// the differing files; ✕ or selecting another commit leaves the
+// mode. Everything here is read-only.
+
+// enterCompare is Compare with Local for commit c.
 func (a *App) enterCompare(c git.Commit) {
+	a.compareKind = "local"
+	a.compareRef, a.compareName, a.compareCurrent = "", "", ""
+	a.compareTitle.Set("Changes vs Local")
+	a.compareNote.Set("")
+	a.compareEmpty = "No differences between " + c.Short + " and the working tree."
+	a.compareSuffix = "(vs local)"
 	a.compareHash.Set(c.Hash)
+	a.selectedFile.Set("")
 	a.selected.Set(c.Hash)
+	a.compareEntering = true
 	a.refreshCompare()
+	a.compareEntering = false
+}
+
+// enterBranchCompare is Compare with Current (workingTree false)
+// or Show Diff with Working Tree (true) for the branch at ref.
+// Selection lands on HEAD, the current side; selecting another
+// commit or ✕ leaves the compare.
+func (a *App) enterBranchCompare(ref, name string, workingTree bool) {
+	if a.repo == nil {
+		return
+	}
+	a.compareKind = "branch"
+	if workingTree {
+		a.compareKind = "branch-worktree"
+	}
+	a.compareRef, a.compareName = ref, name
+	a.compareHash.Set("") // not established until refresh succeeds
+	a.selectedFile.Set("")
+	a.compareEntering = true
+	a.refreshCompare()
+	a.compareEntering = false
+	if a.compareKind == "" {
+		return // refresh failed and said why; no compare entered
+	}
+	a.opStatus.Set(a.compareTitle.Peek())
+	if a.repo.Head != "" {
+		a.selected.Set(a.repo.Head)
+	}
+}
+
+func (a *App) clearCompare() {
+	a.compareKind = ""
+	a.compareRef, a.compareName, a.compareCurrent = "", "", ""
+	a.compareEmpty, a.compareSuffix = "", ""
+	a.compareHash.Set("")
+	a.compareTitle.Set("")
+	a.compareNote.Set("")
+	a.compareFiles = nil
 }
 
 func (a *App) exitCompare() {
-	if a.compareHash.Peek() == "" {
+	if a.compareKind == "" {
 		return
 	}
-	a.compareHash.Set("")
-	a.compareFiles = nil
+	a.clearCompare()
 	a.loadCommitFiles(a.selected.Peek())
 }
 
-// refreshCompare reloads the compare file list (the working tree is
-// mutable, unlike a commit's files), keeping the selected file when
-// it still differs.
+// refreshCompare reloads the compare file list (the working tree
+// and branch tips are mutable, unlike a commit's files), keeping
+// the selected file when it still differs. A branch that vanished
+// or a current branch that lost its commit ends the compare and
+// puts the inspector back on the selected commit — never a stale
+// file list. Failing to enter banners the error; a compare that
+// ends under a later refresh does so quietly.
 func (a *App) refreshCompare() {
-	hash := a.compareHash.Peek()
-	if hash == "" || a.repo == nil {
+	if a.compareKind == "" || a.repo == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
-	files, err := a.repo.CompareFiles(ctx, hash)
+	var files []git.FileChange
+	var err error
+	switch a.compareKind {
+	case "local":
+		files, err = a.repo.CompareFiles(ctx, a.compareHash.Peek())
+	default: // branch, branch-worktree
+		var got git.BranchCompare
+		got, err = a.repo.CompareBranch(ctx, a.compareRef,
+			a.compareKind == "branch-worktree")
+		if err == nil {
+			files = got.Files
+			a.compareHash.Set(got.BranchHead)
+			a.compareCurrent = got.CurrentHead
+			a.describeBranchCompare(got)
+		}
+	}
 	if err != nil {
-		a.errMsg.Set(err.Error())
+		entering := a.compareEntering
+		a.clearCompare()
+		if !entering {
+			// A refresh found the compare gone (its branch was
+			// deleted, say): end it quietly, the operation that
+			// caused it already reported itself.
+			a.opStatus.Set("Compare ended: " + err.Error())
+		} else {
+			a.errMsg.Set(err.Error())
+		}
+		a.loadCommitFiles(a.selected.Peek())
 		return
 	}
 	a.compareFiles = files
@@ -456,8 +536,44 @@ func (a *App) refreshCompare() {
 	a.loadDiff()
 }
 
+// describeBranchCompare sets the inspector title, the divergence
+// note and the empty/suffix lines for a branch comparison. The
+// current side is named as it stands now, so a compare refreshed
+// after a checkout never claims the old current branch.
+func (a *App) describeBranchCompare(got git.BranchCompare) {
+	current := a.currentBranch()
+	if current == "" {
+		if got.CurrentHead != "" {
+			current = "detached HEAD " + shortHash(got.CurrentHead)
+		} else {
+			current = "current branch"
+		}
+	}
+	if got.WorkingTree {
+		a.compareTitle.Set("'" + got.Branch + "' vs Working Tree")
+		a.compareEmpty = "No differences between '" + got.Branch +
+			"' and the working tree."
+		a.compareSuffix = "(vs working tree)"
+	} else {
+		a.compareTitle.Set("Compare '" + got.Branch + "' with '" + current + "'")
+		a.compareEmpty = "No file differences between '" + got.Branch +
+			"' and '" + current + "'."
+		a.compareSuffix = "(vs '" + current + "')"
+	}
+	if got.CurrentHead == "" {
+		a.compareNote.Set("HEAD has no commit yet; " +
+			"the working tree includes uncommitted and untracked files")
+		return
+	}
+	a.compareNote.Set(fmt.Sprintf(
+		"%d commit(s) only in '%s' · %d only in '%s'",
+		got.OnlyInBranch, got.Branch, got.OnlyInCurrent, current))
+}
+
 // loadCompareDiff is loadDiff's compare-mode half: old side at the
-// compared commit, new side from the working tree.
+// compared commit/branch tip, new side from the current branch tip
+// (Compare with Current) or the working tree (the other two).
+// Binary and over-4MB files say so instead of rendering.
 func (a *App) loadCompareDiff(file *git.FileChange) {
 	hash := a.compareHash.Peek()
 	if file.Binary {
@@ -477,7 +593,12 @@ func (a *App) loadCompareDiff(file *git.FileChange) {
 		a.errMsg.Set(err.Error())
 		return
 	}
-	newText, _, err := a.repo.WorktreeFile(file.Path)
+	var newText string
+	if a.compareKind == "branch" {
+		newText, _, err = a.repo.FileAt(ctx, a.compareCurrent, file.Path)
+	} else {
+		newText, _, err = a.repo.WorktreeFile(file.Path)
+	}
 	if err != nil {
 		a.errMsg.Set(err.Error())
 		return
@@ -501,7 +622,12 @@ func (a *App) loadCompareDiff(file *git.FileChange) {
 		a.diff.Old.SetLanguage(lang)
 		a.diff.New.SetLanguage(lang)
 	}
-	a.detailLine.Set(fmt.Sprintf("%s  +%d −%d  (vs local)", file.Path, file.Added, file.Deleted))
+	suffix := a.compareSuffix
+	if suffix == "" {
+		suffix = "(vs local)"
+	}
+	a.detailLine.Set(fmt.Sprintf("%s  +%d −%d  %s",
+		file.Path, file.Added, file.Deleted, suffix))
 }
 
 // --- dialogs

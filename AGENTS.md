@@ -61,11 +61,17 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   side-choice only with the reason shown. MyGo beta.11 editor has
   ScrollTo/SetScrollY but no scroll-change callback, so free
   scrolling is NOT mirrored across panes — Next/Previous Conflict
-  scrolls all three. (Search/settings/remotes/stash-in-Log are done: Log toolbar Branch/User/Date filters + text search (Cmd/Ctrl+F focuses; filtered graph is nodes-only), Settings persists update-method default + protected branches (warn inside force-push/hard-reset/delete/interactive-rebase confirms) to OS config dir headlane/settings.json (HEADLANE_CONFIG overrides; corrupt=defaults; atomic save), identity read-only, Define Remote from Push no-remote state and Settings (optional fetch, duplicate verbatim, Push reopens), Delete Remote Branch in remote submenu (confirmed, protected warning), stash rows in Log above base with StashRef label, parents trimmed to base, Apply/Pop/Drop context menu re-resolving ref by hash. Branch compare-with-current is still not done.) (Branches popup is done: top-bar branch button ->
+  scrolls all three. (Search/settings/remotes/stash-in-Log are done: Log toolbar Branch/User/Date filters + text search (Cmd/Ctrl+F focuses; filtered graph is nodes-only), Settings persists update-method default + protected branches (warn inside force-push/hard-reset/delete/interactive-rebase confirms) to OS config dir headlane/settings.json (HEADLANE_CONFIG overrides; corrupt=defaults; atomic save), identity read-only, Define Remote from Push no-remote state and Settings (optional fetch, duplicate verbatim, Push reopens), Delete Remote Branch in remote submenu (confirmed, protected warning), stash rows in Log above base with StashRef label, parents trimmed to base, Apply/Pop/Drop context menu re-resolving ref by hash.) (Branches popup is done: top-bar branch button ->
   PopoverMenuButton with search field, Recent/Local/Remote sections,
   per-branch submenu; merge/rebase conflicts leave a Continue/Abort
-  banner, Mark as Resolved on the conflicted checkbox. Branch
-  compare-with-current is not done; delete-remote-branch is.)
+  banner, Mark as Resolved on the conflicted checkbox.
+  Compare with Current and Show Diff with Working Tree are done
+  in the same submenu (local and remote): read-only, hosted in
+  the inspector like Compare with Local, tip-against-tip (not
+  merge-base — that would hide the current branch's post-fork
+  changes) with only-in-each commit counts, working-tree form
+  includes uncommitted/untracked; ✕ or selecting another commit
+  exits, deleting the compared branch ends it quietly.)
   (Push…/Update Project… dialogs and Fetch are done: editable
   remote/target, ahead-commit list, explicit set-upstream checkbox,
   Push Tags none/all/current, Force Push… = --force-with-lease

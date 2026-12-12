@@ -243,3 +243,233 @@ func TestMergeConflictResolveMarkContinue(t *testing.T) {
 		t.Errorf("HEAD should be the merge commit; commits=%+v", a.commits.Peek())
 	}
 }
+
+// Compare with Current from the Branches popup: diverged branches
+// list tip-against-tip files in the inspector with divergence
+// counts, the diff's old side is the branch and the new side the
+// current branch, and ✕ / selecting another commit leaves it.
+func TestCompareWithCurrentFromPopup(t *testing.T) {
+	dir := makeBranchRepo(t) // feature: +feature.txt, on main
+	writeFile(t, dir, "main.txt", "main\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "main commit")
+
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if err := tt.Click("Branch main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("feature"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"Compare with Current", "Show Diff with Working Tree",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("submenu missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Compare with Current"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("compare error: %s", a.errMsg.Peek())
+	}
+	for _, want := range []string{
+		"Compare 'feature' with 'main'",
+		"1 commit(s) only in 'feature' · 1 only in 'main'",
+		"feature.txt", "main.txt",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("compare inspector missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if a.compareKind != "branch" || a.selected.Peek() != a.repo.Head {
+		t.Errorf("kind=%q selected=%q, want branch compare anchored on HEAD",
+			a.compareKind, a.selected.Peek())
+	}
+	// feature.txt exists on feature (old) and not on main (new).
+	if a.selectedFile.Peek() != "feature.txt" {
+		t.Fatalf("selectedFile = %q, want feature.txt", a.selectedFile.Peek())
+	}
+	if got := a.diff.Old.String(); got != "feature\n" {
+		t.Errorf("diff old = %q, want feature side", got)
+	}
+	if got := a.diff.New.String(); got != "" {
+		t.Errorf("diff new = %q, want absent on main", got)
+	}
+	if !strings.Contains(a.detailLine.Peek(), "(vs 'main')") {
+		t.Errorf("detailLine = %q, want vs-main suffix", a.detailLine.Peek())
+	}
+	// main.txt is the mirror image.
+	a.selectedFile.Set("main.txt")
+	tt.Frame()
+	if a.diff.Old.String() != "" || a.diff.New.String() != "main\n" {
+		t.Errorf("main.txt diff = %q -> %q, want added on main",
+			a.diff.Old.String(), a.diff.New.String())
+	}
+
+	// ✕ leaves the compare and the inspector is HEAD's files again.
+	if err := tt.Click("✕ Compare"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.compareKind != "" || a.compareTitle.Peek() != "" {
+		t.Errorf("after ✕ kind=%q title=%q, want compare cleared",
+			a.compareKind, a.compareTitle.Peek())
+	}
+	if a.selectedFile.Peek() != "main.txt" {
+		t.Errorf("selectedFile = %q after exit, want HEAD commit's main.txt",
+			a.selectedFile.Peek())
+	}
+
+	// Re-enter, then selecting another commit leaves it too.
+	a.enterBranchCompare("refs/heads/feature", "feature", false)
+	tt.Frame()
+	if a.compareKind != "branch" {
+		t.Fatal("re-entering compare failed")
+	}
+	for _, c := range a.commits.Peek() {
+		if c.Hash != a.repo.Head {
+			a.selected.Set(c.Hash)
+			break
+		}
+	}
+	tt.Frame()
+	if a.compareKind != "" {
+		t.Error("selecting another commit should exit branch compare")
+	}
+}
+
+// Show Diff with Working Tree includes uncommitted and untracked
+// files; Compare with Current on identical tips is an explicit
+// empty state, not a blank inspector.
+func TestShowDiffWithWorkingTreeAndIdentical(t *testing.T) {
+	dir := makeBranchRepo(t)
+	writeFile(t, dir, "README.md", "# demo\n\ndirty\n")
+	writeFile(t, dir, "scratch.txt", "scratch\n")
+	runGit(t, dir, "branch", "twin", "main")
+
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.enterBranchCompare("refs/heads/feature", "feature", true)
+	tt.Frame()
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("worktree diff error: %s", a.errMsg.Peek())
+	}
+	paths := map[string]bool{}
+	for _, f := range a.compareFiles {
+		paths[f.Path] = true
+	}
+	for _, want := range []string{"feature.txt", "README.md", "scratch.txt"} {
+		if !paths[want] {
+			t.Errorf("worktree diff files = %+v, want %s", a.compareFiles, want)
+		}
+	}
+	if !tt.HasText("'feature' vs Working Tree") {
+		t.Errorf("title missing; texts=%q", tt.Texts())
+	}
+	a.selectedFile.Set("README.md")
+	tt.Frame()
+	if !strings.Contains(a.diff.New.String(), "dirty") {
+		t.Errorf("diff new = %q, want dirty working-tree content", a.diff.New.String())
+	}
+	if !strings.Contains(a.detailLine.Peek(), "(vs working tree)") {
+		t.Errorf("detailLine = %q, want working-tree suffix", a.detailLine.Peek())
+	}
+	// Read-only: dirty and untracked files are exactly as they were.
+	data, _ := os.ReadFile(filepath.Join(dir, "README.md"))
+	if string(data) != "# demo\n\ndirty\n" {
+		t.Errorf("README = %q after compare, want untouched dirty content", data)
+	}
+
+	a.enterBranchCompare("refs/heads/twin", "twin", false)
+	tt.Frame()
+	if len(a.compareFiles) != 0 {
+		t.Errorf("identical compare files = %+v, want none", a.compareFiles)
+	}
+	if !tt.HasText("Compare 'twin' with 'main'") ||
+		!tt.HasText("0 commit(s) only in 'twin' · 0 only in 'main'") {
+		t.Errorf("identical compare header missing; texts=%q", tt.Texts())
+	}
+	if !strings.Contains(a.detailLine.Peek(), "No file differences") {
+		t.Errorf("detailLine = %q, want explicit empty state", a.detailLine.Peek())
+	}
+}
+
+// A remote branch compares from its submenu the same way, by its
+// remote-tracking ref.
+func TestCompareRemoteBranchFromPopup(t *testing.T) {
+	dir := makeBranchRepo(t)
+	remote := t.TempDir()
+	runGit(t, remote, "init", "--bare", "-b", "main")
+	runGit(t, dir, "remote", "add", "origin", remote)
+	runGit(t, dir, "push", "origin", "main", "feature")
+	runGit(t, dir, "branch", "-D", "feature")
+
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if err := tt.Click("Branch main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("origin/feature"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Compare with Current") ||
+		!tt.HasText("Show Diff with Working Tree") ||
+		!tt.HasText("Delete Remote Branch…") {
+		t.Fatalf("remote submenu incomplete; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Compare with Current"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("remote compare error: %s", a.errMsg.Peek())
+	}
+	if !tt.HasText("Compare 'origin/feature' with 'main'") ||
+		!tt.HasText("1 commit(s) only in 'origin/feature' · 0 only in 'main'") {
+		t.Errorf("remote compare header missing; texts=%q", tt.Texts())
+	}
+	paths := map[string]bool{}
+	for _, f := range a.compareFiles {
+		paths[f.Path] = true
+	}
+	if !paths["feature.txt"] {
+		t.Errorf("remote compare files = %+v, want feature.txt", a.compareFiles)
+	}
+}
+
+// Deleting the branch being compared ends the compare quietly on
+// the reload — no error banner for a state the user just chose.
+func TestDeletingComparedBranchEndsCompare(t *testing.T) {
+	dir := makeBranchRepo(t)
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.enterBranchCompare("refs/heads/feature", "feature", false)
+	tt.Frame()
+	if a.compareKind != "branch" {
+		t.Fatal("compare not entered")
+	}
+	a.openDelete("feature", false)
+	a.doDelete()
+	waitIdle(t, tt, a)
+	if !a.deleteForce {
+		t.Fatal("unmerged feature should ask before force delete")
+	}
+	a.doDelete()
+	waitIdle(t, tt, a)
+	tt.Frame()
+	if a.compareKind != "" {
+		t.Errorf("compareKind = %q after deleting compared branch, want ended",
+			a.compareKind)
+	}
+	if a.errMsg.Peek() != "" {
+		t.Errorf("errMsg = %q, want no banner", a.errMsg.Peek())
+	}
+}

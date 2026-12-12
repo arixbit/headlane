@@ -14,8 +14,12 @@ import (
 // The Branches popup, Rebased/IntelliJ shape: the top-bar branch
 // button opens it, a search field filters, Recent / Local Branches /
 // Remote Branches sections list branches, and each branch carries
-// its operations as a submenu — Checkout, New Branch from…, Rename…,
-// Delete…, Merge into Current, Rebase Current onto…. Remote checkout
+// its operations as a submenu — Checkout, New Branch from…,
+// Compare with Current, Show Diff with Working Tree, Rename…,
+// Delete…, Merge into Current, Rebase Current onto…. The two
+// comparisons are read-only and hosted in the inspector
+// (logops.go): tip against the current tip, or against the
+// working tree with uncommitted changes included. Remote checkout
 // creates the tracking local branch. Nothing here stashes, discards
 // or forces silently: a dirty-tree refusal is git's error in the
 // banner, an unmerged delete asks again before forcing, and a
@@ -139,6 +143,17 @@ func (a *App) localBranchItem(m *ui.Menu, b git.Branch, current, idPrefix string
 		sub.Item("New Branch from '" + b.Name + "'…").
 			ID(idPrefix + b.Name + ":new").
 			OnClick(func() { a.openNewBranch(b.Name) })
+		sub.Item("Compare with Current").ID(idPrefix + b.Name + ":compare").
+			Disabled(b.Current).
+			Tooltip(compareCurrentTooltip(b.Current)).
+			OnClick(func() {
+				a.enterBranchCompare("refs/heads/"+b.Name, b.Name, false)
+			})
+		sub.Item("Show Diff with Working Tree").
+			ID(idPrefix + b.Name + ":diff-worktree").
+			OnClick(func() {
+				a.enterBranchCompare("refs/heads/"+b.Name, b.Name, true)
+			})
 		sub.Item("Rename…").ID(idPrefix + b.Name + ":rename").
 			OnClick(func() { a.openRename(b.Name) })
 		sub.Item("Delete…").ID(idPrefix + b.Name + ":delete").Danger().
@@ -167,6 +182,15 @@ func (a *App) remoteBranchItem(m *ui.Menu, rb git.RemoteBranch, current string) 
 		sub.Item("New Branch from '" + rb.Name + "'…").
 			ID("remote:" + rb.Name + ":new").
 			OnClick(func() { a.openNewBranch(rb.Name) })
+		sub.Item("Compare with Current").ID("remote:" + rb.Name + ":compare").
+			OnClick(func() {
+				a.enterBranchCompare("refs/remotes/"+rb.Name, rb.Name, false)
+			})
+		sub.Item("Show Diff with Working Tree").
+			ID("remote:" + rb.Name + ":diff-worktree").
+			OnClick(func() {
+				a.enterBranchCompare("refs/remotes/"+rb.Name, rb.Name, true)
+			})
 		sub.Separator()
 		sub.Item(mergeLabel(rb.Name, current)).ID("remote:" + rb.Name + ":merge").
 			Disabled(current == "").
@@ -179,6 +203,13 @@ func (a *App) remoteBranchItem(m *ui.Menu, rb git.RemoteBranch, current string) 
 			Danger().Tooltip("Deletes '" + rb.Short + "' on '" + rb.Remote + "' itself").
 			OnClick(func() { a.openDeleteRemote(rb) })
 	}).ID("remote:" + rb.Name)
+}
+
+func compareCurrentTooltip(current bool) string {
+	if current {
+		return "This is the current branch"
+	}
+	return ""
 }
 
 func deleteTooltip(current bool) string {
