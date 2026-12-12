@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -34,11 +35,27 @@ func (r ExecRunner) Run(ctx context.Context, dir string, args ...string) ([]byte
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
+	// A GUI has no terminal to prompt on: credential helpers still
+	// run, but git must fail with its error instead of hanging on a
+	// prompt nobody can see. Stdin stays /dev/null for the same
+	// reason (hooks and editors get EOF, not a freeze).
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		// Git splits its story across both streams — a rejected
+		// push explains itself on stderr, a pull conflict and a
+		// failing hook on stdout — so the error carries both,
+		// verbatim, rather than whichever half happened to land
+		// on stderr.
 		msg := strings.TrimSpace(stderr.String())
+		if out := strings.TrimSpace(stdout.String()); out != "" && out != msg {
+			if msg != "" {
+				msg += "\n"
+			}
+			msg += out
+		}
 		if msg == "" {
 			msg = err.Error()
 		}

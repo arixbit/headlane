@@ -28,7 +28,7 @@ the product definition, not a reference.
 
 ## Status
 
-Early, read-only. What exists today:
+Early. What exists today:
 
 - `cmd/headlane` — app entry point: `headlane [repository-path]`,
   current directory by default.
@@ -37,15 +37,21 @@ Early, read-only. What exists today:
   project tree with status badges, and the selected commit's files
   and diff in the inspector. Opening a non-repository or an empty
   repository shows that state plainly; there is no placeholder data.
-  Commit/stage/push controls are present but disabled until those
-  operations are wired.
-- `internal/git` — read-only engine: open a repository, read Log,
-  status, branches, a commit's files and file contents through the
-  system git CLI, with tests against real repositories.
+  The write operations work the Rebased way: a Changes checkbox
+  stages/unstages that file (unversioned files included), Commit
+  commits exactly the checked files, and Commit and Push…, Push and
+  Update run real git against the branch's upstream, off the UI
+  thread. A rejected push, a pull conflict, or a missing upstream
+  shows git's own error; nothing is forced or discarded. Search,
+  settings and the branch graph lanes are still disabled/placeholder.
+- `internal/git` — engine over the system git CLI: open a
+  repository, read Log/status/branches/a commit's files, and stage,
+  unstage, commit, push and pull, with tests against real
+  repositories and a bare remote.
 - `resources/` — app icons, light and dark.
 
-Next: work through the Rebased operation list (commit/stash, branch
-operations, merge tool, interactive rebase).
+Next: work through the Rebased operation list (stash, branch
+operations, merge tool, interactive rebase, branch graph lanes).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look. That check comes before any release claim.

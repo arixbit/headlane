@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -42,6 +43,9 @@ func makeRepo(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-b", "main")
+	// Local identity: engine commits use the repo's own config.
+	runGit(t, dir, "config", "user.name", "alice")
+	runGit(t, dir, "config", "user.email", "alice@example.com")
 	writeFile(t, dir, "internal/git/git.go", "package git\n")
 	writeFile(t, dir, "README.md", "# demo\n")
 	runGit(t, dir, "add", ".")
@@ -170,5 +174,157 @@ func TestBuildTreeAndOutline(t *testing.T) {
 	}
 	if got := kids[0].kids[0].kids[0].path; got != "internal/git/git.go" {
 		t.Fatalf("nested path = %q", got)
+	}
+}
+
+// waitIdle pumps frames until the running write operation finishes
+// and its completion has been applied on the UI thread.
+func waitIdle(t *testing.T, tt *ui.Tester, a *App) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for a.busy.Peek() {
+		if time.Now().After(deadline) {
+			t.Fatal("operation never finished")
+		}
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	tt.Frame()
+}
+
+func TestCheckboxStagesAndUnstages(t *testing.T) {
+	a := NewApp(makeRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if !tt.HasText("Check files to commit") {
+		t.Errorf("commit hint missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Stage README.md"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("stage error: %s", a.errMsg.Peek())
+	}
+	if !a.checkedSignal("README.md").Peek() {
+		t.Error("README.md box should be checked after staging")
+	}
+	if got := a.stagedCount(); got != 1 {
+		t.Errorf("stagedCount = %d, want 1", got)
+	}
+	if !tt.HasText("Write a commit message") {
+		t.Errorf("hint should now ask for a message; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Stage README.md"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.checkedSignal("README.md").Peek() || a.stagedCount() != 0 {
+		t.Error("README.md should be unstaged after second click")
+	}
+}
+
+func TestUntrackedCheckboxAdds(t *testing.T) {
+	a := NewApp(makeRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if err := tt.Click("Stage notes.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if len(a.untracked.Peek()) != 0 {
+		t.Errorf("untracked = %+v, want none after adding notes.txt", a.untracked.Peek())
+	}
+	found := false
+	for _, c := range a.tracked.Peek() {
+		if c.Path == "notes.txt" && c.Index == 'A' {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("tracked = %+v, want notes.txt as staged addition", a.tracked.Peek())
+	}
+}
+
+func TestCommitFlow(t *testing.T) {
+	a := NewApp(makeRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if err := tt.Click("Stage README.md"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	a.msg.Set("third commit")
+	tt.Frame()
+	if ok, _ := a.commitState(); !ok {
+		t.Fatal("commit should be enabled with a checked file and a message")
+	}
+	a.doCommit()
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("commit error: %s", a.errMsg.Peek())
+	}
+	commits := a.commits.Peek()
+	if len(commits) != 3 || commits[0].Subject != "third commit" {
+		t.Fatalf("commits = %+v, want third commit on top", commits)
+	}
+	if a.selected.Peek() != commits[0].Hash {
+		t.Error("new commit should be selected in the Log")
+	}
+	if a.msg.Peek() != "" {
+		t.Error("message should clear after a successful commit")
+	}
+	if len(a.tracked.Peek()) != 0 || len(a.untracked.Peek()) != 1 {
+		t.Errorf("tracked=%+v untracked=%+v, want only untracked notes.txt left",
+			a.tracked.Peek(), a.untracked.Peek())
+	}
+	if !strings.Contains(a.opStatus.Peek(), "Committed") {
+		t.Errorf("opStatus = %q, want a committed note", a.opStatus.Peek())
+	}
+}
+
+func TestCommitAndPushFailureKeepsCommit(t *testing.T) {
+	a := NewApp(makeRepo(t)) // no remote: push must fail, commit must land
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if err := tt.Click("Stage README.md"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	a.msg.Set("third commit")
+	tt.Frame()
+	if err := tt.Click("Commit and Push…"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if !strings.Contains(a.errMsg.Peek(), "push failed") {
+		t.Fatalf("errMsg = %q, want it to say the push failed", a.errMsg.Peek())
+	}
+	if len(a.commits.Peek()) != 3 {
+		t.Errorf("commits = %+v, want the commit to have landed", a.commits.Peek())
+	}
+	if a.msg.Peek() != "" {
+		t.Error("message should clear: the commit landed even though push failed")
+	}
+	if !tt.HasText("Retry") {
+		t.Error("error banner should be visible")
+	}
+}
+
+func TestPushAndUpdateWithoutUpstreamShowGitError(t *testing.T) {
+	a := NewApp(makeRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if !tt.HasText("no upstream") {
+		t.Errorf("status bar should say no upstream; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Push"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() == "" || !strings.Contains(a.errMsg.Peek(), "push") {
+		t.Fatalf("push errMsg = %q, want git's push error", a.errMsg.Peek())
+	}
+	if err := tt.Click("Update Project"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if !strings.Contains(a.errMsg.Peek(), "no tracking information") {
+		t.Fatalf("update errMsg = %q, want git's no-upstream error", a.errMsg.Peek())
 	}
 }

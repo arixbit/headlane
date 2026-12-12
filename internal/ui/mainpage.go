@@ -3,12 +3,16 @@
 // table, Changes outline, commit details, diff, draggable splits),
 // wired to internal/git against a real local repository.
 //
-// This step is read-only: it opens a repository and shows its real
-// Log, branches state, working-tree changes, project files, and the
-// selected commit's files and diff. Commit/stage/push operations are
-// not wired yet, so those controls are disabled rather than fake.
-// The layout and operations follow Rebased, which is the product
-// definition; nothing here invents a different interaction.
+// It opens a repository and shows its real Log, branch state,
+// working-tree changes, project files, and the selected commit's
+// files and diff. The write operations are wired the way Rebased
+// does them: a Changes checkbox stages/unstages that file, Commit
+// commits exactly the checked (staged) files, Commit and Push…,
+// Push and Update run real git against the branch's upstream.
+// Search, settings and the branch graph lanes are not wired yet, so
+// those controls stay disabled rather than fake. The layout and
+// operations follow Rebased, which is the product definition;
+// nothing here invents a different interaction.
 package mainpage
 
 import (
@@ -26,22 +30,37 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// loadTimeout bounds one batch of git calls so a hung git (credential
-// prompt, dead network filesystem) surfaces as an error, not a freeze.
-const loadTimeout = 30 * time.Second
+// Timeouts bound git calls so a hung git (credential prompt, dead
+// network filesystem, a hook waiting on something) surfaces as an
+// error, not a freeze. Reads get 30s; local writes 2m because commit
+// hooks legitimately run test suites; push/pull 10m because a slow
+// network moving a large pack is normal, and the operation runs off
+// the UI thread with its buttons disabled meanwhile.
+const (
+	loadTimeout   = 30 * time.Second
+	writeTimeout  = 2 * time.Minute
+	remoteTimeout = 10 * time.Minute
+)
 
 type App struct {
 	dir  string // repository path as given on the command line
 	repo *git.Repo
 
-	// Signals the view binds to. Data loads run synchronously on the
-	// UI goroutine (initial load, refresh click, selection watch), so
-	// plain fields below need no locking.
+	// Signals the view binds to. Loads and operation completions run
+	// on the UI goroutine (initial load, refresh click, selection
+	// watch, Post from a write operation's goroutine), so plain
+	// fields below need no locking. The operation goroutine itself
+	// only touches the git engine and its captured result.
 	errMsg      *ui.Signal[string]
 	project     *ui.Signal[string]
 	branchLabel *ui.Signal[string]
 	headShort   *ui.Signal[string]
 	rootPath    *ui.Signal[string]
+	syncLabel   *ui.Signal[string] // "origin/main ↑1 ↓0", "no upstream"
+	opened      *ui.Signal[bool]   // a repository is open
+	busy        *ui.Signal[bool]   // a write operation is running
+	opStatus    *ui.Signal[string] // "Pushing…", "Pushed", …
+	post        func(func())       // ui.Context.Post, captured in View
 	commits     *ui.Signal[[]git.Commit]
 	tracked     *ui.Signal[[]git.Change] // Changes list (tracked)
 	untracked   *ui.Signal[[]git.Change] // Unversioned Files list
@@ -82,6 +101,10 @@ func NewApp(dir string) *App {
 		branchLabel:  ui.NewSignal(""),
 		headShort:    ui.NewSignal(""),
 		rootPath:     ui.NewSignal(dir),
+		syncLabel:    ui.NewSignal(""),
+		opened:       ui.NewSignal(false),
+		busy:         ui.NewSignal(false),
+		opStatus:     ui.NewSignal(""),
 		commits:      ui.NewSignalFunc[[]git.Commit](nil, nil),
 		tracked:      ui.NewSignalFunc[[]git.Change](nil, nil),
 		untracked:    ui.NewSignalFunc[[]git.Change](nil, nil),
@@ -127,6 +150,9 @@ func (a *App) load() {
 
 	repo, err := git.Open(ctx, a.dir)
 	if err != nil {
+		if a.repo == nil {
+			a.opened.Set(false)
+		}
 		a.errMsg.Set(fmt.Sprintf("Cannot open %s: %v", a.dir, err))
 		return
 	}
@@ -135,18 +161,9 @@ func (a *App) load() {
 		a.errMsg.Set(err.Error())
 		return
 	}
-	changes, err := repo.Status(ctx)
-	if err != nil {
-		a.errMsg.Set(err.Error())
-		return
-	}
-	files, err := repo.TrackedFiles(ctx)
-	if err != nil {
-		a.errMsg.Set(err.Error())
-		return
-	}
 
 	a.repo = repo
+	a.opened.Set(true)
 	a.errMsg.Set("")
 	a.project.Set(projectName(repo.Root))
 	a.rootPath.Set(repo.Root)
@@ -159,21 +176,11 @@ func (a *App) load() {
 	}
 	a.headShort.Set(shortHash(repo.Head))
 	a.commits.Set(commits)
-
-	var tracked, untracked []git.Change
-	a.badges = map[string]string{}
-	for _, c := range changes {
-		a.badges[c.Path] = string(c.Code())
-		if c.Untracked() {
-			untracked = append(untracked, c)
-		} else {
-			tracked = append(tracked, c)
-		}
-		a.checkedSignal(c.Path).Set(c.Staged())
+	a.loadSync(ctx, repo)
+	if err := a.loadStatus(ctx, repo); err != nil {
+		a.errMsg.Set(err.Error())
+		return
 	}
-	a.tracked.Set(tracked)
-	a.untracked.Set(untracked)
-	a.treeRoots.Set(buildTree(a.project.Peek(), files, untracked))
 
 	if !slices.ContainsFunc(commits, func(c git.Commit) bool {
 		return c.Hash == a.selected.Peek()
@@ -184,6 +191,257 @@ func (a *App) load() {
 			a.selected.Set("")
 		}
 	}
+}
+
+// loadSync refreshes the upstream label: "origin/main ↑1 ↓0", or
+// "no upstream". Best-effort — the counts are informational, and a
+// branch without an upstream is a normal state, so a failure here
+// must not blank a repository that otherwise loaded. A real
+// push/pull surfaces any underlying problem verbatim.
+func (a *App) loadSync(ctx context.Context, repo *git.Repo) {
+	sync, err := repo.Sync(ctx)
+	if err != nil || !sync.HasUpstream() {
+		a.syncLabel.Set("no upstream")
+		return
+	}
+	a.syncLabel.Set(fmt.Sprintf("%s ↑%d ↓%d", sync.Upstream, sync.Ahead, sync.Behind))
+}
+
+// loadStatus refreshes everything the working tree decides: Changes
+// and Unversioned lists, checkbox state (checked = staged, read back
+// from git, never remembered), tree badges, the project tree. It is
+// the cheap half of load, run alone after staging so checking a box
+// does not re-read the whole Log.
+func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
+	changes, err := repo.Status(ctx)
+	if err != nil {
+		return err
+	}
+	files, err := repo.TrackedFiles(ctx)
+	if err != nil {
+		return err
+	}
+	var tracked, untracked []git.Change
+	a.badges = map[string]string{}
+	checked := map[string]*ui.Signal[bool]{}
+	for _, c := range changes {
+		a.badges[c.Path] = string(c.Code())
+		if c.Untracked() {
+			untracked = append(untracked, c)
+		} else {
+			tracked = append(tracked, c)
+		}
+		sig := a.checkedSignal(c.Path)
+		sig.Set(c.Staged() && !c.Conflicted())
+		checked[c.Path] = sig
+	}
+	// Prune boxes for paths that left the status, so a stale checked
+	// signal cannot resurrect when the file changes again later.
+	a.checked = checked
+	a.tracked.Set(tracked)
+	a.untracked.Set(untracked)
+	a.treeRoots.Set(buildTree(a.project.Peek(), files, untracked))
+	return nil
+}
+
+// refreshStatus is loadStatus against the open repository, for the
+// completion of a staging operation.
+func (a *App) refreshStatus() {
+	if a.repo == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+	defer cancel()
+	if err := a.loadStatus(ctx, a.repo); err != nil {
+		a.errMsg.Set(err.Error())
+	}
+}
+
+// opResult is what a finished write operation asks the UI to do
+// after reloading: the reload itself is unconditional, because even
+// a failed operation may have changed the repository (a pull that
+// conflicted, a commit that landed before its push was rejected).
+type opResult struct {
+	status     string // status-bar text on success, "" for quiet ops
+	clearMsg   bool   // a commit landed; the message is spent
+	selectHead bool   // select the new HEAD in the Log
+	statusOnly bool   // reload status only, not the whole repository
+}
+
+// runOp runs one write operation off the UI thread: buttons disable
+// and the status bar names it while it runs, then the repository
+// reloads and git's error, if any, lands in the banner — after the
+// reload, so the reload cannot clear it. One operation at a time:
+// while busy, further clicks are ignored (their controls are
+// disabled anyway). Before the view exists (headless tests calling
+// operations directly) it runs synchronously instead.
+func (a *App) runOp(name string, timeout time.Duration,
+	op func(ctx context.Context) (opResult, error)) {
+	if a.busy.Peek() || a.repo == nil {
+		return
+	}
+	a.busy.Set(true)
+	a.opStatus.Set(name + "…")
+	finish := func(result opResult, err error) {
+		a.busy.Set(false)
+		if result.statusOnly {
+			a.refreshStatus()
+		} else {
+			a.load()
+		}
+		if result.clearMsg {
+			a.msg.Set("")
+		}
+		if result.selectHead && a.repo != nil && a.repo.Head != "" {
+			a.selected.Set(a.repo.Head)
+		}
+		if err != nil {
+			a.opStatus.Set("")
+			a.errMsg.Set(err.Error())
+		} else {
+			a.opStatus.Set(result.status)
+		}
+	}
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		result, err := op(ctx)
+		if a.post != nil {
+			a.post(func() { finish(result, err) })
+		} else {
+			finish(result, err)
+		}
+	}
+	if a.post != nil {
+		go run()
+	} else {
+		run()
+	}
+}
+
+// toggleStage is a Changes checkbox click: checked stages the file,
+// unchecked unstages it, exactly the index state the box shows. The
+// box flips immediately and the reload after the operation reads the
+// truth back from git, so a failed stage snaps back with the error
+// in the banner instead of lying.
+func (a *App) toggleStage(c git.Change) {
+	if a.busy.Peek() || a.repo == nil || c.Conflicted() {
+		return
+	}
+	want := !a.checkedSignal(c.Path).Peek()
+	a.checkedSignal(c.Path).Set(want)
+	repo := a.repo
+	a.runOp("Staging", writeTimeout, func(ctx context.Context) (opResult, error) {
+		var err error
+		if want {
+			err = repo.Stage(ctx, c)
+		} else {
+			err = repo.Unstage(ctx, c)
+		}
+		return opResult{statusOnly: true}, err
+	})
+}
+
+// stagedCount is how many tracked changes are checked (staged) —
+// what a commit would take. Conflicted paths never count: they are
+// not committable until resolved.
+func (a *App) stagedCount() int {
+	n := 0
+	for _, c := range a.tracked.Get() {
+		if c.Staged() && !c.Conflicted() {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *App) conflictCount() int {
+	n := 0
+	for _, c := range a.tracked.Get() {
+		if c.Conflicted() {
+			n++
+		}
+	}
+	return n
+}
+
+// commitState is whether Commit can run, and the reason shown next
+// to the buttons either way — a disabled button with no reason is a
+// dead end, and Rebased's commit tool window says what is missing.
+func (a *App) commitState() (bool, string) {
+	switch {
+	case !a.opened.Get():
+		return false, "Open a repository first"
+	case a.busy.Get():
+		return false, a.opStatus.Get()
+	case a.conflictCount() > 0:
+		return false, "Resolve conflicts first"
+	case a.stagedCount() == 0:
+		return false, "Check files to commit"
+	case strings.TrimSpace(a.msg.Get()) == "":
+		return false, "Write a commit message"
+	default:
+		return true, fmt.Sprintf("%d checked", a.stagedCount())
+	}
+}
+
+func (a *App) doCommit() {
+	if ok, _ := a.commitState(); !ok {
+		return
+	}
+	repo, message := a.repo, a.msg.Peek()
+	a.runOp("Committing", writeTimeout, func(ctx context.Context) (opResult, error) {
+		hash, err := repo.Commit(ctx, message)
+		if err != nil {
+			return opResult{}, err
+		}
+		return opResult{
+			status: "Committed " + shortHash(hash), clearMsg: true, selectHead: true,
+		}, nil
+	})
+}
+
+// doCommitAndPush commits, then pushes. If the push fails the commit
+// has still landed, and the error says so first — the user must
+// never be left thinking nothing happened, or commit twice.
+func (a *App) doCommitAndPush() {
+	if ok, _ := a.commitState(); !ok {
+		return
+	}
+	repo, message := a.repo, a.msg.Peek()
+	a.runOp("Committing", remoteTimeout, func(ctx context.Context) (opResult, error) {
+		hash, err := repo.Commit(ctx, message)
+		if err != nil {
+			return opResult{}, err
+		}
+		result := opResult{clearMsg: true, selectHead: true}
+		if err := repo.Push(ctx); err != nil {
+			return result, fmt.Errorf("committed %s, but push failed: %w",
+				shortHash(hash), err)
+		}
+		result.status = "Committed " + shortHash(hash) + " and pushed"
+		return result, nil
+	})
+}
+
+func (a *App) doPush() {
+	repo := a.repo
+	a.runOp("Pushing", remoteTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.Push(ctx); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Pushed"}, nil
+	})
+}
+
+func (a *App) doUpdate() {
+	repo := a.repo
+	a.runOp("Updating", remoteTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.Pull(ctx); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Updated"}, nil
+	})
 }
 
 func shortHash(hash string) string {
@@ -359,6 +617,9 @@ var (
 )
 
 func (a *App) View() {
+	// Write operations finish on goroutines; Post is how their
+	// completion (reload, banner, re-enable) returns to this thread.
+	a.post = ui.Current().Post
 	ui.Current().SetTheme(ui.DarkTheme())
 	// Selection drives the inspector: commit -> its files, file -> diff.
 	ui.Watch(func() string { return a.selected.Get() },
@@ -390,7 +651,8 @@ func (a *App) errorBanner() {
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(a.errMsg).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Retry").Key("retry").OnClick(a.load)
+			ui.Button("Retry").Key("retry").
+				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 		})
 	})
 }
@@ -400,8 +662,10 @@ func (a *App) topBar() {
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Button(func() string { return a.project.Get() + " ▾" }).Key("project").
 			Label(func() string { return "Project " + a.project.Get() })
-		ui.Button("↙").Key("update").Label("Update Project").Disabled(true)
-		ui.Button("↗").Key("push").Label("Push").Disabled(true)
+		ui.Button("↙").Key("update").Label("Update Project").
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doUpdate)
+		ui.Button("↗").Key("push").Label("Push").
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doPush)
 		ui.Button(func() string { return "⎇ " + a.branchLabel.Get() + " ▾" }).Key("branch").
 			Label(func() string { return "Branch " + a.branchLabel.Get() })
 		ui.Text(a.rootPath).Style(s.FontSize(12), muted, oneLine)
@@ -447,7 +711,8 @@ func (a *App) commitPanel() {
 			ui.Text("Commit").Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("◧").Key("Commit-◧").Label("Commit ◧")
-			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").OnClick(a.load)
+			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
+				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 			ui.Button("+").Key("Commit-+").Label("Commit +")
 			ui.Button("▾").Key("Commit-▾").Label("Commit ▾")
 			ui.Button("—").Key("Commit-—").Label("Commit —")
@@ -464,9 +729,12 @@ func (a *App) commitPanel() {
 		ui.List(a.tracked, func(c git.Change) string { return c.Path },
 			func(c git.Change, _ ui.ListRow) {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-					// Read-only step: the box shows staged state and
-					// cannot be toggled until staging is wired.
-					ui.Checkbox(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).Disabled(true)
+					// Checked = staged. A conflicted path's box is
+					// disabled: staging it would mark the conflict
+					// resolved, which is a merge decision.
+					ui.Checkbox(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).
+						Disabled(func() bool { return a.busy.Get() || c.Conflicted() }).
+						OnClick(func() { a.toggleStage(c) })
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text(string(c.Code())).Style(s.FontSize(11), s.FontWeight(s.Bold),
 						s.TextColor(s.Palette.Accent))
@@ -478,7 +746,11 @@ func (a *App) commitPanel() {
 		ui.List(a.untracked, func(c git.Change) string { return c.Path },
 			func(c git.Change, _ ui.ListRow) {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Checkbox(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).Disabled(true)
+					// Checking an unversioned file adds it; it then
+					// moves up into Changes as a staged addition.
+					ui.Checkbox(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).
+						Disabled(func() bool { return a.busy.Get() }).
+						OnClick(func() { a.toggleStage(c) })
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text("?").Style(s.FontSize(11), s.FontWeight(s.Bold), muted)
 				})
@@ -486,10 +758,15 @@ func (a *App) commitPanel() {
 		ui.TextArea(a.msg).Placeholder("Commit message").Label("Commit message").
 			Style(s.Height(72), s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center)).Children(func() {
-			// Read-only step: committing is not wired yet.
-			ui.PrimaryButton("Commit").Key("commit").Disabled(true)
-			ui.Button("Commit and Push…").Key("commit-push").Disabled(true)
-			ui.Box().Style(s.Grow(1))
+			ui.PrimaryButton("Commit").Key("commit").
+				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
+				OnClick(a.doCommit)
+			ui.Button("Commit and Push…").Key("commit-push").
+				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
+				OnClick(a.doCommitAndPush)
+			// Why Commit is disabled, or what it will take.
+			ui.Text(func() string { _, reason := a.commitState(); return reason }).
+				Style(s.FontSize(11), muted, oneLine, s.Grow(1))
 			ui.Button("⚙").Key("commit-gear").Label("Commit options").Disabled(true)
 		})
 	})
@@ -591,7 +868,8 @@ func (a *App) logPanel() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d commits", len(a.commits.Get()))
 			}).Style(s.FontSize(12), muted)
-			ui.Button("↻").Key("log-refresh").Label("Refresh log").OnClick(a.load)
+			ui.Button("↻").Key("log-refresh").Label("Refresh log").
+				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 		})
 		ui.Show(func() bool {
 			return a.repo != nil && len(a.commits.Get()) == 0
@@ -752,6 +1030,8 @@ func (a *App) statusBar() {
 			}
 			return fmt.Sprintf("%d commits", len(commits))
 		}).Style(s.FontSize(11), muted)
+		ui.Text(a.syncLabel).Style(s.FontSize(11), muted, oneLine)
+		ui.Text(a.opStatus).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), oneLine)
 		ui.Box().Style(s.Grow(1))
 		ui.Text(func() string {
 			if a.headShort.Get() == "" {
