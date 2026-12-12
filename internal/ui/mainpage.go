@@ -173,6 +173,14 @@ type App struct {
 	parentChoice   *ui.Signal[int]
 	compareHash    *ui.Signal[string] // "" or the commit compared with local
 	compareFiles   []git.FileChange
+	opDetail       *ui.Signal[string] // rebase stop: "edit\x00<subject>", "break", or ""
+
+	// Interactive rebase dialog (rebase.go).
+	rebaseOpen     *ui.Signal[bool]
+	rebaseRows     *ui.Signal[[]rebaseRow]
+	rebaseSel      *ui.Signal[string] // selected row hash (message editor)
+	rebaseMsg      *ui.Signal[string] // message editor text
+	rebaseRange    git.RebaseRange
 	writeClipboard func(string, func(error)) // ui.Context.WriteClipboardThen
 
 	diff *editor.DiffState
@@ -263,6 +271,11 @@ func NewApp(dir string) *App {
 		parentOpen:      ui.NewSignal(false),
 		parentChoice:    ui.NewSignal(1),
 		compareHash:     ui.NewSignal(""),
+		opDetail:        ui.NewSignal(""),
+		rebaseOpen:      ui.NewSignal(false),
+		rebaseRows:      ui.NewSignalFunc[[]rebaseRow](nil, nil),
+		rebaseSel:       ui.NewSignal(""),
+		rebaseMsg:       ui.NewSignal(""),
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
@@ -335,6 +348,12 @@ func (a *App) load() {
 	}
 	if op, err := repo.OperationState(ctx); err == nil {
 		a.opState.Set(string(op))
+		a.opDetail.Set("")
+		if op == git.OpRebase {
+			if kind, subject := repo.RebaseStop(ctx); kind != "" {
+				a.opDetail.Set(kind + "\x00" + subject)
+			}
+		}
 	} else {
 		a.errMsg.Set(err.Error())
 		return
@@ -816,6 +835,16 @@ func (a *App) View() {
 			a.branchQuery.Set("")
 		}
 	})
+	// The rebase message editor writes back into its row as it is
+	// typed; loading a row sets the editor to that row's text, so
+	// the write-back is the same value.
+	ui.Watch(a.rebaseMsg.Get, func(message, _ string) {
+		for _, row := range a.rebaseRows.Peek() {
+			if row.commit.Hash == a.rebaseSel.Peek() {
+				row.message.Set(message)
+			}
+		}
+	})
 	// Editing the Push dialog's target recomputes what would be sent.
 	ui.Watch(func() string {
 		return a.pushRemote.Get() + "\x00" + a.pushBranch.Get()
@@ -832,6 +861,7 @@ func (a *App) View() {
 		a.syncDialogs()
 		a.stashDialogs()
 		a.logDialogs()
+		a.rebaseDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {

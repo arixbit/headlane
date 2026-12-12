@@ -362,6 +362,14 @@ func (a *App) operationBanner() {
 				if n := a.conflictCount(); n > 0 {
 					return fmt.Sprintf("%s — %d conflicted file(s) in Changes; resolve them, then Continue, or Abort", label, n)
 				}
+				if detail := a.opDetail.Get(); strings.HasPrefix(detail, "edit\x00") {
+					return fmt.Sprintf(
+						"Rebase stopped for editing at '%s' — make your changes, check (stage) them, then Continue to amend and proceed, or Abort",
+						strings.TrimPrefix(detail, "edit\x00"))
+				}
+				if a.opDetail.Get() == "break\x00" {
+					return "Rebase stopped to apply a message edit — Continue to proceed, or Abort"
+				}
 				return label + " — conflicts resolved; Continue to finish, or Abort"
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 			ui.Box().Style(s.Grow(1))

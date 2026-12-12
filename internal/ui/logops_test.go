@@ -23,15 +23,27 @@ func TestLogContextMenuItemsAndCheckoutRevision(t *testing.T) {
 	for _, want := range []string{
 		"Checkout Revision…", "New Branch…", "New Tag…", "Cherry-Pick",
 		"Revert Commit", "Reset Current Branch to Here…",
-		"Compare with Local", "Edit Commit Message…", "Copy Revision Number",
+		"Compare with Local", "Edit Commit Message…",
+		"Interactively Rebase from Here…", "Copy Revision Number",
 	} {
 		if !slices.Contains(menu, want) {
 			t.Errorf("menu %q missing %q", menu, want)
 		}
 	}
-	// Edit Commit Message is HEAD-only: disabled on the first commit.
-	if err := tt.ChooseMenuItem("Edit Commit Message…"); err == nil {
-		t.Error("amend on non-HEAD commit should be disabled")
+	// Edit Commit Message on a non-HEAD commit routes into
+	// interactive rebase (covered in rebase_test.go); close that
+	// dialog and reopen the menu for the checkout flow.
+	if err := tt.ChooseMenuItem("Edit Commit Message…"); err != nil {
+		t.Fatalf("edit message on non-HEAD should open interactive rebase: %v", err)
+	}
+	tt.Frame()
+	if !a.rebaseOpen.Peek() {
+		t.Fatal("interactive rebase dialog did not open from Edit Commit Message")
+	}
+	a.rebaseOpen.Set(false)
+	tt.Frame()
+	if err := tt.RightClick("first commit"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tt.ChooseMenuItem("Checkout Revision…"); err != nil {
 		t.Fatal(err)

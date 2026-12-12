@@ -76,8 +76,20 @@ Early. What exists today:
   stack with branch and date, the selected stash's files, Pop stash
   and Reinstate index options, As new branch, Drop…/Clear… behind
   confirms); a conflicting apply or pop keeps its stash entry and
-  says so, and the status bar counts stashes. Search and settings
-  are still disabled.
+  says so, and the status bar counts stashes. Right-clicking a Log
+  commit opens the IntelliJ context menu: Checkout Revision…, New
+  Branch…, New Tag…, Cherry-Pick, Revert Commit, Reset Current
+  Branch to Here…, Compare with Local, Edit Commit Message…,
+  Interactively Rebase from Here… and Copy Revision Number.
+  Interactive rebase lists the commits from the chosen one to HEAD,
+  oldest first, each Pick / Reword / Edit / Squash / Fixup / Drop
+  with reorder buttons and a message editor for reword and squash
+  groups; pushed commits in the range warn before history is
+  rewritten, merge commits and a dirty tracked tree refuse with
+  the reason instead of being flattened or stashed silently, and
+  conflicts or Edit stops stay under the Continue/Abort banner —
+  Abort restores the original HEAD. Search and settings are still
+  disabled.
 - `internal/graph` — commit-graph lane assignment over parent data
   (merges, octopus, orphan roots, truncated history), precomputed
   per load, with unit tests and a real multi-branch repository test.
@@ -91,17 +103,19 @@ Early. What exists today:
   apply/pop with reinstate-index, drop, clear, branch from stash),
   and Log commit operations (checkout revision, tag, cherry-pick,
   revert, reset soft/mixed/hard/keep, message amend, compare with
-  the working tree), with tests against real repositories and a
+  the working tree, interactive rebase), with tests against real
+  repositories and a
   bare remote.
 - `resources/` — app icons, light and dark.
 
-Next: work through the Rebased operation list (merge tool,
-interactive rebase, search, settings, branch compare-with-current,
-delete remote branch, define remote, stash entries in the Log).
+Next: work through the Rebased operation list (merge tool, search,
+settings, branch compare-with-current, delete remote branch,
+define remote, stash entries in the Log).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup and submenu feel,
-Push/Update/Stash/Unstash dialog feel, Log context menu and its dialogs. That check comes before any release
+Push/Update/Stash/Unstash dialog feel, Log context menu and its
+dialogs, interactive rebase dialog feel. That check comes before any release
 claim.
 
 ## Build and run

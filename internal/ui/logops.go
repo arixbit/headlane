@@ -18,7 +18,8 @@ import (
 // chooses it first, and Cmd/Shift-click multi-selects via
 // SelectMany) for Checkout Revision…, New Branch…, New Tag…,
 // Cherry-Pick, Revert Commit, Reset Current Branch to Here…,
-// Compare with Local, Edit Commit Message… and Copy Revision
+// Compare with Local, Edit Commit Message…, Interactively Rebase
+// from Here… and Copy Revision
 // Number. Cherry-pick/revert act on the whole multi-selection in
 // application order; the rest are single-commit operations and say
 // so when disabled. While a merge/rebase/cherry-pick/revert is in
@@ -111,14 +112,32 @@ func (a *App) logMenu(m *ui.Menu, item logRow, _ int) {
 		Disabled(!single).Tooltip(singleOnly).
 		OnClick(func() { a.enterCompare(c) })
 
+	// Edit Commit Message: HEAD amends directly; an older commit in
+	// the branch's own history routes into interactive rebase with
+	// that row preset to Reword, as IntelliJ does.
 	amendTip := singleOnly
-	if single && (a.repo == nil || c.Hash != a.repo.Head) {
-		amendTip = "Only the latest commit (HEAD) can be reworded here; " +
-			"older commits need interactive rebase"
+	ancestor := single && a.isAncestorOfHead(c.Hash)
+	if single && !ancestor {
+		amendTip = "Only commits in the current branch's history can be reworded"
 	}
 	dis, tip = blocked(amendTip)
 	m.Item("Edit Commit Message…").ID("log-amend").Disabled(dis).Tooltip(tip).
-		OnClick(func() { a.openAmend(c) })
+		OnClick(func() {
+			if a.repo != nil && c.Hash == a.repo.Head {
+				a.openAmend(c)
+			} else {
+				a.openInteractiveRebase(c, true)
+			}
+		})
+
+	rebaseTip := singleOnly
+	if single && !ancestor {
+		rebaseTip = "Interactive rebase rewrites the current branch from a commit in its own history"
+	}
+	dis, tip = blocked(rebaseTip)
+	m.Item("Interactively Rebase from Here…").ID("log-irebase").
+		Disabled(dis).Tooltip(tip).
+		OnClick(func() { a.openInteractiveRebase(c, false) })
 
 	copyLabel := "Copy Revision Number"
 	if !single {

@@ -48,9 +48,8 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
 - State unverified things plainly. The Linux VM cannot run the
   desktop GUI: Mac scroll feel, split dragging, diff look and icon
   glyphs are YiYi's real-device check, never claim them verified.
-- Known hard parts with no ready MyGo component: merge tool,
-  interactive rebase. Treat each as its own evaluation, not a
-  detail. (Branches popup is done: top-bar branch button ->
+- Known hard parts with no ready MyGo component: merge tool.
+  Treat it as its own evaluation, not a detail. (Branches popup is done: top-bar branch button ->
   PopoverMenuButton with search field, Recent/Local/Remote sections,
   per-branch submenu; merge/rebase conflicts leave a Continue/Abort
   banner, Mark as Resolved on the conflicted checkbox. Branch

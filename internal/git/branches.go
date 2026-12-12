@@ -351,11 +351,9 @@ func (r *Repo) AbortOperation(ctx context.Context) error {
 	default:
 		return errors.New("no operation in progress")
 	}
-	if err != nil {
-		return err
-	}
 	r.refreshHead(ctx)
-	return nil
+	r.cleanupRebaseState(ctx)
+	return err
 }
 
 // ContinueOperation finishes an in-progress operation after
@@ -389,8 +387,10 @@ func (r *Repo) ContinueOperation(ctx context.Context) error {
 		// hand the state is gone and OperationState said so above.
 		_, err = r.runner.Run(ctx, r.Root, "commit", "--no-edit")
 	case OpRebase:
-		_, err = r.runner.Run(ctx, r.Root,
-			"-c", "core.editor=true", "rebase", "--continue")
+		// continueRebase drives the interactive-rebase loop:
+		// --continue from a conflict/Edit stop, message amends
+		// at break stops, editor pinned throughout.
+		err = r.continueRebase(ctx)
 	case OpCherryPick, OpRevert:
 		// A pick/revert whose resolution is "already applied" —
 		// nothing staged, nothing conflicted — has no commit to
@@ -411,9 +411,9 @@ func (r *Repo) ContinueOperation(ctx context.Context) error {
 		_, err = r.runner.Run(ctx, r.Root,
 			"-c", "core.editor=true", string(op), verb)
 	}
-	if err != nil {
-		return err
-	}
 	r.refreshHead(ctx)
-	return nil
+	// A Continue that stops again (next conflict or Edit) keeps
+	// the interactive-rebase state; one that finishes removes it.
+	r.cleanupRebaseState(ctx)
+	return err
 }

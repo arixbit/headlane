@@ -29,6 +29,14 @@ type ExecRunner struct {
 }
 
 func (r ExecRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return r.RunEnv(ctx, dir, nil, args...)
+}
+
+// RunEnv is Run with extra environment variables (KEY=value) layered
+// over the process environment — interactive rebase pins its editors
+// this way, so a GIT_EDITOR inherited from the launch environment
+// cannot open an editor nobody can see.
+func (r ExecRunner) RunEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	bin := r.Binary
 	if bin == "" {
 		bin = "git"
@@ -40,6 +48,7 @@ func (r ExecRunner) Run(ctx context.Context, dir string, args ...string) ([]byte
 	// prompt nobody can see. Stdin stays /dev/null for the same
 	// reason (hooks and editors get EOF, not a freeze).
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
