@@ -61,11 +61,11 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   side-choice only with the reason shown. MyGo beta.11 editor has
   ScrollTo/SetScrollY but no scroll-change callback, so free
   scrolling is NOT mirrored across panes — Next/Previous Conflict
-  scrolls all three. (Branches popup is done: top-bar branch button ->
+  scrolls all three. (Search/settings/remotes/stash-in-Log are done: Log toolbar Branch/User/Date filters + text search (Cmd/Ctrl+F focuses; filtered graph is nodes-only), Settings persists update-method default + protected branches (warn inside force-push/hard-reset/delete/interactive-rebase confirms) to OS config dir headlane/settings.json (HEADLANE_CONFIG overrides; corrupt=defaults; atomic save), identity read-only, Define Remote from Push no-remote state and Settings (optional fetch, duplicate verbatim, Push reopens), Delete Remote Branch in remote submenu (confirmed, protected warning), stash rows in Log above base with StashRef label, parents trimmed to base, Apply/Pop/Drop context menu re-resolving ref by hash. Branch compare-with-current is still not done.) (Branches popup is done: top-bar branch button ->
   PopoverMenuButton with search field, Recent/Local/Remote sections,
   per-branch submenu; merge/rebase conflicts leave a Continue/Abort
   banner, Mark as Resolved on the conflicted checkbox. Branch
-  compare-with-current and delete-remote-branch are not done.)
+  compare-with-current is not done; delete-remote-branch is.)
   (Push…/Update Project… dialogs and Fetch are done: editable
   remote/target, ahead-commit list, explicit set-upstream checkbox,
   Push Tags none/all/current, Force Push… = --force-with-lease
@@ -73,16 +73,13 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   Push dialog with committed-but-not-pushed honesty, Update offers
   merge/rebase remembered for the session, dirty trees are warned
   about and refused by git verbatim — never silently stashed.
-  Define-remote, protected branches, push-rejected auto-update and
-  persisted update method are not done; settings does not exist
-  yet.) (Stash/Unstash are done: Commit-panel header entry points
+  Push-rejected auto-update is not done.) (Stash/Unstash are done: Commit-panel header entry points
   — no Git menu exists yet — Stash Changes… with message / Keep
   index / Include untracked, Unstash Changes… with stack list,
   files preview, Pop / Reinstate index / As new branch /
   Drop… / Clear… confirms; conflicting pop keeps the entry and
   says so; stash/unstash refused mid-merge/rebase; status bar
-  counts stashes. Stash entries in the Log and Stash Silently are
-  not done.) (Log commit context menu is done: Table.CellMenu +
+  counts stashes. Stash Silently is not done; stash entries in the Log are.) (Log commit context menu is done: Table.CellMenu +
   SelectMany multi-select; checkout revision with detached confirm,
   new branch/tag from a commit, cherry-pick/revert multi in
   application order with mainline-parent dialog for a merge commit,

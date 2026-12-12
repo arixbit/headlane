@@ -178,6 +178,10 @@ func (a *App) rebaseWarning() string {
 			"%d commit(s) already pushed — rewriting them will need a force push and rewrites history others may have pulled",
 			pushed))
 	}
+	if warning := a.protectedWarning(a.currentBranch()); warning != "" {
+		parts = append(parts, strings.TrimSuffix(warning, ". ")+
+			" — interactive rebase rewrites it")
+	}
 	if a.rebaseRange.Detached {
 		parts = append(parts,
 			"HEAD is detached — the rebase rewrites HEAD itself and moves no branch")

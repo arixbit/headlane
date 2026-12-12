@@ -48,8 +48,8 @@ Early. What exists today:
   only, never the default. Commit and Push… commits, then routes
   through that same dialog; cancelling or a rejected push says the
   commit landed and is local only. Update Project… offers merge or
-  rebase (merge by default, last choice remembered for the
-  session), shows upstream and ahead/behind, and warns about local
+  rebase (the default from Settings, the last choice persisted
+  back there), shows upstream and ahead/behind, and warns about local
   changes without stashing or discarding them. Fetch refreshes
   remote-tracking refs only. All of it runs off the UI thread; a
   rejected push, an update conflict, or a dirty tree git refuses
@@ -96,6 +96,28 @@ Early. What exists today:
   Branch…, New Tag…, Cherry-Pick, Revert Commit, Reset Current
   Branch to Here…, Compare with Local, Edit Commit Message…,
   Interactively Rebase from Here… and Copy Revision Number.
+  The Log toolbar filters like IntelliJ's: Branch (commits
+  reachable from that branch), User, Date, and text search over
+  subject, body, author and hash (top-bar Search or Cmd/Ctrl+F
+  focuses it), with a result count and Clear filters; while a
+  filter is active the Graph column draws nodes only rather than
+  lanes through hidden commits. Stash entries appear in the Log
+  with their `stash@{n}` label above their base commit — selecting
+  one shows its files and diff, right-clicking offers Apply Stash,
+  Pop Stash and Drop Stash… (the index/untracked parents never
+  enter the graph, so stashed untracked files are listed in
+  Unstash, not in the Log diff). Settings persists to
+  `~/Library/Application Support/headlane/settings.json` on macOS
+  (the OS config directory elsewhere; `HEADLANE_CONFIG` overrides):
+  the Update Project default method, protected branches (one per
+  line, `*`/`?` globs — force push, hard reset, branch deletion
+  and interactive rebase on one warn inside their confirmation),
+  the commit identity git would use (read-only), and the remotes
+  with Define Remote… (name + URL, optional fetch, git's error
+  verbatim for a duplicate). Define Remote… is also in the Push
+  dialog when no remote exists, and the Push dialog reopens after
+  it. A remote branch's submenu in the Branches popup carries
+  Delete Remote Branch…, confirmed naming the remote and branch.
   Interactive rebase lists the commits from the chosen one to HEAD,
   oldest first, each Pick / Reword / Edit / Squash / Fixup / Drop
   with reorder buttons and a message editor for reword and squash
@@ -103,8 +125,7 @@ Early. What exists today:
   rewritten, merge commits and a dirty tracked tree refuse with
   the reason instead of being flattened or stashed silently, and
   conflicts or Edit stops stay under the Continue/Abort banner —
-  Abort restores the original HEAD. Search and settings are still
-  disabled.
+  Abort restores the original HEAD.
 - `internal/graph` — commit-graph lane assignment over parent data
   (merges, octopus, orphan roots, truncated history), precomputed
   per load, with unit tests and a real multi-branch repository test.
@@ -118,23 +139,29 @@ Early. What exists today:
   apply/pop with reinstate-index, drop, clear, branch from stash),
   and Log commit operations (checkout revision, tag, cherry-pick,
   revert, reset soft/mixed/hard/keep, message amend, compare with
-  the working tree, interactive rebase) and the merge tool's
+  the working tree, interactive rebase), remote management
+  (define remote, fetch one remote, delete a remote branch,
+  identity read), stash entries in the Log, and the merge tool's
   engine (conflict stages, marker parsing incl. diff3/CRLF,
   atomic apply-and-stage, accept-side), with tests against real
   repositories and a
   bare remote.
-- `resources/` — app icons, light and dark.
+- `internal/config` — persisted settings (update-method default,
+  protected branches) as JSON in the OS config directory; missing
+  or corrupt means defaults, saving is atomic.
+- `resources/` — app icons, light and dark (SVG in the repo; the
+  PNGs are not pushed yet).
 
-Next: work through the Rebased operation list (search, settings,
-branch compare-with-current, delete remote branch, define remote,
-stash entries in the Log).
+The Rebased operation list is worked through. Remaining: the PNG
+icons, branch compare-with-current, and real-Mac verification.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup and submenu feel,
 Push/Update/Stash/Unstash dialog feel, Log context menu and its
 dialogs, interactive rebase dialog feel, merge tool three-pane
-look and chunk navigation. That check comes before any release
-claim.
+look and chunk navigation, Log filter toolbar and search focus,
+Settings/Define Remote/Delete Remote Branch dialog feel. That
+check comes before any release claim.
 
 ## Build and run
 

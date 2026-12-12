@@ -390,3 +390,53 @@ func (a *App) stashDialogs() {
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Clear", Destructive: true, OnClick: a.doClearStashes})
 }
+
+// applyStashFromLog is Apply/Pop on a stash entry in the Log. The
+// ref is re-resolved by hash first: stash refs renumber whenever
+// the stack changes, and applying stash@{1} when the user clicked
+// what is now stash@{2} would apply the wrong changes.
+func (a *App) applyStashFromLog(c git.Commit, pop bool) {
+	ref, ok := a.resolveStashRef(c)
+	if !ok {
+		return
+	}
+	repo := a.repo
+	verb, status := "Applying", "Applied"
+	if pop {
+		verb, status = "Popping", "Popped"
+	}
+	a.runOp(verb+" stash", writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.StashApply(ctx, ref, pop, false); err != nil {
+			return opResult{}, fmt.Errorf("%w\nThe stash entry %s was kept.", err, ref)
+		}
+		return opResult{status: status + " " + ref}, nil
+	})
+}
+
+// openDropStashFromLog routes the Log's Drop through the same
+// confirm as Unstash's, with the clicked entry selected.
+func (a *App) openDropStashFromLog(c git.Commit) {
+	ref, ok := a.resolveStashRef(c)
+	if !ok {
+		return
+	}
+	a.stashSelected.Set(ref)
+	a.dropStashOpen.Set(true)
+}
+
+// resolveStashRef maps a Log stash row back to its current ref by
+// hash, refreshing the stack list the drop confirm reads.
+func (a *App) resolveStashRef(c git.Commit) (string, bool) {
+	if a.busy.Peek() || a.repo == nil {
+		return "", false
+	}
+	a.refreshStashList()
+	for _, st := range a.stashList.Peek() {
+		if st.Hash == c.Hash {
+			return st.Ref, true
+		}
+	}
+	a.errMsg.Set("That stash entry is gone (the stack changed); the Log has been refreshed.")
+	a.load()
+	return "", false
+}

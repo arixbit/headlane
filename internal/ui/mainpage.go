@@ -17,10 +17,11 @@
 // is in progress. The Log's commit context menu (logops.go) carries
 // checkout revision, new branch/tag, cherry-pick, revert, reset,
 // compare with local, edit commit message and copy revision number,
-// with multi-select for cherry-pick/revert. Search and settings are
-// not wired yet, so
-// those controls stay
-// disabled rather than fake. The layout and
+// with multi-select for cherry-pick/revert. The Log toolbar carries
+// IntelliJ's Branch/User/Date filters and text search (logfilter.go;
+// filtered views draw graph nodes only), stash entries appear in
+// the Log with their stash ref, and Settings (settings.go) persists
+// the update-method default and protected branches. The layout and
 // operations follow Rebased, which is the product definition;
 // nothing here invents a different interaction.
 package mainpage
@@ -34,6 +35,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/arixbit/headlane/internal/config"
 	"github.com/arixbit/headlane/internal/git"
 	"github.com/arixbit/headlane/internal/graph"
 	s "github.com/egoist/mygo/style"
@@ -200,6 +202,30 @@ type App struct {
 	mergeCenter    *editor.State
 	mergeRight     *editor.State
 
+	// Log filters (logfilter.go).
+	logQuery    *ui.Signal[string]
+	logBranch   *ui.Signal[string]
+	logAuthor   *ui.Signal[string]
+	logDate     *ui.Signal[string]
+	logSearchEl *ui.TextInputElement
+
+	// Settings + Define Remote (settings.go, remotes.go).
+	settings          config.Settings
+	settingsOpen      *ui.Signal[bool]
+	settingsMethod    *ui.Signal[string]
+	settingsProtected *ui.Signal[string]
+	settingsIdentity  *ui.Signal[string]
+	settingsRemotes   *ui.Signal[[]git.Remote]
+	remoteOpen        *ui.Signal[bool]
+	remoteName        *ui.Signal[string]
+	remoteURL         *ui.Signal[string]
+	remoteFetch       *ui.Signal[bool]
+	remoteFromPush    bool
+
+	// Delete remote branch (remotes.go).
+	deleteRemoteOpen   *ui.Signal[bool]
+	deleteRemoteTarget git.RemoteBranch
+
 	diff *editor.DiffState
 }
 
@@ -309,11 +335,26 @@ func NewApp(dir string) *App {
 		mergeRight: &editor.State{
 			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "Right side",
 		},
+		logQuery:          ui.NewSignal(""),
+		logBranch:         ui.NewSignal(allBranches),
+		logAuthor:         ui.NewSignal(allUsers),
+		logDate:           ui.NewSignal(allDates),
+		settingsOpen:      ui.NewSignal(false),
+		settingsMethod:    ui.NewSignal(string(git.UpdateMerge)),
+		settingsProtected: ui.NewSignal(""),
+		settingsIdentity:  ui.NewSignal(""),
+		settingsRemotes:   ui.NewSignalFunc[[]git.Remote](nil, nil),
+		remoteOpen:        ui.NewSignal(false),
+		remoteName:        ui.NewSignal("origin"),
+		remoteURL:         ui.NewSignal(""),
+		remoteFetch:       ui.NewSignal(true),
+		deleteRemoteOpen:  ui.NewSignal(false),
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
 		},
 	}
+	a.loadSettings()
 	a.load()
 	return a
 }
@@ -674,10 +715,10 @@ func (a *App) checkedSignal(path string) *ui.Signal[bool] {
 	return sig
 }
 
-// sorted returns commits in header-sort order. MyGo reports the sort;
-// the app owns the data order.
+// sorted returns the filtered commits in header-sort order. MyGo
+// reports the sort; the app owns the data order.
 func (a *App) sorted() []git.Commit {
-	rows := a.commits.Get()
+	rows := a.filtered()
 	order := a.sort.Get()
 	if order.Column == "" {
 		return rows
@@ -855,6 +896,7 @@ func (a *App) View() {
 	// Write operations finish on goroutines; Post is how their
 	// completion (reload, banner, re-enable) returns to this thread.
 	a.post = ui.Current().Post
+	ui.Shortcut(ui.Cmd, ui.KeyF, a.focusLogSearch)
 	a.writeClipboard = ui.Current().WriteClipboardThen
 	ui.Current().SetTheme(ui.DarkTheme())
 	// Selection drives the inspector: commit -> its files, file -> diff.
@@ -903,6 +945,8 @@ func (a *App) View() {
 		a.logDialogs()
 		a.rebaseDialogs()
 		a.mergeDialogs()
+		a.settingsDialogs()
+		a.remoteDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -951,8 +995,10 @@ func (a *App) topBar() {
 			PopoverMenuButton(a.branchesMenu, ui.PopoverMenuButtonOptions{Open: a.branchesOpen})
 		ui.Text(a.rootPath).Style(s.FontSize(12), muted, oneLine)
 		ui.Box().Style(s.Grow(1))
-		ui.Button("⌕").Key("search").Label("Search").Disabled(true)
-		ui.Button("⚙").Key("settings").Label("Settings").Disabled(true)
+		ui.Button("⌕").Key("search").Label("Search commits").
+			Disabled(func() bool { return !a.opened.Get() }).
+			OnClick(a.focusLogSearch)
+		ui.Button("⚙").Key("settings").Label("Settings").OnClick(a.openSettings)
 	})
 }
 
@@ -1167,20 +1213,29 @@ func (a *App) logPanel() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text("Log").Style(s.FontSize(12), s.FontWeight(s.Bold))
-			ui.Text(func() string {
-				return "Branch: " + a.branchLabel.Get() + "  User: all  Date: all"
-			}).Style(s.FontSize(12), muted, oneLine)
 			ui.Box().Style(s.Grow(1))
 			ui.Text(func() string {
+				if a.logFilterActive() {
+					return fmt.Sprintf("%d of %d commits",
+						len(a.filtered()), len(a.commits.Get()))
+				}
 				return fmt.Sprintf("%d commits", len(a.commits.Get()))
 			}).Style(s.FontSize(12), muted)
 			ui.Button("↻").Key("log-refresh").Label("Refresh log").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 		})
+		a.logToolbar()
 		ui.Show(func() bool {
 			return a.repo != nil && len(a.commits.Get()) == 0
 		}, func() {
 			ui.Text("No commits yet").Style(s.FontSize(12), muted, s.Padding(8, 10))
+		})
+		ui.Show(func() bool {
+			return a.repo != nil && len(a.commits.Get()) > 0 &&
+				a.logFilterActive() && len(a.filtered()) == 0
+		}, func() {
+			ui.Text("No commits match the filters").
+				Style(s.FontSize(12), muted, s.Padding(8, 10))
 		})
 		cols := []ui.TableColumn{
 			// Width auto-fits the lane count on load (tableLayout);
@@ -1217,6 +1272,9 @@ func (a *App) logPanel() {
 // decoration, the way the Log shows where branches point.
 func description(c git.Commit) string {
 	var labels []string
+	if c.StashRef != "" {
+		labels = append(labels, c.StashRef)
+	}
 	for _, ref := range strings.Split(c.Refs, ", ") {
 		ref = strings.TrimPrefix(ref, "HEAD -> ")
 		if ref == "" || ref == "HEAD" {

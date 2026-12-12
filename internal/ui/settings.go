@@ -1,0 +1,180 @@
+package mainpage
+
+import (
+	"context"
+	"os"
+	"strings"
+
+	"github.com/arixbit/headlane/internal/config"
+	"github.com/arixbit/headlane/internal/git"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// Settings, IntelliJ shape reduced to what Headlane has: the Update
+// Project default method (persisted now, not session-only),
+// protected branches, the commit identity git would use
+// (read-only — it is git config, edited there), and the
+// repository's remotes with Define Remote…. Settings persist to a
+// JSON file in the OS config directory (see internal/config);
+// HEADLANE_CONFIG overrides the path, which is how tests stay out
+// of the real config. A missing or corrupt file means defaults,
+// never a crash.
+//
+// Protected branches are IntelliJ's guardrail: force push, hard
+// reset, branch deletion (local or remote) and interactive rebase
+// on a protected branch say so inside their existing confirmation,
+// so the destructive click is never the first time the user hears
+// the branch was protected. Patterns may use * and ? globs
+// (release/*), as in IntelliJ.
+
+// settingsFile is where settings persist for this run.
+func settingsFile() string {
+	if path := os.Getenv("HEADLANE_CONFIG"); path != "" {
+		return path
+	}
+	path, err := config.Path()
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+// loadSettings reads persisted settings into the app. Any failure
+// is defaults: settings must never keep the app from opening.
+func (a *App) loadSettings() {
+	a.settings = config.Default()
+	if path := settingsFile(); path != "" {
+		if loaded, err := config.LoadFrom(path); err == nil {
+			a.settings = loaded
+		}
+	}
+	a.updateMethod.Set(a.settings.UpdateMethod)
+}
+
+// saveSettings persists the app's settings; a failure is the
+// banner's, verbatim, and the in-memory settings stay as chosen.
+func (a *App) saveSettings() bool {
+	path := settingsFile()
+	if path == "" {
+		a.errMsg.Set("Cannot resolve a settings file path on this system.")
+		return false
+	}
+	if err := a.settings.SaveTo(path); err != nil {
+		a.errMsg.Set("Saving settings: " + err.Error())
+		return false
+	}
+	return true
+}
+
+// protectedWarning is the protected-branch line for a confirmation
+// dialog, "" when branch is not protected.
+func (a *App) protectedWarning(branch string) string {
+	if branch == "" || !a.settings.IsProtected(branch) {
+		return ""
+	}
+	return "'" + branch + "' is a protected branch (Settings). "
+}
+
+// openSettings loads the dialog state: persisted values, identity
+// and remotes from the open repository when there is one.
+func (a *App) openSettings() {
+	a.settingsMethod.Set(a.settings.UpdateMethod)
+	a.settingsProtected.Set(strings.Join(a.settings.ProtectedBranches, "\n"))
+	a.settingsIdentity.Set("Open a repository to see its commit identity.")
+	a.settingsRemotes.Set(nil)
+	if a.repo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+		defer cancel()
+		if name, email, err := a.repo.Identity(ctx); err == nil {
+			switch {
+			case name == "" && email == "":
+				a.settingsIdentity.Set("No commit identity configured " +
+					"(git config user.name / user.email).")
+			case email == "":
+				a.settingsIdentity.Set(name)
+			case name == "":
+				a.settingsIdentity.Set(email)
+			default:
+				a.settingsIdentity.Set(name + " <" + email + ">")
+			}
+		}
+		if remotes, err := a.repo.Remotes(ctx); err == nil {
+			a.settingsRemotes.Set(remotes)
+		}
+	}
+	a.settingsOpen.Set(true)
+}
+
+// confirmSettings saves the dialog: update method default and
+// protected branches, one per line.
+func (a *App) confirmSettings() {
+	var protected []string
+	for _, line := range strings.Split(a.settingsProtected.Peek(), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			protected = append(protected, line)
+		}
+	}
+	a.settings.UpdateMethod = a.settingsMethod.Peek()
+	a.settings.ProtectedBranches = protected
+	a.updateMethod.Set(a.settings.UpdateMethod)
+	if a.saveSettings() {
+		a.settingsOpen.Set(false)
+		a.opStatus.Set("Settings saved")
+	}
+}
+
+func (a *App) settingsDialogs() {
+	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
+		panel.Style(s.Width(520))
+		ui.Text("Settings").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text("Update Project default").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.RadioGroup(func() {
+			ui.Radio(a.settingsMethod, string(git.UpdateMerge),
+				"Merge the incoming changes into the current branch").
+				Label("Default update by merge")
+			ui.Radio(a.settingsMethod, string(git.UpdateRebase),
+				"Rebase the current branch on top of the incoming changes").
+				Label("Default update by rebase")
+		})
+		ui.Text("Protected branches").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Text("One per line; * and ? are globs (release/*). Force push, "+
+			"hard reset, branch deletion and interactive rebase on a "+
+			"protected branch warn inside their confirmation.").
+			Style(s.FontSize(11), muted)
+		ui.TextArea(a.settingsProtected).Placeholder("main\nrelease/*").
+			Label("Protected branches").Style(s.Height(72), s.Width(s.Fill))
+		ui.Text("Commit identity").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)
+		ui.Text("Remotes").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Show(func() bool { return len(a.settingsRemotes.Get()) == 0 }, func() {
+			ui.Text("No remotes defined for this repository.").
+				Style(s.FontSize(12), muted)
+		})
+		ui.List(a.settingsRemotes, func(r git.Remote) string { return r.Name },
+			func(r git.Remote, _ ui.ListRow) {
+				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
+					s.Align(s.Center)).Children(func() {
+					ui.Text(r.Name).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+					ui.Text(r.URL).Style(s.FontSize(12), muted, oneLine, s.Grow(1))
+				})
+			}).RowHeight(24).Label("Remotes").Style(s.Height(72), s.Width(s.Fill))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button("Define Remote…").Key("settings-define-remote").
+				Label("Define Remote").
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(func() { a.openDefineRemote(false) })
+			ui.Box().Style(s.Grow(1))
+			ui.Button("Cancel").Key("settings-cancel").
+				OnClick(func() { a.settingsOpen.Set(false) })
+			ui.PrimaryButton("Save").Key("settings-save").OnClick(a.confirmSettings)
+		})
+		ui.Text(func() string {
+			if path := settingsFile(); path != "" {
+				return "Stored in " + path
+			}
+			return ""
+		}).Style(s.FontSize(11), muted, oneLine)
+	})
+	a.defineRemoteDialog()
+}

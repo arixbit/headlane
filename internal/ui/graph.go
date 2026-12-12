@@ -34,12 +34,15 @@ func (a *App) displayRows() []logRow {
 	if a.sort.Get().Column != "" || len(layout.Rows) != len(commits) {
 		layout = graph.Compute(commits, head)
 	}
+	// A filtered Log draws nodes only: the hidden commits are what
+	// the lanes connect through, so edges would join wrong rows.
+	valid := layout.Valid && !a.logFilterActive()
 	rows := make([]logRow, len(commits))
 	a.display = make(map[string]logRow, len(commits))
 	for i, c := range commits {
 		rows[i] = logRow{
 			commit: c, row: layout.Rows[i],
-			lanes: layout.Lanes, valid: layout.Valid,
+			lanes: layout.Lanes, valid: valid,
 		}
 		a.display[c.Hash] = rows[i]
 	}

@@ -120,6 +120,10 @@ type Commit struct {
 	Parents []string
 	// Refs is git's decoration ("HEAD -> main, tag: v1"), "" when undecorated.
 	Refs string
+	// StashRef is the stash selector ("stash@{0}") when this row
+	// is a stash entry shown in the Log, "" for a normal commit.
+	// A stash row's Parents hold only its base commit (see Log).
+	StashRef string
 }
 
 // logFormat uses NUL between fields and RS between records so subjects
@@ -136,6 +140,18 @@ const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%D%x00%b%x1e"
 // every child above its parents even when commit dates skew, the
 // invariant lane assignment relies on. A limit <= 0 means no
 // limit. An empty repository returns no commits.
+//
+// Stash entries appear as rows too, as in IntelliJ's Log: each
+// stash commit (StashRef set, Subject the stash message) sits
+// immediately above its base commit — several stashes on one base
+// newest first — or at the end when the base is outside the
+// listed history (cut off by limit, or no longer on any branch).
+// Stash rows are added on top of limit, which bounds the branch
+// history proper. A stash row's Parents hold only the base
+// commit: the index commit (2nd parent) and untracked-files
+// commit (3rd) never enter the graph, so CommitFiles on a stash
+// row diffs tracked changes against the base and does not list
+// stashed untracked files (StashFiles does, from the Stash).
 func (r *Repo) Log(ctx context.Context, limit int) ([]Commit, error) {
 	if r.Head == "" {
 		return nil, nil
@@ -149,7 +165,121 @@ func (r *Repo) Log(ctx context.Context, limit int) ([]Commit, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseLog(out)
+	commits, err := ParseLog(out)
+	if err != nil {
+		return nil, err
+	}
+	stashes, err := r.Stashes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(stashes) == 0 {
+		return commits, nil
+	}
+	return r.insertStashes(ctx, commits, stashes)
+}
+
+// insertStashes splices one row per stash entry into commits,
+// above each stash's base commit where present. A stash commit
+// already in the history (a branch or tag points at it) is not
+// duplicated: its existing row gains the StashRef and loses its
+// extra parents, so the graph never sees the index commit.
+func (r *Repo) insertStashes(ctx context.Context, commits []Commit, stashes []Stash) ([]Commit, error) {
+	// Full commit details for the stash commits themselves;
+	// --no-walk keeps their parents (index/untracked commits and
+	// the base's history) out of the result.
+	hashes := make([]string, 0, len(stashes))
+	for _, s := range stashes {
+		hashes = append(hashes, s.Hash)
+	}
+	args := append([]string{"log", "--no-walk", logFormat}, hashes...)
+	out, err := r.runner.Run(ctx, r.Root, args...)
+	if err != nil {
+		return nil, err
+	}
+	details, err := ParseLog(out)
+	if err != nil {
+		return nil, err
+	}
+	byHash := make(map[string]Commit, len(details))
+	for _, c := range details {
+		byHash[c.Hash] = c
+	}
+
+	present := make(map[string]bool, len(commits))
+	for _, c := range commits {
+		present[c.Hash] = true
+	}
+
+	// Stash rows grouped by base commit, newest stash first
+	// (Stashes' order), so stash@{0} lands above stash@{1}.
+	byBase := make(map[string][]Commit)
+	var rows []Commit // every inserted row, newest first
+	for _, s := range stashes {
+		row, ok := byHash[s.Hash]
+		if !ok {
+			continue // stash vanished between the two reads
+		}
+		row.StashRef = s.Ref
+		if s.Message != "" {
+			row.Subject = s.Message
+		}
+		// The decoration would repeat the stash ref
+		// ("refs/stash"); StashRef carries it instead.
+		row.Refs = ""
+		if len(row.Parents) > 1 {
+			row.Parents = row.Parents[:1]
+		}
+		if present[s.Hash] {
+			// Already listed via a branch/tag: mark that row
+			// rather than showing the stash twice.
+			for i := range commits {
+				if commits[i].Hash == s.Hash {
+					commits[i].StashRef = s.Ref
+					commits[i].Subject = row.Subject
+					if len(commits[i].Parents) > 1 {
+						commits[i].Parents = commits[i].Parents[:1]
+					}
+				}
+			}
+			continue
+		}
+		rows = append(rows, row)
+		base := ""
+		if len(row.Parents) > 0 {
+			base = row.Parents[0]
+		}
+		byBase[base] = append(byBase[base], row)
+	}
+
+	// Emit each commit preceded by the stashes based on it,
+	// recursively: a stash taken on a detached stash commit sits
+	// above that stash row, which sits above its own base. The
+	// emitted set is also the cycle guard.
+	emitted := make(map[string]bool, len(rows))
+	result := make([]Commit, 0, len(commits)+len(rows))
+	var emit func(c Commit)
+	emit = func(c Commit) {
+		for _, child := range byBase[c.Hash] {
+			if !emitted[child.Hash] {
+				emitted[child.Hash] = true
+				emit(child)
+			}
+		}
+		result = append(result, c)
+	}
+	for _, c := range commits {
+		emit(c)
+	}
+	// Bases outside the listed history: append at the end,
+	// newest stash first.
+	for _, row := range rows {
+		if !emitted[row.Hash] {
+			emitted[row.Hash] = true
+			emit(row)
+		}
+	}
+	return result, nil
 }
 
 // ParseLog parses output produced with logFormat.

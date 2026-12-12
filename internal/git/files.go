@@ -21,7 +21,10 @@ type FileChange struct {
 // CommitFiles lists the files commit c changed against its first
 // parent (against the empty tree for a root commit), in git's order.
 // First-parent is what a Log inspector shows for a merge: what the
-// merge brought in relative to the branch it landed on.
+// merge brought in relative to the branch it landed on. For a
+// stash row that is the tracked changes against the base commit;
+// files stashed from untracked (the stash's 3rd parent) are not
+// in this diff — StashFiles includes them.
 func (r *Repo) CommitFiles(ctx context.Context, c Commit) ([]FileChange, error) {
 	var out []byte
 	var err error

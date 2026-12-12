@@ -36,11 +36,18 @@ type Stash struct {
 }
 
 // Commit views the stash as a commit against its base, so the Log
-// inspector's file list and diff work on it unchanged.
+// inspector's file list and diff work on it unchanged. Parents
+// holds only the base commit, like a stash row in Log: the index
+// and untracked-files parents stay out of the graph (StashFiles
+// reads them from the Stash itself).
 func (s Stash) Commit() Commit {
+	var parents []string
+	if len(s.Parents) > 0 {
+		parents = s.Parents[:1]
+	}
 	return Commit{
 		Hash: s.Hash, Short: shortHashOf(s.Hash), Subject: s.Message,
-		Author: "", Date: s.Date, Parents: s.Parents,
+		Author: "", Date: s.Date, Parents: parents, StashRef: s.Ref,
 	}
 }
 

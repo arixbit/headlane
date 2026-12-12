@@ -174,6 +174,10 @@ func (a *App) remoteBranchItem(m *ui.Menu, rb git.RemoteBranch, current string) 
 		sub.Item(rebaseLabel(rb.Name, current)).ID("remote:" + rb.Name + ":rebase").
 			Disabled(current == "").
 			OnClick(func() { a.doRebase(rb.Name) })
+		sub.Separator()
+		sub.Item("Delete Remote Branch…").ID("remote:" + rb.Name + ":delete-remote").
+			Danger().Tooltip("Deletes '" + rb.Short + "' on '" + rb.Remote + "' itself").
+			OnClick(func() { a.openDeleteRemote(rb) })
 	}).ID("remote:" + rb.Name)
 }
 
@@ -437,10 +441,11 @@ func (a *App) branchDialogs() {
 			return "Delete branch '" + a.deleteName + "'?"
 		},
 		func() string {
+			warning := a.protectedWarning(a.deleteName)
 			if a.deleteForce {
-				return "It is not fully merged. Its commits will no longer be reachable from any branch."
+				return warning + "It is not fully merged. Its commits will no longer be reachable from any branch."
 			}
-			return ""
+			return warning
 		},
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Delete", Destructive: true, OnClick: a.doDelete})

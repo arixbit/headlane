@@ -28,9 +28,9 @@ import (
 // the push is cancelled or fails, the message says the commit
 // landed and is local only — never silence, never a double commit.
 //
-// Update Project… offers Merge or Rebase (Merge by default, the
-// last choice remembered for the session; IntelliJ persists it in
-// settings, which Headlane does not have yet), shows the upstream
+// Update Project… offers Merge or Rebase (the default from
+// Settings, and the last choice persisted back there, as IntelliJ
+// does), shows the upstream
 // and ahead/behind, and warns about local changes without stashing
 // or discarding them: if the update would overwrite them, git
 // refuses verbatim. Conflicts land in the existing Continue/Abort
@@ -288,6 +288,12 @@ func (a *App) confirmUpdate() {
 	}
 	method := git.UpdateMethod(a.updateMethod.Peek())
 	a.updateOpen.Set(false)
+	// IntelliJ remembers the last update method; so does Headlane,
+	// in Settings rather than only for the session.
+	if a.settings.UpdateMethod != string(method) {
+		a.settings.UpdateMethod = string(method)
+		a.saveSettings()
+	}
 	repo := a.repo
 	a.runOp("Updating", remoteTimeout, func(ctx context.Context) (opResult, error) {
 		if err := repo.PullWith(ctx, method); err != nil {
@@ -340,6 +346,11 @@ func (a *App) syncDialogs() {
 				Label("Remote branch").Style(s.Grow(1))
 		})
 		ui.Text(a.pushNote).Style(s.FontSize(12), muted)
+		ui.Show(func() bool { return len(a.pushInfo.Remotes) == 0 }, func() {
+			ui.PrimaryButton("Define Remote…").Key("push-define-remote").
+				Label("Define Remote").
+				OnClick(func() { a.openDefineRemote(true) })
+		})
 		ui.List(a.pushCommits, func(c git.Commit) string { return c.Hash },
 			func(c git.Commit, _ ui.ListRow) {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
@@ -392,7 +403,8 @@ func (a *App) syncDialogs() {
 				a.pushRemote.Get() + "/" + strings.TrimSpace(a.pushBranch.Get()) + "?"
 		},
 		func() string {
-			return "This overwrites the remote branch's history with yours " +
+			return a.protectedWarning(strings.TrimSpace(a.pushBranch.Get())) +
+				"This overwrites the remote branch's history with yours " +
 				"(git push --force-with-lease: it still refuses if the remote " +
 				"moved since your last fetch). Commits only on the remote will " +
 				"no longer be reachable from that branch."

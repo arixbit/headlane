@@ -65,9 +65,35 @@ func (a *App) logMenu(m *ui.Menu, item logRow, _ int) {
 	if !single {
 		singleOnly = "Select a single commit for this operation"
 	}
+	// A stash entry in the Log gets IntelliJ's stash actions, not
+	// commit operations: applying/popping/dropping the entry, plus
+	// compare and copy. Cherry-picking or resetting to a stash
+	// commit is not offered.
+	if single && c.StashRef != "" {
+		dis, tip := mutating != "", mutating
+		m.Item("Apply Stash").ID("log-stash-apply").Disabled(dis).Tooltip(tip).
+			OnClick(func() { a.applyStashFromLog(c, false) })
+		m.Item("Pop Stash").ID("log-stash-pop").Disabled(dis).Tooltip(tip).
+			OnClick(func() { a.applyStashFromLog(c, true) })
+		m.Item("Drop Stash…").ID("log-stash-drop").Danger().
+			Disabled(dis).Tooltip(tip).
+			OnClick(func() { a.openDropStashFromLog(c) })
+		m.Separator()
+		m.Item("Compare with Local").ID("log-compare").
+			OnClick(func() { a.enterCompare(c) })
+		m.Item("Copy Revision Number").ID("log-copy").
+			OnClick(func() { a.copyRevisions(targets) })
+		return
+	}
+	hasStash := slices.ContainsFunc(targets, func(t git.Commit) bool {
+		return t.StashRef != ""
+	})
 	blocked := func(extra string) (bool, string) {
 		if mutating != "" {
 			return true, mutating
+		}
+		if hasStash {
+			return true, "Selection includes a stash entry — apply, pop or drop it on its own"
 		}
 		if extra != "" {
 			return true, extra
@@ -297,6 +323,11 @@ func (a *App) resetWarning() string {
 	}
 	if !p.Ancestor {
 		parts = append(parts, "the target is not an ancestor of HEAD; the branch will move to it")
+	}
+	if git.ResetMode(a.resetMode.Get()) == git.ResetHard {
+		if warning := a.protectedWarning(a.currentBranch()); warning != "" {
+			parts = append([]string{strings.TrimSuffix(warning, ". ")}, parts...)
+		}
 	}
 	switch git.ResetMode(a.resetMode.Get()) {
 	case git.ResetHard:

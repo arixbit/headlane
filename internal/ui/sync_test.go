@@ -263,6 +263,9 @@ func TestPushRejectedThenForceWithLease(t *testing.T) {
 }
 
 func TestUpdateDialogMergeRebaseRemembered(t *testing.T) {
+	// Confirming an update persists the method; keep that write in
+	// this test's own settings file, not the shared TestMain one.
+	t.Setenv("HEADLANE_CONFIG", filepath.Join(t.TempDir(), "settings.json"))
 	bare, one := makeRemoteRepo(t)
 	two := cloneTwo(t, bare)
 	writeFile(t, two, "b.txt", "from two\n")
@@ -291,7 +294,7 @@ func TestUpdateDialogMergeRebaseRemembered(t *testing.T) {
 	if a.updateMethod.Peek() != "merge" {
 		t.Fatalf("default method = %q, want merge", a.updateMethod.Peek())
 	}
-	// Choose rebase, cancel, reopen: remembered for the session.
+	// Choose rebase, cancel, reopen: remembered.
 	if err := tt.Click("Update by rebase"); err != nil {
 		t.Fatal(err)
 	}
@@ -318,6 +321,10 @@ func TestUpdateDialogMergeRebaseRemembered(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(one, "b.txt")); err != nil {
 		t.Fatal("incoming file missing after update")
+	}
+	// The choice persisted: a fresh App defaults to rebase now.
+	if b := NewApp(one); b.updateMethod.Peek() != "rebase" {
+		t.Errorf("persisted update method = %q, want rebase", b.updateMethod.Peek())
 	}
 }
 
