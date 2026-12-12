@@ -1,0 +1,252 @@
+# Rebased vs Headlane 完整对照审计
+
+审计日期：2026-12-12。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `a4baa1e`，Go + MyGo v1.0.0-beta.11，约 9,227 行非测试 Go + 6,883 行测试（163 个 Test 函数），系统 git CLI 引擎。
+
+## 结论先行
+
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 6 项后分母为 111 项：有* 33 项（30%）、浅 16 项（14%）、没有 62 项（56%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+
+## 方法与状态定义
+
+- Headlane 侧：逐文件读代码盘点（证据列给文件/函数），缺失项以全仓关键词搜索确认。
+- Rebased 侧：Rebased 仓库 README/releases + JetBrains IntelliJ Git 官方文档；Rebased 剥离 IDE 功能，故代码智能类标「不适用」；1.1.13 具体有无无法核实的标「未核实」，不猜。
+- **有***：已实现且有测试（无头），Mac 未验。**浅**：有，但深度明显不及 IntelliJ。**没有**：无此功能。**未核实**：Rebased 1.1.13 一侧无法核实（Headlane 一侧的缺失见证据列），不计入分母。百分比只统计分母内项目，且每项等权——日常高频项缺失（如部分暂存、blame）的实际影响大于百分比所示。
+
+## 功能矩阵
+
+### 项目与仓库
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Clone 仓库（URL/托管服务） | 有 | 没有 | cmd/headlane/main.go 只有路径参数 | 只能命令行传路径或 cwd 打开已有仓库 |
+| Init 新仓库 | 有 | 没有 | 代码无 init（仅测试） |  |
+| 打开已有仓库（子目录解析到根） | 有 | 有* | internal/git/git.go Open；mainpage load | 无打开对话框/最近项目 |
+| 最近项目/项目切换 | 有 | 没有 | main.go 单窗口单仓库 |  |
+| 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型 | IntelliJ 多 root 同步操作全无 |
+| Shallow clone / Unshallow | 有 | 没有 | 无 clone | 浅克隆仓库打开后行为未测 |
+| .gitignore 管理（忽略文件） | 有 | 没有 | 无 ignore 代码 | Unversioned 只能 add，不能 ignore |
+| 文件监听自动刷新 | 有 | 没有 | 无 fsnotify；手动 ↻ | 外部改动/commit 后界面是旧的 |
+| 项目文件树+状态徽标 | 有 | 浅 | mainpage.go buildTree/projectTree | 选中文件无动作：不能打开/编辑/重命名/删除 |
+
+### Commit 面板
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Changes/Unversioned 列表+计数 | 有 | 有* | git.go Status/ParseStatus；mainpage commitPanel |  |
+| 整文件暂存/取消暂存（勾选） | 有 | 有* | ops.go Stage/Unstage |  |
+| 部分暂存：按 hunk | 有 | 没有 | staging 整文件 only | IntelliJ 招牌能力，缺失影响日常 |
+| 部分暂存：按行 | 有 | 没有 | 同上 |  |
+| 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 没有 | 无 |  |
+| Changelists（命名分组独立提交） | 有 | 没有 | 无 changelist 代码 |  |
+| Shelve/Unshelve | 有 | 没有 | 无 shelve 代码 | 只有 stash |
+| Commit 勾选文件+message 守卫 | 有 | 有* | ops.go Commit；ErrEmptyMessage/ErrNothingStaged |  |
+| Commit and Push… | 有 | 有* | ui/sync.go 经 Push 对话框 |  |
+| Amend（追加改动到已有提交） | 浅 | 浅 | logops.go AmendMessage 仅 HEAD 改消息 | 不能把改动 amend 进提交；非 HEAD 靠 rebase reword |
+| Author 覆盖 | 有 | 没有 | 无 |  |
+| Sign-off trailer | 有 | 没有 | 无 sign-off 代码 |  |
+| GPG 签名配置与状态显示 | 有 | 没有 | 仅 git config 被动生效 | 无选 key、无 Log 签名状态 |
+| Commit message 历史/模板 | 有 | 没有 | 无 |  |
+| Git hooks 运行与开关 | 有 | 浅 | 系统 git 自动跑 hook | 无 per-commit 开关；hook 失败只有原文错误 |
+| Before-commit 检查（reformat/检查/跑测试） | IDE 功能，Rebased 已剥离 | 不适用 | Rebased 移除语言插件 | 代码智能类，不属 Git 客户端 |
+| Rollback/Discard 未提交改动 | 有 | 没有 | 无 discard 代码 | 想丢弃改动只能去终端 |
+| Clean untracked / 删除未跟踪 | 有 | 没有 | 无 |  |
+| Commit 面板内看单文件 diff | 有 | 没有 | diff 只在 inspector（提交型） | 点 Changes 文件看不到改动 diff |
+| Stash Silently | 有 | 没有 | AGENTS.md 明记未做 |  |
+
+### Diff
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| 提交文件列表+diff（inspector） | 有 | 有* | files.go CommitFiles/FileAt；DiffView unified |  |
+| Side-by-side / unified 切换 | 有 | 没有 | 仅 editor.DiffUnified |  |
+| 可编辑 diff（改本地侧/回滚 chunk） | 有 | 没有 | DiffView 只读用法 |  |
+| Apply/Append chunk 跨栏 | 有 | 没有 | 无 | 与部分暂存相关 |
+| 空白/高亮粒度/折叠未改动/同步滚动选项 | 有 | 没有 | 无 diff options |  |
+| Compare with Local（提交 vs 工作区） | 有 | 有* | logops.go CompareFiles |  |
+| 任意两提交比较 | 有 | 浅 | 靠分支 compare 近似 | Log 里选两提交直接比没有 |
+| 文件夹比较/同步 | 有 | 没有 | 无 |  |
+| 外部 diff 工具 | 有 | 没有 | 无 |  |
+| 二进制/大文件 diff 守卫 | 有 | 有* | >4MiB/二进制占位说明 | IntelliJ 能看图片 diff，Headlane 不能 |
+
+### Log 与 Graph
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| 全分支 Log+Graph lane | 有 | 有* | git.go Log topo-order；internal/graph Compute | 未分页：全量加载，大仓库未测 |
+| 分支/tag 标签、HEAD 高亮 | 有 | 有* | decorations 解析；graph.go |  |
+| 过滤：Branch/User/Date/文本搜索 | 有 | 有* | ui/logfilter.go | 过滤时 graph 只画节点 |
+| 正则/大小写/range 过滤、Go to Hash | 有 | 没有 | 文本搜索为子串 |  |
+| 排序（Author/Date/Description） | 有 | 有* | mainpage.go sorted | 乱序时 graph 节点 only |
+| IntelliSort/引用紧凑显示等呈现设置 | 有 | 没有 | 无 |  |
+| Graph 键盘导航（父/子跳转） | 有 | 没有 | 仅上下选行 |  |
+| Show Repository at Revision | 有 | 没有 | 无 |  |
+| Log 索引加速过滤/历史 | 有 | 没有 | 内存过滤全量 log | 大仓库性能未知 |
+| Stash 条目进 Log | 有 | 有* | insertStashes；Apply/Pop/Drop 右键 | stash untracked 文件不在 Log diff |
+
+### Branches 与 Tags
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Branches 弹窗（搜索/Recent/Local/Remote） | 有 | 有* | ui/branches.go branchesMenu | 无 Favourite/分组开关 |
+| Checkout 本地/远程（建 tracking） | 有 | 有* | branches.go Checkout/CheckoutRemote |  |
+| Smart/Force Checkout（脏树处理） | 有 | 没有 | 脏树 git 拒绝原文 | 不 shelve、不覆盖选项 |
+| New Branch（从分支/提交，可选 checkout） | 有 | 有* | NewBranch；Log 右键 | 无名字前缀建议 |
+| Rename 分支 | 有 | 浅 | RenameBranch | 无 Unset upstream 选项 |
+| Delete 分支（未合并确认） | 有 | 有* | DeleteBranch safe-first | 无删除后恢复通知、无顺带删远程 |
+| Merge/Rebase into/onto 当前分支 | 有 | 浅 | MergeBranch --no-edit；RebaseOnto | 无 --no-ff/--squash/改 message 等选项 |
+| Compare with Current / Diff with Working Tree | 有 | 有* | compare.go CompareBranch tip-to-tip | 无 Swap Branches |
+| Favourite 分支/按前缀分组 | 有 | 没有 | 无 |  |
+| 批量分支操作 | 有 | 没有 | 单选子菜单 |  |
+| Tag 创建（轻量/annotated） | 有 | 有* | CreateTag；Log 右键 |  |
+| Tag 管理（列表/删除/checkout/merge/单推） | 有 | 没有 | 仅创建+Push tags 选项 |  |
+| Incoming/outgoing 计数与未 fetch 提示 | 有 | 浅 | upstream ↑↓（上次 fetch 时点） | 无自动 fetch、无未 fetch 检测 |
+
+### 历史编辑
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Cherry-pick（多选/merge mainline） | 有 | 有* | logops.go CherryPick | 无 cherry-pick 选中文件到 changelist |
+| Revert 提交（多选） | 有 | 有* | logops.go Revert | 无 revert 选中改动 |
+| Reset soft/mixed/hard/keep+预览 | 有 | 有* | ResetTo/ResetPreview |  |
+| Interactive Rebase（pick/reword/edit/squash/fixup/drop/重排） | 有 | 浅 | rebase.go；ui/rebase.go ↑↓ 按钮 | 无拖拽、无 graph 预览、merge 在范围内直接拒绝（无 --rebase-merges） |
+| Rebase 选项（--onto/autosquash/update-refs/keep-empty） | 有 | 没有 | 仅 --root |  |
+| Squash/Fixup 选中提交（Log 直接） | 有 | 没有 | 须经 interactive rebase |  |
+| Undo last commit 到 changelist | 有 | 没有 | 可用 reset soft 近似 |  |
+| Drop/Extract 选中改动拆分提交 | 有 | 没有 | 无 |  |
+| Edit commit message（未推送） | 有 | 有* | HEAD amend；祖先 reword |  |
+| Checkout Revision（detached） | 有 | 有* | CheckoutRevision+确认 |  |
+| Continue/Abort（merge/rebase/pick/revert） | 有 | 有* | OperationState/Abort/Continue banner |  |
+| Copy Revision Number | 有 | 有* | 剪贴板 |  |
+
+### Stash
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Stash（message/keep-index/include-untracked） | 有 | 有* | stash.go StashPush |  |
+| Unstash 列表/预览/Pop/Apply/Reinstate | 有 | 有* | StashApply；ui/stash.go |  |
+| Stash as new branch / Drop / Clear | 有 | 有* | StashBranch/Drop/Clear |  |
+| Stash diff 与本地比较选项 | 有 | 没有 | 预览为 base diff |  |
+
+### Push/Pull/Fetch
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Push 对话框（目标/upstream/tags/force-with-lease） | 有 | 有* | sync.go PushTo/PreviewPush；ui/sync.go |  |
+| Push All up to Here / 预览每提交 | 有 | 没有 | 仅当前分支 ahead 列表 |  |
+| Force push 保护（protected branches） | 有 | 浅 | config IsProtected 警告 | 只是警告不阻断；无 GitHub 规则同步 |
+| Push 被拒后自动 Update 流程 | 有 | 没有 | AGENTS.md 明记未做 | 手动 Update 再推 |
+| Update Project（merge/rebase/reset-to-remote） | 有 | 浅 | PullWith merge/rebase | 无 reset-to-remote、无 Update Info 页 |
+| Pull 对话框（选 remote/分支/选项） | 有 | 没有 | Update 只选 merge/rebase | 无 --ff-only/--squash 等 |
+| Fetch / 自动后台 fetch | 有 | 浅 | Fetch --all 无 prune | 无自动 fetch、无 prune、无 fetch-tags 模式 |
+| 更新单个非当前分支 | 有 | 没有 | 无 |  |
+| Remote 管理（define/edit/remove） | 有 | 浅 | remotes.go AddRemote/DeleteRemoteBranch | 无编辑/删除/改 URL remote |
+| 删远程分支 | 有 | 有* | DeleteRemoteBranch+确认 |  |
+
+### 冲突解决
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Conflicts 对话框 Accept Yours/Theirs/Merge | 有 | 有* | ui/merge.go | 无 Resolve All Simple |
+| 三栏 Merge tool 逐 chunk accept | 有 | 浅 | git/merge.go ParseChunks/ApplyResolution | 自由滚动不同步；中心非 base 起点而是工作区文件 |
+| Merge tool extras（apply non-conflicting/queue/revert resolution） | 有 | 没有 | 无 |  |
+| 二进制/delete-modify/子模块冲突选边 | 有 | 有* | side-choice+原因 |  |
+| CRLF 警告与修复 | 有 | 没有 | 无 |  |
+
+### Blame 与文件历史
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| Annotate/Blame | 有 | 没有 | 无 blame 代码 | 日常高频，缺失明显 |
+| Blame 选项（-w/-M/-C/隐藏 revision） | 有 | 没有 | 无 |  |
+| 文件历史（版本列表+diff 预览） | 有 | 没有 | 无 per-file log |  |
+| 目录历史/选中代码历史 | 有 | 没有 | 无 |  |
+| Get from Revision / 与本地比较单文件 | 有 | 没有 | 无 |  |
+| Local History（IDE 本地历史） | Rebased 有（release notes 提及） | 没有 | 无 | 非 Git 功能但 Rebased 保留 |
+
+### 高级仓库
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| 子模块管理（init/update/状态） | 部分（clone 递归+注册 root 已核实，日常管理未核实） | 没有 | 仅 merge 选边提及 gitlink | 打开含子模块仓库行为未测 |
+| Worktree 管理 | 当前 IntelliJ 有；1.1.13 平台版本未核实 | 未核实 | 无 git worktree 命令 |  |
+| Git LFS 管理 UI | 未核实（JetBrains 文档无） | 未核实 | 仅系统 git 被动 | LFS 文件 diff/指针行为未测 |
+| Sparse/partial clone | 未核实 | 未核实 | 无 clone |  |
+| Bisect UI | 未核实（无官方文档） | 未核实 | 无 | 两边大概率都没有 |
+| Reflog 浏览/恢复 | 未核实（无官方文档） | 未核实 | 仅 Recent 分支用 reflog | 误删分支/commit 恢复无入口 |
+| Patch 创建/应用/剪贴板 | 有 | 没有 | 无 patch 代码 |  |
+
+### 凭据/设置/快捷键
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| 凭据管理（Keychain/helper/SSH） | 有 | 浅 | 系统 git helper 被动；GIT_TERMINAL_PROMPT=0 | 无凭据 UI；HTTPS 密码场景未测 |
+| Settings（Git 路径/选项全集） | 有 | 浅 | config 仅 update 方法+protected | IntelliJ 设置页几十项，Headlane 两项 |
+| 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 没有 | 仅 Cmd/Ctrl+F | 无 Git 菜单、无 VCS popup |
+| 菜单结构（Git 主菜单等） | 有 | 没有 | AGENTS.md：no Git menu yet | 入口散在面板按钮 |
+| 主题（深/浅） | 有 | 浅 | 仅 DarkTheme | 无浅色、无自定义 |
+| i18n/无障碍 | 有（平台级） | 没有 | 英文硬编码；无障碍未做 | 未核实 Rebased 具体程度 |
+
+### 工程化
+
+| 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 未核实 | Log 全量加载无分页 | 只测过数百提交仓库探针 |
+| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 没有 | 仅 settings.json 两项 |  |
+| 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 没有 | go run 运行；PNG 图标未进仓库 | 无 .app、无签名、无更新通道 |
+| 跨平台验证（Win/Linux） | 有 | 没有 | 仅 darwin/arm64 交叉编译 | Windows/Linux 从未运行验证 |
+| Mac 真机 UI 验证 | 有（真实用户群） | 没有 | README 明记未验 | 所有 有* 均为无头测试结论 |
+| 真实用户硬化（多年 issue/边界） | 有（IntelliJ 平台十余年） | 没有 | 2026-12-12 一天内建成 | 边界情况必然大量未暴露 |
+
+## 日常影响最大的 15 个差距（按程序员日常使用排序）
+
+1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
+2. **部分暂存（hunk/行）没有** — IntelliJ 提交流的核心，Headlane 只能整文件。
+3. **文件监听自动刷新没有** — 外部 commit/改文件后界面陈旧，靠手动刷新。
+4. **Blame/Annotate 没有** — 查一行代码来历要回终端/网页。
+5. **文件历史没有** — 单文件演进无法看。
+6. **Rollback/Discard 没有** — 丢弃改动只能去终端。
+7. **Commit 面板内看单文件 diff 没有** — 提交前审查改动路径断裂。
+8. **Clone/打开/最近项目没有** — 只能命令行启动单仓库。
+9. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
+10. **大仓库性能未核实** — Log 全量加载无分页，10 万提交仓库未知。
+11. **快捷键/Git 菜单没有** — 只有 Cmd/Ctrl+F，操作全靠鼠标找按钮。
+12. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
+13. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
+14. **Diff 深度浅** — 无 side-by-side、无可编辑、无空白选项、无图片 diff。
+15. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+
+## 「工业级/企业级」还差什么
+
+| 维度 | Rebased/IntelliJ | Headlane 现状 |
+|---|---|---|
+| 大仓库性能 | 索引、分页、平台级优化、多年调优 | 全量加载，无分页，未测大仓库 |
+| 文件监听 | VFS + 自动刷新 | 无，手动刷新 |
+| 崩溃恢复 | 平台级状态持久化 | 仅 settings 两项 |
+| 打包签名更新 | dmg/Homebrew/winget/AppImage，Windows 签名 | 无打包，go run |
+| 跨平台 | macOS/Windows/Linux 发行 | 仅 darwin 交叉编译，未运行验证 |
+| 真实用户硬化 | IntelliJ 平台十余年 + Rebased 用户群 | 一天建成，零真实用户 |
+| 凭据/企业环境 | Keychain/SSH/GPG/代理/企业 Git 服务 | 系统 git 被动，未测 HTTPS 密码等场景 |
+
+## 建议的后续里程碑顺序
+
+1. **Mac 真机验证与手感修复**（先证明现有界面站得住，再加功能）。
+2. 文件监听自动刷新 + Log 分页/大仓库性能探针。
+3. Commit 面板单文件 diff + Rollback/Discard + 部分暂存（hunk）。
+4. Blame + 文件历史。
+5. Clone/打开/最近项目 + Git 菜单 + 快捷键。
+6. Changelists/Shelve（或明确决定不做并记录与 Rebased 的偏离）。
+7. Smart Checkout、commit 选项（amend/author/sign-off/GPG）。
+8. 打包签名更新 + Windows/Linux 真机验证。
+
+## 来源
+
+- Rebased 仓库与 releases：https://github.com/DetachHead/rebased （README 自述范围、剥离插件、log 在主编辑区、打包渠道；1.1.13 为 IntelliJ 2026.2.1 基线，其后已有 1.1.25，基准仍按 1.1.13）
+- JetBrains IntelliJ Git 文档（2026-12-12 抓取）：set-up-a-git-repository、commit-and-push-changes、managing-changelists、shelving-and-unshelving-changes、comparing-file-versions、investigate-changes、log-tab、manage-branches、use-tags-to-mark-specific-commits、apply-changes-from-one-branch-to-another、undo-changes、edit-project-history、sync-with-a-remote-repository、resolve-conflicts、use-git-worktrees、using-patches、settings-version-control-git、set-up-GPG-commit-signing、main-version-control-shortcuts（均在 https://www.jetbrains.com/help/idea/ 下）
+- Headlane 代码：本仓库 internal/git、internal/ui、internal/graph、internal/config、cmd/headlane，及 README/AGENTS 自述限制。
+
+## 未能核实
+
+- Rebased 1.1.13 是否含 worktree 管理、子模块日常管理、LFS UI、sparse UI、bisect/reflog UI（JetBrains 文档无或为更新平台版本）——表中标未核实，不计入分母。
+- Rebased 的 GitHub/GitLab PR 集成是否随附（可能依赖已剥离组件）。
+- Headlane 在大仓库、含子模块/LFS 仓库、HTTPS 凭据场景、Windows/Linux 上的实际行为——从未运行验证。
+

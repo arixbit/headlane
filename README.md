@@ -164,8 +164,13 @@ Early. What exists today:
 - `resources/` — app icons, light and dark (SVG in the repo; the
   PNGs are not pushed yet).
 
-The Rebased operation list is worked through. Remaining: the PNG
-icons and real-Mac verification.
+This is not Rebased parity. A full feature-by-feature audit against
+Rebased 1.1.13 / IntelliJ Git lives in
+[docs/parity-audit.md](docs/parity-audit.md): of 111 applicable items,
+33 are implemented (headless-tested, Mac-unverified), 16 are shallow,
+and 62 are missing — including partial (hunk/line) staging, blame,
+file history, changelists/shelve, clone/open/recent projects, and
+file-watching auto-refresh. The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup, submenu and branch-compare inspector feel,
