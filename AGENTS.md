@@ -48,7 +48,11 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
 - State unverified things plainly. The Linux VM cannot run the
   desktop GUI: Mac scroll feel, split dragging, diff look and icon
   glyphs are YiYi's real-device check, never claim them verified.
-- Known hard parts with no ready MyGo component: real branch graph
-  drawing (Canvas), merge tool, interactive rebase. Treat each as
-  its own evaluation, not a detail.
+- Known hard parts with no ready MyGo component: merge tool,
+  interactive rebase. Treat each as its own evaluation, not a
+  detail. (Branch graph lanes are done: internal/graph assigns
+  lanes, internal/ui/graph.go paints them with Box().Draw +
+  Painter paths; Log loads all branches/remotes/tags + HEAD in
+  --topo-order, HEAD lane reserved leftmost, edges hidden when a
+  sort order puts parents above children.)
 - Keep changes small and scoped to what was asked.

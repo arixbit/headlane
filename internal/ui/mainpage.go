@@ -9,8 +9,9 @@
 // does them: a Changes checkbox stages/unstages that file, Commit
 // commits exactly the checked (staged) files, Commit and Push…,
 // Push and Update run real git against the branch's upstream.
-// Search, settings and the branch graph lanes are not wired yet, so
-// those controls stay disabled rather than fake. The layout and
+// The Log's Graph column draws real branch lanes (internal/graph).
+// Search and settings are not wired yet, so those controls stay
+// disabled rather than fake. The layout and
 // operations follow Rebased, which is the product definition;
 // nothing here invents a different interaction.
 package mainpage
@@ -25,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/arixbit/headlane/internal/git"
+	"github.com/arixbit/headlane/internal/graph"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -69,6 +71,10 @@ type App struct {
 	outlineOpen *ui.Set[string] // expanded outline directories
 	detailLine  *ui.Signal[string]
 
+	graphLayout graph.Layout // lanes for the default (topo) order
+	display     map[string]logRow
+	tableLayout *ui.Signal[ui.TableLayout]
+
 	badges      map[string]string // path -> status badge letter
 	checked     map[string]*ui.Signal[bool]
 	commitFiles []git.FileChange // files of the selected commit
@@ -112,6 +118,8 @@ func NewApp(dir string) *App {
 		outline:      ui.NewSignalFunc[[]outlineNode](nil, nil),
 		outlineOpen:  ui.NewSet[string](),
 		detailLine:   ui.NewSignal(""),
+		display:      map[string]logRow{},
+		tableLayout:  ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		badges:       map[string]string{},
 		checked:      map[string]*ui.Signal[bool]{},
 		sort:         ui.NewSignal(ui.SortOrder{}),
@@ -175,6 +183,12 @@ func (a *App) load() {
 		a.branchLabel.Set("(no commits)")
 	}
 	a.headShort.Set(shortHash(repo.Head))
+	// Lanes are precomputed once per load, never per frame; the
+	// Graph column auto-fits their count within sane bounds.
+	a.graphLayout = graph.Compute(commits, repo.Head)
+	a.tableLayout.Set(ui.TableLayout{Widths: map[string]float32{
+		"Graph": graphColumnWidth(a.graphLayout.Lanes),
+	}})
 	a.commits.Set(commits)
 	a.loadSync(ctx, repo)
 	if err := a.loadStatus(ctx, repo); err != nil {
@@ -185,7 +199,12 @@ func (a *App) load() {
 	if !slices.ContainsFunc(commits, func(c git.Commit) bool {
 		return c.Hash == a.selected.Peek()
 	}) {
-		if len(commits) > 0 {
+		if repo.Head != "" && slices.ContainsFunc(commits,
+			func(c git.Commit) bool { return c.Hash == repo.Head }) {
+			// The Log now spans all branches, so the first row may
+			// be another branch's tip; HEAD is the selection.
+			a.selected.Set(repo.Head)
+		} else if len(commits) > 0 {
 			a.selected.Set(commits[0].Hash)
 		} else {
 			a.selected.Set("")
@@ -856,7 +875,7 @@ func (a *App) projectTree() {
 }
 
 func (a *App) logPanel() {
-	rows := ui.NewMemoFunc(a.sorted, nil)
+	rows := ui.NewMemoFunc(a.displayRows, nil)
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -877,25 +896,20 @@ func (a *App) logPanel() {
 			ui.Text("No commits yet").Style(s.FontSize(12), muted, s.Padding(8, 10))
 		})
 		cols := []ui.TableColumn{
-			{Title: "Graph", Width: 56, Fixed: true},
+			// Width auto-fits the lane count on load (tableLayout);
+			// bounds keep Description usable at any branch count.
+			{Title: "Graph", Width: graphColumnWidth(a.graphLayout.Lanes),
+				MinWidth: 36, MaxWidth: 240},
 			{Title: "Description", Sortable: true},
 			{Title: "Author", Width: 110, Sortable: true},
 			{Title: "Date", Width: 130, Sortable: true},
 		}
-		ui.Table(rows, func(c git.Commit) string { return c.Hash }, cols,
-			func(c git.Commit, col int) {
+		ui.Table(rows, func(r logRow) string { return r.commit.Hash }, cols,
+			func(r logRow, col int) {
+				c := r.commit
 				switch col {
 				case 0:
-					// Character placeholder; the real branch graph is
-					// Canvas work. Merge/root shape is real, lanes are not.
-					graph := "●─"
-					if len(c.Parents) > 1 {
-						graph = "●─╮"
-					} else if len(c.Parents) == 0 {
-						graph = "●"
-					}
-					ui.Text(graph).Style(s.Font("monospace"), s.FontSize(12),
-						s.TextColor(s.Palette.Accent), oneLine)
+					a.graphCell(r)
 				case 1:
 					ui.Text(description(c)).Style(s.FontSize(12), oneLine)
 				case 2:
@@ -905,7 +919,8 @@ func (a *App) logPanel() {
 						Style(s.FontSize(12), muted, oneLine)
 				}
 			}).Sort(a.sort).Select(a.selected).RowHeight(24).
-			RowLabel(func(c git.Commit) string { return c.Subject }).
+			Columns(a.tableLayout).
+			RowLabel(func(r logRow) string { return r.commit.Subject }).
 			Label("Commit log").Style(s.Grow(1), s.Width(s.Fill))
 	})
 }

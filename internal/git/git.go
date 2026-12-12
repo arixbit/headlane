@@ -118,13 +118,21 @@ type Commit struct {
 // last because it is the only multi-line field.
 const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%D%x00%b%x1e"
 
-// Log returns up to limit commits reachable from HEAD, newest first.
-// A limit <= 0 means no limit. An empty repository returns no commits.
+// Log returns up to limit commits reachable from every branch,
+// remote branch and tag, plus HEAD itself for a detached checkout,
+// newest first. That is the Log IntelliJ/Rebased shows — other
+// branches' tips are in the list with their labels, which is also
+// what makes the Graph column's lanes mean anything: a side branch
+// that has not merged yet still gets its lane. --topo-order keeps
+// every child above its parents even when commit dates skew, the
+// invariant lane assignment relies on. A limit <= 0 means no
+// limit. An empty repository returns no commits.
 func (r *Repo) Log(ctx context.Context, limit int) ([]Commit, error) {
 	if r.Head == "" {
 		return nil, nil
 	}
-	args := []string{"log", logFormat}
+	args := []string{"log", "--topo-order",
+		"--branches", "--remotes", "--tags", "HEAD", logFormat}
 	if limit > 0 {
 		args = append(args, "-"+strconv.Itoa(limit))
 	}

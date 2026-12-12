@@ -42,8 +42,17 @@ Early. What exists today:
   commits exactly the checked files, and Commit and Push…, Push and
   Update run real git against the branch's upstream, off the UI
   thread. A rejected push, a pull conflict, or a missing upstream
-  shows git's own error; nothing is forced or discarded. Search,
-  settings and the branch graph lanes are still disabled/placeholder.
+  shows git's own error; nothing is forced or discarded. The Log
+  spans all branches and its Graph column draws real branch lanes:
+  nodes, pass-through lanes, merge curves, a color per branch, HEAD
+  ringed in the leftmost lane, column width fitted to the lane
+  count. Sorting the Log in an order that puts parents above
+  children (author, date ascending) drops the edges to nodes only
+  rather than drawing lanes between the wrong rows. Search and
+  settings are still disabled.
+- `internal/graph` — commit-graph lane assignment over parent data
+  (merges, octopus, orphan roots, truncated history), precomputed
+  per load, with unit tests and a real multi-branch repository test.
 - `internal/git` — engine over the system git CLI: open a
   repository, read Log/status/branches/a commit's files, and stage,
   unstage, commit, push and pull, with tests against real
@@ -51,10 +60,12 @@ Early. What exists today:
 - `resources/` — app icons, light and dark.
 
 Next: work through the Rebased operation list (stash, branch
-operations, merge tool, interactive rebase, branch graph lanes).
+operations, Push/Update dialogs, merge tool, interactive rebase,
+search, settings).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
-look. That check comes before any release claim.
+look, graph lane rendering. That check comes before any release
+claim.
 
 ## Build and run
 
