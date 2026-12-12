@@ -207,6 +207,11 @@ func (a *App) Menu() *mygo.Menu {
 			menuItem("view:commit", "Show Commit Window", "Alt+0",
 				opened, a.focusCommitMessage),
 			mygo.Separator(),
+			menuItem("view:parent", "Go to Parent Commit", "Alt+Up",
+				opened, a.goToParent),
+			menuItem("view:child", "Go to Child Commit", "Alt+Down",
+				opened, a.goToChild),
+			mygo.Separator(),
 			menuItem("view:refresh", "Refresh", "", idle, a.load),
 		}},
 		{Role: mygo.RoleWindowMenu},
@@ -284,6 +289,10 @@ func (a *App) registerShortcuts() {
 	ui.Shortcut(ui.Alt, ui.Key9, a.focusLogSearch)
 	ui.Shortcut(ui.Alt, ui.Key0, a.focusCommitMessage)
 	ui.Shortcut(ui.Cmd, ui.KeyO, a.openOpenDialog)
+	// Graph navigation: Alt+Up to the first parent (paging the
+	// Log until it loads), Alt+Down to a loaded child.
+	ui.Shortcut(ui.Alt, ui.KeyUp, a.goToParent)
+	ui.Shortcut(ui.Alt, ui.KeyDown, a.goToChild)
 	ui.Shortcut(0, ui.KeyF7, func() { a.gotoChange(a.activeDiffSurface(), 1) })
 	ui.Shortcut(ui.Shift, ui.KeyF7, func() { a.gotoChange(a.activeDiffSurface(), -1) })
 	if runtime.GOOS == "darwin" {
@@ -305,6 +314,8 @@ var shortcutHelp = [][2]string{
 	{"Show Log", "Alt+9"},
 	{"Show Commit Window", "Alt+0"},
 	{"Search Commits", "Ctrl/⌘+F"},
+	{"Go to Parent Commit (Log)", "Alt+Up"},
+	{"Go to Child Commit (Log)", "Alt+Down"},
 	{"Next Change (diff)", "F7"},
 	{"Previous Change (diff)", "Shift+F7"},
 	{"Open…", "Ctrl/⌘+O"},

@@ -488,6 +488,9 @@ func (a *App) fileViewPanel() {
 					Disabled(func() bool { return a.fvMode.Get() == mode }).
 					OnClick(func() { a.setHistoryMode(mode) })
 			}
+			ui.Button("Lines…").Key("fv-selection-history").
+				Label("History for lines of " + a.fvPath.Peek()).
+				OnClick(a.openSelectionHistory)
 			ui.Button("↻").Key("fv-refresh").Label("Refresh file view").
 				OnClick(a.loadFileView)
 			ui.Button("✕").Key("fv-exit").Label("Close file view").

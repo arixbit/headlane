@@ -63,6 +63,7 @@ func (a *App) openConflicts() {
 		return
 	}
 	a.conflictList.Set(conflicts)
+	a.pruneResolved()
 	a.conflictsOpen.Set(true)
 }
 
@@ -268,7 +269,13 @@ func (a *App) doApplyMerge(allowMarkers bool) {
 		if err := repo.ApplyResolution(ctx, path, result, allowMarkers); err != nil {
 			return opResult{}, err
 		}
-		return opResult{status: "Resolved " + path}, nil
+		return opResult{status: "Resolved " + path,
+			after: func(err error) bool {
+				if err == nil {
+					a.advanceAfterResolve(path)
+				}
+				return false
+			}}, nil
 	})
 }
 
@@ -305,7 +312,13 @@ func (a *App) doAcceptSide() {
 		if err := repo.AcceptSide(ctx, path, side); err != nil {
 			return opResult{}, err
 		}
-		return opResult{status: "Resolved " + path}, nil
+		return opResult{status: "Resolved " + path,
+			after: func(err error) bool {
+				if err == nil {
+					a.advanceAfterResolve(path)
+				}
+				return false
+			}}, nil
 	})
 }
 
@@ -372,7 +385,27 @@ func (a *App) conflictsDialog() {
 				})
 			}).RowHeight(30).Label("Conflicted files").
 			Style(s.Height(240), s.Width(s.Fill))
-		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+		ui.Show(func() bool { return len(a.resolvedList.Get()) > 0 }, func() {
+			ui.Text("Resolved in this session — Revert Resolution makes a file conflicted again").
+				Style(s.FontSize(11), muted, oneLine)
+			ui.List(a.resolvedList, func(p string) string { return p },
+				func(p string, _ ui.ListRow) {
+					ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Text(p).Style(s.FontSize(12), oneLine, s.Grow(1))
+						ui.Button("Revert Resolution…").Key("revert-resolution-" + p).
+							Label("Revert resolution of " + p).
+							Disabled(func() bool { return a.busy.Get() }).
+							OnClick(func() { a.askRevertResolution(p) })
+					})
+				}).RowHeight(28).Label("Resolved files").
+				Style(s.Height(84), s.Width(s.Fill))
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button("Apply Non-Conflicting Changes").Key("conflicts-apply-nonconflicting").
+				Label("Apply non-conflicting changes").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.doApplyNonConflicting)
+			ui.Box().Style(s.Grow(1))
 			ui.Button("Close").Key("conflicts-close").
 				OnClick(func() { a.conflictsOpen.Set(false) })
 		})
@@ -440,6 +473,12 @@ func (a *App) mergeEditorDialog() {
 			ui.Button("Accept Theirs (whole file)").Key("merge-accept-theirs").
 				Label(func() string { _ = a.mergeRev.Get(); return "Accept Theirs " + a.mergeDetail.Path }).
 				OnClick(func() { a.askAcceptSide(a.mergeDetail.Path, git.SideTheirs) })
+			ui.Button("Next Conflict File").Key("merge-next-file").
+				Label("Open the next conflicted file without resolving this one").
+				Disabled(func() bool {
+					return a.busy.Get() || len(a.conflictPaths()) < 2
+				}).
+				OnClick(a.openNextConflictFile)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("Cancel").Key("merge-cancel").
 				OnClick(func() { a.mergeOpen.Set(false) })

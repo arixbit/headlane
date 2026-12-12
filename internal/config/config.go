@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -42,6 +43,27 @@ type RecentProject struct {
 
 // MaxRecents bounds the recent-projects list.
 const MaxRecents = 12
+
+// WindowState is the remembered window/layout/session shape,
+// restored on the next launch as IntelliJ restores a project's
+// frame: window size in pixels, the left column width in pixels
+// and the split percentages (0–100, matching the UI signals:
+// left split, right pane, Changes-over-details), the active tab,
+// the selected commit hash, and the repository that was open.
+// Zero/empty fields mean "not remembered" and fall back to the
+// defaults; Normalized clamps out-of-range values and drops a
+// wholly empty state.
+type WindowState struct {
+	Width          int     `json:"width,omitempty"`
+	Height         int     `json:"height,omitempty"`
+	LeftWidth      float32 `json:"leftWidth,omitempty"`
+	LeftSplit      float32 `json:"leftSplit,omitempty"`
+	RightPct       float32 `json:"rightPct,omitempty"`
+	DetailPct      float32 `json:"detailPct,omitempty"`
+	Tab            string  `json:"tab,omitempty"`
+	SelectedCommit string  `json:"selectedCommit,omitempty"`
+	RepoPath       string  `json:"repoPath,omitempty"`
+}
 
 // Settings is the persisted configuration. UpdateMethod is
 // UpdateMerge or UpdateRebase. ProtectedBranches names branches
@@ -78,6 +100,19 @@ type Settings struct {
 	// none is configured. It is the user's own command, run
 	// without a shell; see git.LaunchExternalDiff.
 	ExternalDiffCommand string `json:"externalDiffCommand,omitempty"`
+	// FavouriteBranches are the starred branches of the Branches
+	// popup, per repository (IntelliJ favourites are per project):
+	// repository root path -> branch names in the order starred.
+	// A branch that no longer exists simply does not show; the
+	// entry stays so recreating the branch restores its star.
+	FavouriteBranches map[string][]string `json:"favouriteBranches,omitempty"`
+	// BranchGroupByPrefix groups the Branches popup's local
+	// branches under their prefix before the first '/'
+	// (feature/, bugfix/, …), IntelliJ's grouping toggle.
+	BranchGroupByPrefix bool `json:"branchGroupByPrefix,omitempty"`
+	// Window is the remembered window/layout state, nil when
+	// nothing has been recorded yet.
+	Window *WindowState `json:"windowState,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by
@@ -242,6 +277,35 @@ func (s Settings) Normalized() Settings {
 	if whitespace != "ignore-all" && whitespace != "ignore-blank" {
 		whitespace = ""
 	}
+	var favourites map[string][]string
+	for repo, names := range s.FavouriteBranches {
+		repo = strings.TrimSpace(repo)
+		if repo == "" {
+			continue
+		}
+		kept := make([]string, 0, len(names))
+		seenName := make(map[string]bool, len(names))
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" || seenName[name] {
+				continue
+			}
+			seenName[name] = true
+			kept = append(kept, name)
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		if favourites == nil {
+			favourites = make(map[string][]string)
+		}
+		// Two keys differing only by surrounding space merge.
+		for _, name := range kept {
+			if !containsString(favourites[repo], name) {
+				favourites[repo] = append(favourites[repo], name)
+			}
+		}
+	}
 	return Settings{
 		UpdateMethod: method, ProtectedBranches: protected,
 		RecentProjects:    recents,
@@ -257,7 +321,116 @@ func (s Settings) Normalized() Settings {
 		// Trimmed only: the command's inner spacing and quoting
 		// are the user's, parsed by git.SplitDiffCommand.
 		ExternalDiffCommand: strings.TrimSpace(s.ExternalDiffCommand),
+		FavouriteBranches:   favourites,
+		BranchGroupByPrefix: s.BranchGroupByPrefix,
+		Window:              s.Window.normalized(),
 	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+// normalized clamps a remembered window state to sane bounds: a
+// hand-edited or stale file must never restore a 10px window, a
+// split pushed entirely off-screen, or a NaN percentage. Zero
+// stays zero ("not remembered"); a wholly empty state is nil.
+func (w *WindowState) normalized() *WindowState {
+	if w == nil {
+		return nil
+	}
+	out := &WindowState{
+		Width:          clampInt(w.Width, 480, 20000),
+		Height:         clampInt(w.Height, 320, 20000),
+		LeftWidth:      clampFloat(w.LeftWidth, 160, 4000),
+		LeftSplit:      clampFloat(w.LeftSplit, 5, 95),
+		RightPct:       clampFloat(w.RightPct, 5, 95),
+		DetailPct:      clampFloat(w.DetailPct, 5, 95),
+		Tab:            strings.TrimSpace(w.Tab),
+		SelectedCommit: strings.TrimSpace(w.SelectedCommit),
+		RepoPath:       strings.TrimSpace(w.RepoPath),
+	}
+	if *out == (WindowState{}) {
+		return nil
+	}
+	return out
+}
+
+// clampInt keeps 0 as 0 and clamps any other value into [lo, hi];
+// negatives become 0 (unset rather than a tiny window).
+func clampInt(v, lo, hi int) int {
+	if v <= 0 {
+		return 0
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// clampFloat is clampInt for layout floats; NaN/Inf become 0.
+func clampFloat(v, lo, hi float32) float32 {
+	if v <= 0 || math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+		return 0
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// Favourites returns the starred branch names for repo (the
+// repository root path), in the order they were starred. The
+// result is a copy; nil when the repo has none.
+func (s Settings) Favourites(repo string) []string {
+	names := s.FavouriteBranches[strings.TrimSpace(repo)]
+	if len(names) == 0 {
+		return nil
+	}
+	return append([]string(nil), names...)
+}
+
+// ToggleFavourite stars name for repo, or unstars it when already
+// starred, and reports whether it is starred afterwards. Empty
+// repo or name is a no-op reporting false. Unstarring the last
+// favourite of a repo drops the repo entry entirely.
+func (s *Settings) ToggleFavourite(repo, name string) bool {
+	repo = strings.TrimSpace(repo)
+	name = strings.TrimSpace(name)
+	if repo == "" || name == "" {
+		return false
+	}
+	if s.FavouriteBranches == nil {
+		s.FavouriteBranches = make(map[string][]string)
+	}
+	names := s.FavouriteBranches[repo]
+	for i, existing := range names {
+		if existing == name {
+			names = append(names[:i], names[i+1:]...)
+			if len(names) == 0 {
+				delete(s.FavouriteBranches, repo)
+			} else {
+				s.FavouriteBranches[repo] = names
+			}
+			if len(s.FavouriteBranches) == 0 {
+				s.FavouriteBranches = nil
+			}
+			return false
+		}
+	}
+	s.FavouriteBranches[repo] = append(names, name)
+	return true
 }
 
 // TouchRecent records path as the most recently opened project,

@@ -4,7 +4,7 @@
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 64 项（55%）、浅 31 项（27%）、没有 21 项（18%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 73 项（63%）、浅 33 项（28%）、没有 10 项（9%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -78,8 +78,8 @@
 | 正则/大小写/range 过滤、Go to Hash | 有 | 浅 | LogQuery Regex/CaseSensitive（git --grep/--author 扩展正则、-i 开关、无效正则报错）；ui/logfilter.go Regex/Case 勾选；Go to Hash/Ref（ResolveCommit 解析 hash 前缀/分支/tag/HEAD~2，分页加载定位选中） | 无 range（A..B）过滤 |
 | 排序（Author/Date/Description） | 有 | 有* | mainpage.go sorted | 乱序时 graph 节点 only |
 | IntelliSort/引用紧凑显示等呈现设置 | 有 | 没有 | 无 |  |
-| Graph 键盘导航（父/子跳转） | 有 | 没有 | 仅上下选行 |  |
-| Show Repository at Revision | 有 | 没有 | 无 |  |
+| Graph 键盘导航（父/子跳转） | 有 | 有* | Alt+Up 父/Alt+Down 子（View 菜单+快捷键），父提交自动翻页加载后选中 | MyGo Table 无滚动 API，选中不滚到行（同 Go to Hash） |
+| Show Repository at Revision | 有 | 有* | Log 右键 Show Repository at Revision…：ls-tree 树（可过滤）+ 只读文件内容 | 上限 10000 条目；二进制/超大只标注 |
 | Log 索引加速过滤/历史 | 有 | 浅 | SearchLog 全历史 git 查询（文本/作者/分支/日期/hash 前缀），无索引 | 每次过滤走 git 全历史 walk（50k 提交约 0.3–0.8s）；作者下拉只列已加载页作者 |
 | Stash 条目进 Log | 有 | 有* | insertStashes；Apply/Pop/Drop 右键 | stash untracked 文件不在 Log diff |
 
@@ -87,7 +87,7 @@
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| Branches 弹窗（搜索/Recent/Local/Remote） | 有 | 有* | ui/branches.go branchesMenu | 无 Favourite/分组开关 |
+| Branches 弹窗（搜索/Recent/Local/Remote） | 有 | 有* | ui/branches.go branchesMenu，含 Favourites 区与前缀分组 |  |
 | Checkout 本地/远程（建 tracking） | 有 | 有* | branches.go Checkout/CheckoutRemote |  |
 | Smart/Force Checkout（脏树处理） | 有 | 有* | git/checkout.go CheckoutConflicts/SmartCheckout/ForceCheckout；ui/checkout.go 对话框列冲突文件，Smart=stash（含 untracked）→checkout→apply --index，冲突保 stash 并在横幅点名、进 merge tool；Force 二次确认列文件后 switch -f；本地/远程/新分支/revision 全入口 | 相同内容 untracked 靠 identical 判定干净收尾；Mac 未验 |
 | New Branch（从分支/提交，可选 checkout） | 有 | 有* | NewBranch；Log 右键 | 无名字前缀建议 |
@@ -95,8 +95,8 @@
 | Delete 分支（未合并确认） | 有 | 有* | DeleteBranch safe-first | 无删除后恢复通知、无顺带删远程 |
 | Merge/Rebase into/onto 当前分支 | 有 | 浅 | MergeBranch --no-edit；RebaseOnto | 无 --no-ff/--squash/改 message 等选项 |
 | Compare with Current / Diff with Working Tree | 有 | 有* | compare.go CompareBranch tip-to-tip | 无 Swap Branches |
-| Favourite 分支/按前缀分组 | 有 | 没有 | 无 |  |
-| 批量分支操作 | 有 | 没有 | 单选子菜单 |  |
+| Favourite 分支/按前缀分组 | 有 | 有* | 按仓库持久化收藏（settings.json），弹窗 Favourites 区+★；Group by Prefix 开关持久化 |  |
+| 批量分支操作 | 有 | 浅 | Delete Merged Branches… 多选删除已合并分支（protected 默认不选且禁用、确认列名、部分失败聚合） | 无批量 push/update |
 | Tag 创建（轻量/annotated） | 有 | 有* | CreateTag；Log 右键 |  |
 | Tag 管理（列表/删除/checkout/merge/单推） | 有 | 有* | git/tags.go（列表 peeled/annotated、CreateTagWithOptions 签名/force、删本地/远程、单推 refs/tags/<name>、checkout detached、merge）；ui/everyday.go Tags 对话框 + New Tag 签名/force 勾选 | 无 tag 推送后自动 fetch 校验 |
 | Incoming/outgoing 计数与未 fetch 提示 | 有 | 浅 | upstream ↑↓（上次 fetch 时点） | 无自动 fetch、无未 fetch 检测 |
@@ -111,7 +111,7 @@
 | Interactive Rebase（pick/reword/edit/squash/fixup/drop/重排） | 有 | 浅 | rebase.go；ui/rebase.go ↑↓ 按钮 | 无拖拽、无 graph 预览、merge 在范围内直接拒绝（无 --rebase-merges） |
 | Rebase 选项（--onto/autosquash/update-refs/keep-empty） | 有 | 有* | RebasePlan Onto/Autosquash/UpdateRefs/KeepEmpty；AutosquashSteps（fixup!/squash!/amend! 匹配与重排）；ui/rebase.go Onto 输入+三勾选 | onto 为文本输入，无分支选择器 |
 | Squash/Fixup 选中提交（Log 直接） | 有 | 有* | git/rebase_ext.go FixupCommit（仅 staged）+ SquashIntoCommit（fixup 提交+autosquash rebase，脏树先拒不留半成品）；Log 右键 Fixup/Squash Staged Changes into This Commit… 确认对话框 | 作用于 staged 改动，非多选提交合并（那走 interactive rebase） |
-| Undo last commit 到 changelist | 有 | 没有 | 可用 reset soft 近似 |  |
+| Undo last commit 到 changelist | 有 | 有* | Log HEAD 右键 Undo Last Commit…：soft reset（root 删 ref 保 index，detached root 拒绝），文件入 active changelist、message 成草稿，已推送警告 | merge HEAD 拒绝 |
 | Drop/Extract 选中改动拆分提交 | 有 | 没有 | 无 |  |
 | Edit commit message（未推送） | 有 | 有* | HEAD amend；祖先 reword |  |
 | Checkout Revision（detached） | 有 | 有* | CheckoutRevision+确认 |  |
@@ -132,13 +132,13 @@
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | Push 对话框（目标/upstream/tags/force-with-lease） | 有 | 有* | sync.go PushTo/PreviewPush；ui/sync.go |  |
-| Push All up to Here / 预览每提交 | 有 | 没有 | 仅当前分支 ahead 列表 |  |
+| Push All up to Here / 预览每提交 | 有 | 有* | Log 右键 Push All up to Here… 预览 upstream..目标提交，显式 refspec 推送不 force 不设 upstream | 目标须在 HEAD 已加载历史内 |
 | Force push 保护（protected branches） | 有 | 浅 | config IsProtected 警告 | 只是警告不阻断；无 GitHub 规则同步 |
 | Push 被拒后自动 Update 流程 | 有 | 有* | git.IsPushRejected 识别 non-fast-forward；ui/sync.go+everyday.go Push Rejected 对话框：Update（记忆方法）后重试同一 push，Not Now 才进横幅；绝不自动 force |  |
 | Update Project（merge/rebase/reset-to-remote） | 有 | 浅 | PullWith merge/rebase | 无 reset-to-remote、无 Update Info 页 |
 | Pull 对话框（选 remote/分支/选项） | 有 | 有* | git/sync_ext.go PullFrom（remote/分支显式、merge/rebase/ff-only、no-commit、squash、组合校验）；ui/everyday.go Pull 对话框 |  |
 | Fetch / 自动后台 fetch | 有 | 浅 | Fetch --all；Fetch… 对话框（--prune/--tags 勾选、StaleRemoteBranches 预览+PruneRemote 清理远程跟踪分支，确认列明） | 无自动后台 fetch |
-| 更新单个非当前分支 | 有 | 没有 | 无 |  |
+| 更新单个非当前分支 | 有 | 有* | 分支子菜单 Update (ff-only)：fetch upstream refspec 到本地分支，非 ff 原文拒绝；current/worktree 占用拒绝 |  |
 | Remote 管理（define/edit/remove） | 有 | 浅 | remotes.go AddRemote/DeleteRemoteBranch | 无编辑/删除/改 URL remote |
 | 删远程分支 | 有 | 有* | DeleteRemoteBranch+确认 |  |
 
@@ -148,9 +148,9 @@
 |---|---|---|---|---|
 | Conflicts 对话框 Accept Yours/Theirs/Merge | 有 | 有* | ui/merge.go | 无 Resolve All Simple |
 | 三栏 Merge tool 逐 chunk accept | 有 | 浅 | git/merge.go ParseChunks/ApplyResolution | 自由滚动不同步；中心非 base 起点而是工作区文件 |
-| Merge tool extras（apply non-conflicting/queue/revert resolution） | 有 | 没有 | 无 |  |
+| Merge tool extras（apply non-conflicting/queue/revert resolution） | 有 | 有* | Conflicts 对话框 Apply Non-Conflicting（stage 相等侧）、解决后自动打开下一冲突文件、已解决列表 Revert Resolution（守卫防误删干净文件） | 已解决追踪仅本 session；rename/stash-pop 冲突 revert 拒绝 |
 | 二进制/delete-modify/子模块冲突选边 | 有 | 有* | side-choice+原因 |  |
-| CRLF 警告与修复 | 有 | 没有 | 无 |  |
+| CRLF 警告与修复 | 有 | 有* | Commit 面板 CRLF 横幅（check-attr eol、autocrlf/eol 标注）+ Fix… 确认后 git add --renormalize | 扫描上限 2000 候选 |
 
 ### Blame 与文件历史
 
@@ -159,7 +159,7 @@
 | Annotate/Blame | 有 | 有* | git/blame.go Blame（--line-porcelain -M -C，rename 跟随，未提交行标注）；ui/fileview.go 分组标注+年龄着色，点击选 Log 提交；工作区与指定 revision 两种 | MyGo 编辑器 gutter 无文本列，标注为行列表（无语法高亮、长行截断）；Mac 未验 |
 | Blame 选项（-w/-M/-C/隐藏 revision） | 有 | 浅 | -M/-C 恒开，-w 可切换（fileview.go Ignore whitespace） | 无隐藏 revision/作者/日期等显示开关 |
 | 文件历史（版本列表+diff 预览） | 有 | 有* | git/blame.go FileHistory（log --follow -M + numstat，rename 链、分页）；ui/fileview.go 版本列表+逐版 diff、与本地比较、标记 compare base 两版比较 | Mac 未验 |
-| 目录历史/选中代码历史 | 有 | 没有 | 无 |  |
+| 目录历史/选中代码历史 | 有 | 有* | 树目录右键 Directory History…；文件查看器 History for Lines…（git log -L 行范围） |  |
 | Get from Revision / 与本地比较单文件 | 有 | 有* | git/blame.go RestoreFile（原子写、保留可执行位、版本无此文件则删除）；历史面板 Get This Version… 确认框明示丢失未提交改动；Compare with Local | Mac 未验 |
 | Local History（IDE 本地历史） | Rebased 有（release notes 提及） | 没有 | 无 | 非 Git 功能但 Rebased 保留 |
 
@@ -191,7 +191,7 @@
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 浅 | 分页首屏 500；50k 提交/20 分支/2000 文件探针（probe_test.go，HEADLANE_PROBE=1）：首屏 610ms、深页 615ms、全历史搜索 0.34–0.77s、graph 50k 全量 37ms、Status 46ms | 10 万+未测；无 commit-graph/索引，深页与首屏同价（topo walk）；monorepo 文件树未测 |
-| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 没有 | 仅 settings.json 两项 |  |
+| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | settings.json windowState：窗口尺寸/布局比例/树 leaf/选中提交，防抖保存、关闭即存、损坏容忍、归一化钳制 | 选中提交仅恢复第一页内；无多窗口状态 |
 | 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 浅 | mygo.json + scripts/release.sh + Makefile（mygo build：.app/dmg、exe/NSIS、tar.gz/deb/rpm/PKGBUILD、SHA256SUMS）；internal/version 单源版本 + internal/update 查 GitHub Releases（Help/Settings 入口，只报告开下载页）；docs/releasing.md | 刻意 ad-hoc/未签名（YiYi 不要付费开发者账号）：无公证、无 Homebrew/winget、无静默自动安装；PNG 图标未进仓库，release 构建需先本地放入；dmg/NSIS 需在 Mac/Windows 上打，未验 |
 | 跨平台验证（Win/Linux） | 有 | 浅 | make crosscheck 五目标编译通过（darwin/arm64+amd64、windows/amd64、linux/amd64+arm64，CGO=0）；Linux amd64 二进制 --version/--help 冒烟通过且 release 脚本自动校验 | Windows/Linux GUI 从未运行；macOS .app/dmg 与 Windows 安装器未在对应平台产出验证 |
 | Mac 真机 UI 验证 | 有（真实用户群） | 没有 | README 明记未验 | 所有 有* 均为无头测试结论 |
@@ -211,7 +211,7 @@
 |---|---|---|
 | 大仓库性能 | 索引、分页、平台级优化、多年调优 | 分页首屏 500，50k 探针首屏 610ms；无索引，深页同价 |
 | 文件监听 | VFS + 自动刷新 | fsnotify 自动刷新（防抖/排队/忽略跳过/4096 上限），Mac 未验 |
-| 崩溃恢复 | 平台级状态持久化 | 仅 settings 两项 |
+| 崩溃恢复 | 平台级状态持久化 | windowState 持久化窗口/布局/选中（浅） |
 | 打包签名更新 | dmg/Homebrew/winget/AppImage，Windows 签名 | mygo build 打包 + ad-hoc/未签名（刻意不买账号）+ 手动更新检查；无公证/渠道/静默更新 |
 | 跨平台 | macOS/Windows/Linux 发行 | 五目标编译验证 + Linux 二进制冒烟；Win/Linux GUI 与 Mac 打包未运行验证 |
 | 真实用户硬化 | IntelliJ 平台十余年 + Rebased 用户群 | 一天建成，零真实用户 |

@@ -286,3 +286,23 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   puts git's error in the banner), Pull/Fetch…/Tags/Ignored/Go to/
   Squash dialogs, Log Regex/Case toggles. External diff and
   regex/range stay 浅 (single command; no range filter).
+
+- Gaps bundle (audit 73 有*/33 浅/10 没有) is done: graph
+  Alt+Up/Down parent/child navigation (no scroll-to-row, MyGo
+  Table limit), Show Repository at Revision, favourite branches
+  (per-repo, settings.json) + prefix grouping, Delete Merged
+  Branches batch (protected excluded; no batch push/update —
+  浅), Undo Last Commit into active changelist (root ok,
+  detached root/merge refused, pushed warned), Push All up to
+  Here with preview (explicit refspec, never force), Update
+  (ff-only) for non-current branches, merge extras (apply
+  non-conflicting stage-equality cases, auto-open next conflict,
+  revert resolution with clean-file guards; resolved tracking
+  session-only), CRLF banner + renormalize fix, directory and
+  line-range history, window/layout/selection state persistence
+  (windowState in settings.json, debounced + on close, corrupt
+  tolerated; selected commit restores only from first page —
+  浅). Remaining 没有: multi-repo window, three-pane compare,
+  folder compare/sync, presentation settings, drop/extract
+  split commit, stash-vs-local compare, Local History, i18n/a11y,
+  Mac verification, real-user hardening.

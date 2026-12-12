@@ -549,6 +549,51 @@ type App struct {
 	squashMode   *ui.Signal[string]
 
 	settingsExtDiff *ui.Signal[string]
+
+	// Remaining IntelliJ surfaces (gaps_ui.go): Push All up to
+	// Here, Show Repository at Revision, Undo Last Commit, CRLF
+	// renormalize warning, Directory/Selection History, the merge
+	// queue's resolved tracking, window-state persistence.
+	pushUpToOpen    *ui.Signal[bool]
+	pushUpToTarget  git.Commit
+	pushUpToPreview git.PushUpToPreview
+	pushUpToCommits *ui.Signal[[]git.Commit]
+
+	repoRevOpen     *ui.Signal[bool]
+	repoRevTarget   git.Commit
+	repoRevTree     *ui.Signal[[]git.TreeEntry]
+	repoRevQuery    *ui.Signal[string]
+	repoRevSelected *ui.Signal[string]
+	repoRevNote     *ui.Signal[string]
+	gapsEditor      *editor.State // repository-at-revision content
+
+	undoOpen   *ui.Signal[bool]
+	undoTarget git.Commit
+	undoPushed bool
+
+	crlfReport  *ui.Signal[git.CRLFReport]
+	crlfFixOpen *ui.Signal[bool]
+
+	histOpen    *ui.Signal[bool]
+	histTitle   *ui.Signal[string]
+	histNote    *ui.Signal[string]
+	histList    *ui.Signal[[]git.FileHistoryEntry]
+	histHasMore *ui.Signal[bool]
+	histKind    *ui.Signal[string] // "dir" or "selection"
+	histPath    string             // directory, or file for selection
+	histRev     string
+	histLimit   int
+	selStart    *ui.Signal[string]
+	selEnd      *ui.Signal[string]
+
+	resolvedList *ui.Signal[[]string] // resolved this session (merge queue)
+	revertOpen   *ui.Signal[bool]
+	revertPath   string
+
+	winW, winH         int // remembered window size, 0 = default
+	winSaveTimer       *time.Timer
+	pendingRestoreHash string // selected commit to restore on load
+	pendingRestoreRepo string
 }
 
 // NewApp opens the repository at dir (a working tree or any directory
@@ -887,6 +932,32 @@ func NewApp(dir string) *App {
 		squashOpen:       ui.NewSignal(false),
 		squashMode:       ui.NewSignal(string(git.FixupInto)),
 		settingsExtDiff:  ui.NewSignal(""),
+
+		pushUpToOpen:    ui.NewSignal(false),
+		pushUpToCommits: ui.NewSignalFunc[[]git.Commit](nil, nil),
+		repoRevOpen:     ui.NewSignal(false),
+		repoRevTree:     ui.NewSignalFunc[[]git.TreeEntry](nil, nil),
+		repoRevQuery:    ui.NewSignal(""),
+		repoRevSelected: ui.NewSignal(""),
+		repoRevNote:     ui.NewSignal(""),
+		gapsEditor: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true,
+			Label: "File content at revision",
+		},
+		undoOpen:     ui.NewSignal(false),
+		crlfReport:   ui.NewSignalFunc(git.CRLFReport{}, nil),
+		crlfFixOpen:  ui.NewSignal(false),
+		histOpen:     ui.NewSignal(false),
+		histTitle:    ui.NewSignal(""),
+		histNote:     ui.NewSignal(""),
+		histList:     ui.NewSignalFunc[[]git.FileHistoryEntry](nil, nil),
+		histHasMore:  ui.NewSignal(false),
+		histKind:     ui.NewSignal("dir"),
+		histLimit:    historyPageSize,
+		selStart:     ui.NewSignal("1"),
+		selEnd:       ui.NewSignal("1"),
+		resolvedList: ui.NewSignalFunc[[]string](nil, nil),
+		revertOpen:   ui.NewSignal(false),
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -908,6 +979,7 @@ func NewApp(dir string) *App {
 		},
 	}
 	a.loadSettings()
+	a.applyWindowState()
 	a.recents.Set(a.settings.RecentProjects)
 	if dir != "" {
 		a.load()
@@ -965,6 +1037,10 @@ func (a *App) load() {
 	a.logHasMore.Set(page.HasMore)
 	commits := git.SpliceStashes(page.Commits, stashRows)
 
+	if a.repo != nil && a.repo.Root != repo.Root {
+		// Session merge-queue state belongs to the old project.
+		a.resolvedList.Set(nil)
+	}
 	a.repo = repo
 	a.opened.Set(true)
 	a.errMsg.Set("")
@@ -1043,6 +1119,18 @@ func (a *App) load() {
 		} else {
 			a.selected.Set("")
 		}
+	}
+	if a.pendingRestoreHash != "" {
+		// Window-state restore: the remembered selection, only
+		// for the repository it was remembered in and only when
+		// it is in the loaded page (paging deep history at
+		// launch to find it would stall the open).
+		if repo.Root == a.pendingRestoreRepo && slices.ContainsFunc(commits,
+			func(c git.Commit) bool { return c.Hash == a.pendingRestoreHash }) {
+			a.selected.Set(a.pendingRestoreHash)
+			a.selectedMany.Replace(a.pendingRestoreHash)
+		}
+		a.pendingRestoreHash, a.pendingRestoreRepo = "", ""
 	}
 	if a.compareKind != "" {
 		if a.compareKind == "local" && !slices.ContainsFunc(commits,
@@ -1178,6 +1266,7 @@ func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
 		}
 	}
 	a.wdMany.Replace(kept...)
+	a.loadCRLF(ctx, repo)
 	a.refreshWorkingDiff()
 	a.refreshFileView()
 	return nil
@@ -1667,6 +1756,12 @@ func (a *App) View() {
 			a.refreshMergeHighlights()
 		}
 	})
+	// Layout, selection and tree leaf are remembered across
+	// launches (gaps_ui.go), debounced into one settings write.
+	ui.Watch(func() string {
+		return fmt.Sprint(a.leftW.Get(), a.leftSplit.Get(), a.rightPct.Get(),
+			a.detailPct.Get(), a.selected.Get(), a.leaf.Get())
+	}, func(_, _ string) { a.scheduleWindowSave() })
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		a.topBar()
 		a.errorBanner()
@@ -1689,6 +1784,7 @@ func (a *App) View() {
 		a.menuDialogs()
 		a.commitOptionsDialogs()
 		a.everydayDialogs()
+		a.gapsDialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.
@@ -1812,6 +1908,7 @@ func (a *App) commitPanel() {
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openUnshelve)
 		})
+		a.crlfBanner()
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Height(28), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("Changes  %d files", len(a.tracked.Get()))
@@ -1999,6 +2096,11 @@ func (a *App) projectTree() {
 			func(n treeNode, row ui.TreeRow) {
 				if len(n.kids) == 0 && n.path != a.project.Peek() {
 					row.Element().ContextMenu(a.fileMenu(n.path, false))
+				} else if n.path == a.project.Peek() {
+					// The root is the repository directory itself.
+					row.Element().ContextMenu(a.dirMenu(""))
+				} else {
+					row.Element().ContextMenu(a.dirMenu(n.path))
 				}
 				label := n.name
 				if badge := a.badges[n.path]; badge != "" {

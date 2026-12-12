@@ -136,6 +136,28 @@ func (a *App) logMenu(m *ui.Menu, item logRow, _ int) {
 		Disabled(!single).Tooltip(singleOnly).
 		OnClick(func() { a.enterCompare(c) })
 
+	// Push All up to Here… (preview, then push only up to this
+	// commit), Show Repository at Revision… (read-only tree),
+	// and Undo Last Commit… on the HEAD row only.
+	pushTip := singleOnly
+	if single && !a.isAncestorOfHead(c.Hash) {
+		pushTip = "Only commits in the current branch's history can be pushed up to"
+	}
+	dis, tip = blocked(pushTip)
+	m.Item("Push All up to Here…").ID("log-push-up-to").
+		Disabled(dis).Tooltip(tip).
+		OnClick(func() { a.openPushUpTo(c) })
+	m.Item("Show Repository at Revision…").ID("log-repo-at-rev").
+		Disabled(!single).Tooltip(singleOnly).
+		OnClick(func() { a.openRepoAtRevision(c) })
+	if single && a.repo != nil && c.Hash == a.repo.Head {
+		dis, tip = blocked("")
+		m.Item("Undo Last Commit…").ID("log-undo").
+			Disabled(dis).Tooltip(tip).
+			OnClick(func() { a.openUndoLastCommit(c) })
+	}
+	m.Separator()
+
 	// Edit Commit Message: HEAD amends directly; an older commit in
 	// the branch's own history routes into interactive rebase with
 	// that row preset to Reword, as IntelliJ does.

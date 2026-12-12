@@ -199,6 +199,8 @@ func (a *App) resetRepoState() {
 		a.ignoreOpen, a.ignoredOpen, a.tagsOpen, a.tagDeleteOpen,
 		a.pullOpen, a.fetchOpen, a.pruneOpen, a.pushRejectedOpen,
 		a.gotoOpen, a.squashOpen,
+		a.pushUpToOpen, a.repoRevOpen, a.undoOpen, a.histOpen,
+		a.crlfFixOpen, a.revertOpen, a.branchGaps().mergedOpen,
 	} {
 		open.Set(false)
 	}

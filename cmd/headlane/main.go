@@ -69,11 +69,23 @@ func main() {
 	app.OnMenuChanged = func() { mygo.App.SetMenu(app.Menu()) }
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(app.Menu())
-		mygo.NewWindow(mygo.WindowOptions{
+		// The remembered frame (settings WindowState) or the
+		// default; resizes and close persist it back.
+		width, height := app.WindowSize()
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:   "Headlane",
-			Width:   1642,
-			Height:  1015,
+			Width:   width,
+			Height:  height,
 			Content: ui.View(app.View),
+		})
+		win.OnResize(func() {
+			w, h := win.Size()
+			app.NoteWindowSize(w, h)
+		})
+		win.OnClose(func(*mygo.CloseEvent) {
+			w, h := win.Size()
+			app.NoteWindowSize(w, h)
+			app.SaveWindowState()
 		})
 	})
 	if err := mygo.App.Run(); err != nil {

@@ -12,8 +12,9 @@ import (
 )
 
 // The Branches popup, Rebased/IntelliJ shape: the top-bar branch
-// button opens it, a search field filters, Recent / Local Branches /
-// Remote Branches sections list branches, and each branch carries
+// button opens it, a search field filters, Favourites / Recent /
+// Local Branches / Remote Branches sections list branches (locals
+// optionally grouped by prefix; see branches_gaps.go), and each branch carries
 // its operations as a submenu — Checkout, New Branch from…,
 // Compare with Current, Show Diff with Working Tree, Rename…,
 // Delete…, Merge into Current, Rebase Current onto…. The two
@@ -31,6 +32,9 @@ import (
 // field filters the branches below it live.
 func (a *App) branchesMenu(m *ui.Menu) {
 	m.MaxWidth(440)
+	// Favourite/grouping toggles live in plain settings fields;
+	// this subscription rebuilds the popup when they flip.
+	_ = a.branchGaps().version.Get()
 	query := strings.ToLower(strings.TrimSpace(a.branchQuery.Get()))
 	match := func(name string) bool {
 		return query == "" || strings.Contains(strings.ToLower(name), query)
@@ -43,6 +47,29 @@ func (a *App) branchesMenu(m *ui.Menu) {
 			Label("Search branches").Style(s.Width(360))
 	})
 	m.Item("+ New Branch…").ID("branch-new").OnClick(func() { a.openNewBranch("") })
+	m.Separator()
+	m.Item("Group by Prefix").ID("branch-group-prefix").
+		Checked(a.settings.BranchGroupByPrefix).
+		Tooltip("Group local branches under feature/, bugfix/, …").
+		OnClick(a.toggleGroupByPrefix)
+	m.Item("Delete Merged Branches…").ID("branch-delete-merged").
+		Disabled(a.repo == nil || a.busy.Peek()).
+		Tooltip("Delete local branches fully merged into the current branch").
+		OnClick(a.openDeleteMerged)
+
+	var favourites []git.Branch
+	for _, b := range favouriteBranches(list, a.settings.Favourites(a.repoRoot())) {
+		if match(b.Name) {
+			favourites = append(favourites, b)
+		}
+	}
+	if len(favourites) > 0 {
+		m.Separator()
+		m.Item("Favourites").ID("hdr-favourites").Disabled(true)
+		for _, b := range favourites {
+			a.localBranchItem(m, b, current, "fav:")
+		}
+	}
 
 	var recent []string
 	for _, name := range list.Recent {
@@ -69,8 +96,20 @@ func (a *App) branchesMenu(m *ui.Menu) {
 	if len(locals) > 0 {
 		m.Separator()
 		m.Item("Local Branches").ID("hdr-local").Disabled(true)
-		for _, b := range locals {
-			a.localBranchItem(m, b, current, "local:")
+		if a.settings.BranchGroupByPrefix {
+			for _, group := range groupBranches(locals) {
+				if group.Prefix != "" {
+					m.Item(group.Prefix + "/").
+						ID("hdr-local-" + group.Prefix).Disabled(true)
+				}
+				for _, b := range group.Branches {
+					a.localBranchItem(m, b, current, "local:")
+				}
+			}
+		} else {
+			for _, b := range locals {
+				a.localBranchItem(m, b, current, "local:")
+			}
 		}
 	}
 
@@ -92,7 +131,7 @@ func (a *App) branchesMenu(m *ui.Menu) {
 			a.remoteBranchItem(m, rb, current)
 		}
 	}
-	if len(recent)+len(locals)+len(remotes) == 0 {
+	if len(favourites)+len(recent)+len(locals)+len(remotes) == 0 {
 		m.Separator()
 		m.Item("No branches match").ID("branch-none").Disabled(true)
 	}
@@ -161,15 +200,34 @@ func (a *App) localBranchItem(m *ui.Menu, b git.Branch, current, idPrefix string
 			Tooltip(deleteTooltip(b.Current)).
 			OnClick(func() { a.openDelete(b.Name, false) })
 		sub.Separator()
+		sub.Item("Update (ff-only)").ID(idPrefix + b.Name + ":update-ff").
+			Disabled(b.Current || b.Upstream == "" || b.UpstreamGone).
+			Tooltip(updateFFTooltip(b)).
+			OnClick(func() { a.doUpdateBranchFF(b) })
 		sub.Item(mergeLabel(b.Name, current)).ID(idPrefix + b.Name + ":merge").
 			Disabled(b.Current || current == "").
 			OnClick(func() { a.doMerge(b.Name) })
 		sub.Item(rebaseLabel(b.Name, current)).ID(idPrefix + b.Name + ":rebase").
 			Disabled(b.Current || current == "").
 			OnClick(func() { a.doRebase(b.Name) })
+		sub.Separator()
+		favLabel := "Add to Favourites"
+		if isFavourite(a.settings.Favourites(a.repoRoot()), b.Name) {
+			favLabel = "Remove from Favourites"
+		}
+		sub.Item(favLabel).ID(idPrefix + b.Name + ":favourite").
+			OnClick(func() { a.toggleFavourite(b.Name) })
 	})
 	item.ID(idPrefix + b.Name).Checked(b.Current)
-	if label := trackingLabel(b); label != "" {
+	label := trackingLabel(b)
+	if isFavourite(a.settings.Favourites(a.repoRoot()), b.Name) {
+		if label != "" {
+			label = "★ " + label
+		} else {
+			label = "★"
+		}
+	}
+	if label != "" {
 		item.Trailing(label)
 	}
 }
@@ -298,7 +356,8 @@ func (a *App) doRename() {
 		if err := repo.RenameBranch(ctx, from, name); err != nil {
 			return opResult{}, err
 		}
-		return opResult{status: "Renamed " + from + " to " + name, selectHead: true}, nil
+		return opResult{status: "Renamed " + from + " to " + name, selectHead: true,
+			after: func(error) bool { a.renameFavourite(from, name); return false }}, nil
 	})
 }
 
@@ -325,7 +384,8 @@ func (a *App) doDelete() {
 				return false
 			}}, err
 		}
-		return opResult{status: "Deleted branch " + name, selectHead: true}, nil
+		return opResult{status: "Deleted branch " + name, selectHead: true,
+			after: func(error) bool { a.dropFavourites([]string{name}); return false }}, nil
 	})
 }
 
@@ -473,4 +533,5 @@ func (a *App) branchDialogs() {
 		},
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Delete", Destructive: true, OnClick: a.doDelete})
+	a.mergedDeleteDialogs()
 }
