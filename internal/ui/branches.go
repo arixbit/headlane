@@ -225,6 +225,7 @@ func (a *App) doCheckoutRemote(rb git.RemoteBranch) {
 
 func (a *App) openNewBranch(from string) {
 	a.newBranchFrom = from
+	a.newBranchFromLabel = ""
 	a.newBranchName.Set("")
 	a.newBranchOut.Set(true)
 	a.newBranchOpen.Set(true)
@@ -340,9 +341,9 @@ func (a *App) doContinueOperation() {
 	})
 }
 
-// operationBanner is the never-trapped surface: while a merge or
-// rebase is in progress it says so, counts the conflicts, and offers
-// Continue (once resolved) and Abort.
+// operationBanner is the never-trapped surface: while a merge,
+// rebase, cherry-pick or revert is in progress it says so, counts
+// the conflicts, and offers Continue (once resolved) and Abort.
 func (a *App) operationBanner() {
 	ui.Show(func() bool { return a.opState.Get() != "" }, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center),
@@ -350,7 +351,14 @@ func (a *App) operationBanner() {
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string {
 				op := a.opState.Get()
-				label := strings.ToUpper(op[:1]) + op[1:] + " in progress"
+				name := map[string]string{
+					"merge": "Merge", "rebase": "Rebase",
+					"cherry-pick": "Cherry-pick", "revert": "Revert",
+				}[op]
+				if name == "" {
+					name = op
+				}
+				label := name + " in progress"
 				if n := a.conflictCount(); n > 0 {
 					return fmt.Sprintf("%s — %d conflicted file(s) in Changes; resolve them, then Continue, or Abort", label, n)
 				}
@@ -374,6 +382,9 @@ func (a *App) branchDialogs() {
 		panel.Style(s.Width(380))
 		ui.Text("New Branch").Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
+			if a.newBranchFromLabel != "" {
+				return a.newBranchFromLabel
+			}
 			if a.newBranchFrom == "" {
 				return "From current HEAD (" + a.branchLabel.Get() + ")"
 			}

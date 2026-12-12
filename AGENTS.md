@@ -71,7 +71,18 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   Drop… / Clear… confirms; conflicting pop keeps the entry and
   says so; stash/unstash refused mid-merge/rebase; status bar
   counts stashes. Stash entries in the Log and Stash Silently are
-  not done.) (Branch graph lanes are done: internal/graph assigns
+  not done.) (Log commit context menu is done: Table.CellMenu +
+  SelectMany multi-select; checkout revision with detached confirm,
+  new branch/tag from a commit, cherry-pick/revert multi in
+  application order with mainline-parent dialog for a merge commit,
+  reset soft/mixed/hard/keep with preview counts, compare with
+  local hosted in the inspector, HEAD message amend via
+  commit --amend --only so staged work is never swept in, copy
+  revision number via the clipboard. Cherry-pick/revert conflicts
+  join merge/rebase in OperationState and the Continue/Abort
+  banner; Continue on an already-applied pick skips it. Mutating
+  menu items disable mid-operation with the reason. Rewording a
+  non-HEAD commit waits for interactive rebase.) (Branch graph lanes are done: internal/graph assigns
   lanes, internal/ui/graph.go paints them with Box().Draw +
   Painter paths; Log loads all branches/remotes/tags + HEAD in
   --topo-order, HEAD lane reserved leftmost, edges hidden when a

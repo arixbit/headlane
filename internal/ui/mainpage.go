@@ -13,8 +13,12 @@
 // The Log's Graph column draws real branch lanes (internal/graph).
 // The top-bar branch button opens the Branches popup (branches.go):
 // recent/local/remote branches with checkout, new, rename, delete,
-// merge and rebase, plus a Continue/Abort banner while a merge or
-// rebase is in progress. Search and settings are not wired yet, so
+// merge and rebase, plus a Continue/Abort banner while an operation
+// is in progress. The Log's commit context menu (logops.go) carries
+// checkout revision, new branch/tag, cherry-pick, revert, reset,
+// compare with local, edit commit message and copy revision number,
+// with multi-select for cherry-pick/revert. Search and settings are
+// not wired yet, so
 // those controls stay
 // disabled rather than fake. The layout and
 // operations follow Rebased, which is the product definition;
@@ -97,20 +101,21 @@ type App struct {
 	leaf *ui.Signal[string]
 
 	// Branches popup and its dialogs (branches.go).
-	branchList    *ui.Signal[git.BranchList]
-	branchQuery   *ui.Signal[string]
-	branchesOpen  *ui.Signal[bool]
-	opState       *ui.Signal[string] // "", "merge", "rebase"
-	newBranchOpen *ui.Signal[bool]
-	newBranchName *ui.Signal[string]
-	newBranchOut  *ui.Signal[bool] // checkout after creating
-	newBranchFrom string           // start point, "" = HEAD
-	renameOpen    *ui.Signal[bool]
-	renameName    *ui.Signal[string]
-	renameFrom    string
-	deleteOpen    *ui.Signal[bool]
-	deleteName    string
-	deleteForce   bool // confirm is the unmerged force-delete ask
+	branchList         *ui.Signal[git.BranchList]
+	branchQuery        *ui.Signal[string]
+	branchesOpen       *ui.Signal[bool]
+	opState            *ui.Signal[string] // "", "merge", "rebase", "cherry-pick", "revert"
+	newBranchOpen      *ui.Signal[bool]
+	newBranchName      *ui.Signal[string]
+	newBranchOut       *ui.Signal[bool] // checkout after creating
+	newBranchFrom      string           // start point, "" = HEAD
+	newBranchFromLabel string           // dialog line override (from a commit)
+	renameOpen         *ui.Signal[bool]
+	renameName         *ui.Signal[string]
+	renameFrom         string
+	deleteOpen         *ui.Signal[bool]
+	deleteName         string
+	deleteForce        bool // confirm is the unmerged force-delete ask
 
 	// Push… / Update Project… dialogs and Fetch (sync.go).
 	pushOpen            *ui.Signal[bool]
@@ -147,6 +152,28 @@ type App struct {
 	dropStashOpen   *ui.Signal[bool]
 	clearStashOpen  *ui.Signal[bool]
 	stashCount      *ui.Signal[int]
+
+	// Log commit context menu and its dialogs (logops.go).
+	selectedMany   *ui.Set[string] // multi-selected commit hashes
+	checkoutOpen   *ui.Signal[bool]
+	checkoutTarget git.Commit
+	tagOpen        *ui.Signal[bool]
+	tagName        *ui.Signal[string]
+	tagMsg         *ui.Signal[string]
+	tagTarget      git.Commit
+	resetOpen      *ui.Signal[bool]
+	resetMode      *ui.Signal[string]
+	resetTarget    git.Commit
+	resetPreview   git.ResetPreview
+	amendOpen      *ui.Signal[bool]
+	amendMsg       *ui.Signal[string]
+	parentOpen     *ui.Signal[bool]
+	parentKind     string // "cherry-pick" or "revert"
+	parentTarget   git.Commit
+	parentChoice   *ui.Signal[int]
+	compareHash    *ui.Signal[string] // "" or the commit compared with local
+	compareFiles   []git.FileChange
+	writeClipboard func(string, func(error)) // ui.Context.WriteClipboardThen
 
 	diff *editor.DiffState
 }
@@ -224,6 +251,18 @@ func NewApp(dir string) *App {
 		dropStashOpen:   ui.NewSignal(false),
 		clearStashOpen:  ui.NewSignal(false),
 		stashCount:      ui.NewSignal(0),
+		selectedMany:    ui.NewSet[string](),
+		checkoutOpen:    ui.NewSignal(false),
+		tagOpen:         ui.NewSignal(false),
+		tagName:         ui.NewSignal(""),
+		tagMsg:          ui.NewSignal(""),
+		resetOpen:       ui.NewSignal(false),
+		resetMode:       ui.NewSignal(string(git.ResetMixed)),
+		amendOpen:       ui.NewSignal(false),
+		amendMsg:        ui.NewSignal(""),
+		parentOpen:      ui.NewSignal(false),
+		parentChoice:    ui.NewSignal(1),
+		compareHash:     ui.NewSignal(""),
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
@@ -307,6 +346,15 @@ func (a *App) load() {
 		return
 	}
 
+	// The multi-selection survives a refresh for commits still in
+	// the Log; vanished hashes (reset, amend) drop out of it.
+	var kept []string
+	for _, hash := range a.selectedMany.PeekKeys() {
+		if slices.ContainsFunc(commits, func(c git.Commit) bool { return c.Hash == hash }) {
+			kept = append(kept, hash)
+		}
+	}
+	a.selectedMany.Replace(kept...)
 	if !slices.ContainsFunc(commits, func(c git.Commit) bool {
 		return c.Hash == a.selected.Peek()
 	}) {
@@ -319,6 +367,16 @@ func (a *App) load() {
 			a.selected.Set(commits[0].Hash)
 		} else {
 			a.selected.Set("")
+		}
+	}
+	if a.compareHash.Peek() != "" {
+		if slices.ContainsFunc(commits, func(c git.Commit) bool {
+			return c.Hash == a.compareHash.Peek()
+		}) {
+			a.refreshCompare()
+		} else {
+			a.compareHash.Set("")
+			a.compareFiles = nil
 		}
 	}
 }
@@ -429,6 +487,7 @@ func (a *App) runOp(name string, timeout time.Duration,
 		}
 		if result.selectHead && a.repo != nil && a.repo.Head != "" {
 			a.selected.Set(a.repo.Head)
+			a.selectedMany.Replace(a.repo.Head)
 		}
 		handled := result.after != nil && result.after(err)
 		if err != nil && !handled {
@@ -516,6 +575,8 @@ func (a *App) commitState() (bool, string) {
 		return false, "Open a repository first"
 	case a.busy.Get():
 		return false, a.opStatus.Get()
+	case a.opState.Get() == "cherry-pick" || a.opState.Get() == "revert":
+		return false, "Finish the " + a.opState.Get() + " with Continue or Abort"
 	case a.conflictCount() > 0:
 		return false, "Resolve conflicts first"
 	case a.opState.Get() == "rebase":
@@ -602,6 +663,15 @@ func (a *App) current() git.Commit {
 // loadCommitFiles fills the Changes outline for the selected commit
 // and selects its first file, which in turn loads the diff.
 func (a *App) loadCommitFiles(hash string) {
+	if a.compareHash.Peek() != "" {
+		if hash == a.compareHash.Peek() {
+			a.refreshCompare()
+			return
+		}
+		// Selecting another commit leaves compare mode.
+		a.compareHash.Set("")
+		a.compareFiles = nil
+	}
 	a.commitFiles = nil
 	a.outline.Set(nil)
 	if a.repo == nil || hash == "" {
@@ -647,6 +717,18 @@ func (a *App) loadCommitFiles(hash string) {
 func (a *App) loadDiff() {
 	commit := a.current()
 	path := a.selectedFile.Peek()
+	if a.compareHash.Peek() != "" {
+		for i := range a.compareFiles {
+			if a.compareFiles[i].Path == path && a.repo != nil {
+				a.loadCompareDiff(&a.compareFiles[i])
+				return
+			}
+		}
+		a.diff.Old.Reset("")
+		a.diff.New.Reset("")
+		a.detailLine.Set("")
+		return
+	}
 	var file *git.FileChange
 	for i := range a.commitFiles {
 		if a.commitFiles[i].Path == path {
@@ -721,6 +803,7 @@ func (a *App) View() {
 	// Write operations finish on goroutines; Post is how their
 	// completion (reload, banner, re-enable) returns to this thread.
 	a.post = ui.Current().Post
+	a.writeClipboard = ui.Current().WriteClipboardThen
 	ui.Current().SetTheme(ui.DarkTheme())
 	// Selection drives the inspector: commit -> its files, file -> diff.
 	ui.Watch(func() string { return a.selected.Get() },
@@ -748,6 +831,7 @@ func (a *App) View() {
 		a.branchDialogs()
 		a.syncDialogs()
 		a.stashDialogs()
+		a.logDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -1044,7 +1128,8 @@ func (a *App) logPanel() {
 					ui.Text(c.Date.Local().Format("2006-01-02 15:04")).
 						Style(s.FontSize(12), muted, oneLine)
 				}
-			}).Sort(a.sort).Select(a.selected).RowHeight(24).
+			}).Sort(a.sort).SelectMany(a.selectedMany).Select(a.selected).
+			CellMenu(a.logMenu).RowHeight(24).
 			Columns(a.tableLayout).
 			RowLabel(func(r logRow) string { return r.commit.Subject }).
 			Label("Commit log").Style(s.Grow(1), s.Width(s.Fill))
@@ -1105,7 +1190,23 @@ func (a *App) inspector() {
 func (a *App) changesOutline() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background),
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-		panelHeader("Changes", "◧", "↩", "▾")
+		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(func() string {
+				if a.compareHash.Get() != "" {
+					return "Changes vs Local"
+				}
+				return "Changes"
+			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool { return a.compareHash.Get() != "" }, func() {
+				ui.Button("✕ Compare").Key("compare-exit").Label("Exit compare with local").
+					OnClick(a.exitCompare)
+			})
+			for _, tool := range []string{"◧", "↩", "▾"} {
+				ui.Button(tool).Key("Changes-" + tool).Label("Changes " + tool)
+			}
+		})
 		cols := []ui.TableColumn{{Title: "Name"}, {Title: "±", Width: 70, Align: s.End}}
 		ui.OutlineTable(a.outline, func(n outlineNode) string { return n.path },
 			func(n outlineNode) []outlineNode { return n.kids }, cols,
@@ -1133,6 +1234,9 @@ func (a *App) detailsAndDiff() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(3)).Children(func() {
 			ui.Text(func() string {
 				if c := a.current(); c.Hash != "" {
+					if a.compareHash.Get() == c.Hash {
+						return "Compare " + c.Short + " with Local — " + c.Subject
+					}
 					return c.Subject
 				}
 				return "Select a commit to view Changes"

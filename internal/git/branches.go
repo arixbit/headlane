@@ -291,16 +291,19 @@ func (r *Repo) RebaseOnto(ctx context.Context, name string) error {
 	return nil
 }
 
-// Operation is an in-progress merge or rebase, "" when none.
+// Operation is an in-progress merge, rebase, cherry-pick or revert,
+// "" when none.
 type Operation string
 
 const (
-	OpNone   Operation = ""
-	OpMerge  Operation = "merge"
-	OpRebase Operation = "rebase"
+	OpNone       Operation = ""
+	OpMerge      Operation = "merge"
+	OpRebase     Operation = "rebase"
+	OpCherryPick Operation = "cherry-pick"
+	OpRevert     Operation = "revert"
 )
 
-// OperationState reports whether a merge or rebase is in progress,
+// OperationState reports whether an operation is in progress,
 // from git's own state files, so a conflict left by any tool — not
 // just Headlane — is visible and abortable here.
 func (r *Repo) OperationState(ctx context.Context) (Operation, error) {
@@ -311,6 +314,8 @@ func (r *Repo) OperationState(ctx context.Context) (Operation, error) {
 		{"MERGE_HEAD", OpMerge},
 		{"rebase-merge", OpRebase},
 		{"rebase-apply", OpRebase},
+		{"CHERRY_PICK_HEAD", OpCherryPick},
+		{"REVERT_HEAD", OpRevert},
 	} {
 		out, err := r.runner.Run(ctx, r.Root, "rev-parse", "--git-path", probe.path)
 		if err != nil {
@@ -327,8 +332,8 @@ func (r *Repo) OperationState(ctx context.Context) (Operation, error) {
 	return OpNone, nil
 }
 
-// AbortOperation aborts the in-progress merge or rebase, restoring
-// the branch to where it was before the operation started.
+// AbortOperation aborts the in-progress operation, restoring the
+// branch to where it was before the operation started.
 func (r *Repo) AbortOperation(ctx context.Context) error {
 	op, err := r.OperationState(ctx)
 	if err != nil {
@@ -339,8 +344,12 @@ func (r *Repo) AbortOperation(ctx context.Context) error {
 		_, err = r.runner.Run(ctx, r.Root, "merge", "--abort")
 	case OpRebase:
 		_, err = r.runner.Run(ctx, r.Root, "rebase", "--abort")
+	case OpCherryPick:
+		_, err = r.runner.Run(ctx, r.Root, "cherry-pick", "--abort")
+	case OpRevert:
+		_, err = r.runner.Run(ctx, r.Root, "revert", "--abort")
 	default:
-		return errors.New("no merge or rebase in progress")
+		return errors.New("no operation in progress")
 	}
 	if err != nil {
 		return err
@@ -349,7 +358,7 @@ func (r *Repo) AbortOperation(ctx context.Context) error {
 	return nil
 }
 
-// ContinueOperation finishes an in-progress merge or rebase after
+// ContinueOperation finishes an in-progress operation after
 // conflicts are resolved. Unresolved conflicts come back as an error
 // naming them; nothing is marked resolved implicitly.
 func (r *Repo) ContinueOperation(ctx context.Context) error {
@@ -358,7 +367,7 @@ func (r *Repo) ContinueOperation(ctx context.Context) error {
 		return err
 	}
 	if op == OpNone {
-		return errors.New("no merge or rebase in progress")
+		return errors.New("no operation in progress")
 	}
 	changes, err := r.Status(ctx)
 	if err != nil {
@@ -382,6 +391,25 @@ func (r *Repo) ContinueOperation(ctx context.Context) error {
 	case OpRebase:
 		_, err = r.runner.Run(ctx, r.Root,
 			"-c", "core.editor=true", "rebase", "--continue")
+	case OpCherryPick, OpRevert:
+		// A pick/revert whose resolution is "already applied" —
+		// nothing staged, nothing conflicted — has no commit to
+		// make: git's --continue refuses an empty commit, and
+		// --skip is the continuation that moves to the next in
+		// the sequence (or finishes). With staged resolution
+		// changes, --continue commits them, editor pinned.
+		staged := false
+		for _, c := range changes {
+			if c.Staged() && !c.Conflicted() {
+				staged = true
+			}
+		}
+		verb := "--continue"
+		if !staged {
+			verb = "--skip"
+		}
+		_, err = r.runner.Run(ctx, r.Root,
+			"-c", "core.editor=true", string(op), verb)
 	}
 	if err != nil {
 		return err

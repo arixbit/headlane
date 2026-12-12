@@ -87,19 +87,21 @@ Early. What exists today:
   force-with-lease), pull by merge or rebase, fetch, and branch
   operations (checkout,
   tracking checkout, new/rename/delete, merge, rebase, abort and
-  continue) and stash operations (push with keep-index/untracked,
+  continue), stash operations (push with keep-index/untracked,
   apply/pop with reinstate-index, drop, clear, branch from stash),
-  with tests against real repositories and a bare remote.
+  and Log commit operations (checkout revision, tag, cherry-pick,
+  revert, reset soft/mixed/hard/keep, message amend, compare with
+  the working tree), with tests against real repositories and a
+  bare remote.
 - `resources/` — app icons, light and dark.
 
 Next: work through the Rebased operation list (merge tool,
 interactive rebase, search, settings, branch compare-with-current,
-delete remote branch, branch from a Log commit, stash entries in
-the Log).
+delete remote branch, define remote, stash entries in the Log).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup and submenu feel,
-Push/Update/Stash/Unstash dialog feel. That check comes before any release
+Push/Update/Stash/Unstash dialog feel, Log context menu and its dialogs. That check comes before any release
 claim.
 
 ## Build and run
