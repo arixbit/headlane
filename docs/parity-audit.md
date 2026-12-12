@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：Smart Checkout + Commit 选项里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `729760a` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：Diff 深度里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `729760a` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 50 项（45%）、浅 25 项（22%）、没有 37 项（33%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 52 项（46%）、浅 26 项（23%）、没有 34 项（30%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -58,15 +58,15 @@
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | 提交文件列表+diff（inspector） | 有 | 有* | files.go CommitFiles/FileAt；DiffView unified |  |
-| Side-by-side / unified 切换 | 有 | 没有 | 仅 editor.DiffUnified |  |
-| 可编辑 diff（改本地侧/回滚 chunk） | 有 | 浅 | Discard hunk 回滚单个 chunk（确认后 reverse apply，index 不动） | 本地侧文本不可直接编辑；无按行回滚 |
-| Apply/Append chunk 跨栏 | 有 | 没有 | 无跨栏 apply | hunk 在 index/工作区之间的 stage/unstage/discard 已有（见部分暂存），任意两栏之间没有 |
-| 空白/高亮粒度/折叠未改动/同步滚动选项 | 有 | 没有 | 无 diff options |  |
+| Side-by-side / unified 切换 | 有 | 有* | ui/diffbar.go 共享选项条（三表面统一）：editor DiffSplit/DiffUnified+Connectors 同步滚动、选项持久化 | Mac 未验 |
+| 可编辑 diff（改本地侧/回滚 chunk） | 有 | 浅 | unstaged 本地侧可编辑（editor Editable）+Save（磁盘已变拒绝覆盖、未保存编辑不被 watcher 冲掉、symlink 不可编辑）；Discard hunk reverse apply；HunkActions Revert/Keep | 无按行回滚；staged 侧不可编辑（IntelliJ 三栏可）；Mac 未验 |
+| Apply/Append chunk 跨栏 | 有 | 浅 | 可编辑本地侧 HunkActions Revert/Keep；hunk stage/unstage/discard 跨 index/工作区 | 任意两栏（如提交 diff）之间没有 apply；无 Append |
+| 空白/高亮粒度/折叠未改动/同步滚动选项 | 有 | 有* | diffbar 选项条：空白 Show/-w/-b（git/difftext.go LCS 对齐，显示原文；空白忽略时部分暂存禁用明示）、行内高亮 Word/Char/None、Wrap、All context 折叠、F7/Shift+F7 上下 change+计数 | 大文件空白对齐走归一化回退；Mac 未验 |
 | Compare with Local（提交 vs 工作区） | 有 | 有* | logops.go CompareFiles |  |
 | 任意两提交比较 | 有 | 浅 | 靠分支 compare 近似 | Log 里选两提交直接比没有 |
 | 文件夹比较/同步 | 有 | 没有 | 无 |  |
 | 外部 diff 工具 | 有 | 没有 | 无 |  |
-| 二进制/大文件 diff 守卫 | 有 | 有* | >4MiB/二进制占位说明 | IntelliJ 能看图片 diff，Headlane 不能 |
+| 二进制/大文件 diff 守卫 | 有 | 有* | >4MiB 占位；PNG/JPEG/GIF 图片 diff（side-by-side/swipe/onion+尺寸/字节数，三表面统一） | WebP/BMP 不可解码占位明示；SVG 按文本 diff |
 
 ### Log 与 Graph
 
@@ -201,8 +201,7 @@
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
 2. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
-3. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
-4. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+3. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
 
 （部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键、Changelists、Shelve、Smart Checkout、Commit 选项已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系、GPG 仍为浅，见矩阵。）
 
@@ -227,7 +226,8 @@
 5. ~~Clone/打开/最近项目 + Git 菜单 + 快捷键~~（2026-12-12 完成，见上；快捷键/Shallow 仍浅）。
 6. ~~Changelists/Shelve~~（2026-12-12 完成，均为浅：index 模型分组、unshelve 顺带 stage，见矩阵）。
 7. ~~Smart Checkout、commit 选项（amend/author/sign-off/GPG）~~（2026-12-12 完成；GPG 仍浅：无选 key/Log 签名状态）。
-8. 打包签名更新 + Windows/Linux 真机验证。
+8. ~~Diff 深度（side-by-side/空白/图片/可编辑本地侧/F7）~~（2026-12-12 完成；可编辑/apply chunk 仍浅，见矩阵）。
+9. 打包签名更新 + Windows/Linux 真机验证。
 
 ## 来源
 

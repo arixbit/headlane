@@ -34,7 +34,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/arixbit/headlane/internal/config"
 	"github.com/arixbit/headlane/internal/git"
@@ -311,6 +310,21 @@ type App struct {
 	wdSelStart  *ui.Signal[int]
 	wdSelEnd    *ui.Signal[int]
 
+	// Shared diff viewer options (diffbar.go), applied to the
+	// commit/compare, working-tree and file-history diffs alike
+	// and persisted in settings.
+	diffSplit   *ui.Signal[bool]
+	diffInline  *ui.Signal[string] // Word, Char, None
+	diffWS      *ui.Signal[string] // Show, IgnoreAll, IgnoreBlank
+	diffWrap    *ui.Signal[bool]
+	diffExpand  *ui.Signal[bool]
+	diffImgMode *ui.Signal[string] // Side by side, Swipe, Onion
+	diffBlend   *ui.Signal[float64]
+	diffRev     *ui.Signal[int]
+	mainContent diffContent
+	wdContent   diffContent
+	fhContent   diffContent
+
 	// File viewer / Annotate / File History (fileview.go).
 	fvPath         *ui.Signal[string]
 	fvRev          *ui.Signal[string] // "" = working tree
@@ -532,6 +546,14 @@ func NewApp(dir string) *App {
 		wdSelSide:   ui.NewSignal(0),
 		wdSelStart:  ui.NewSignal(0),
 		wdSelEnd:    ui.NewSignal(0),
+		diffSplit:   ui.NewSignal(false),
+		diffInline:  ui.NewSignal("Word"),
+		diffWS:      ui.NewSignal("Show"),
+		diffWrap:    ui.NewSignal(false),
+		diffExpand:  ui.NewSignal(false),
+		diffImgMode: ui.NewSignal("Side by side"),
+		diffBlend:   ui.NewSignal(50.0),
+		diffRev:     ui.NewSignal(0),
 		fvPath:      ui.NewSignal(""),
 		fvRev:       ui.NewSignal(""),
 		fvMode:      ui.NewSignal(fvViewer),
@@ -1238,8 +1260,7 @@ func (a *App) loadDiff() {
 				return
 			}
 		}
-		a.diff.Old.Reset("")
-		a.diff.New.Reset("")
+		a.setDiffContent(surfMain, "", "", "")
 		// No differing file selected: identical sides say so
 		// instead of showing a blank inspector.
 		a.detailLine.Set(a.compareEmpty)
@@ -1253,18 +1274,10 @@ func (a *App) loadDiff() {
 		}
 	}
 	if a.repo == nil || commit.Hash == "" || file == nil {
-		a.diff.Old.Reset("")
-		a.diff.New.Reset("")
+		a.setDiffContent(surfMain, "", "", "")
 		a.detailLine.Set("")
 		return
 	}
-	if file.Binary {
-		a.diff.Old.Reset("")
-		a.diff.New.Reset("Binary file — no text diff.\n")
-		a.detailLine.Set(file.Path + "  binary")
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
 	oldText, newText := "", ""
@@ -1293,20 +1306,14 @@ func (a *App) loadDiff() {
 		a.detailLine.Set(file.Path + "  too large")
 		return
 	}
-	if !utf8.ValidString(oldText) || !utf8.ValidString(newText) ||
-		strings.ContainsRune(oldText, 0) || strings.ContainsRune(newText, 0) {
-		a.diff.Old.Reset("")
-		a.diff.New.Reset("Binary file — no text diff.\n")
-		a.detailLine.Set(file.Path + "  binary")
-		return
+	isImage, isBinary := a.setDiffContent(surfMain, file.Path, oldText, newText)
+	kind := ""
+	if isImage {
+		kind = "  image"
+	} else if isBinary {
+		kind = "  binary"
 	}
-	a.diff.Old.Reset(oldText)
-	a.diff.New.Reset(newText)
-	if lang := editor.LanguageForText(file.Path, newText); lang != nil {
-		a.diff.Old.SetLanguage(lang)
-		a.diff.New.SetLanguage(lang)
-	}
-	a.detailLine.Set(fmt.Sprintf("%s  +%d −%d", file.Path, file.Added, file.Deleted))
+	a.detailLine.Set(fmt.Sprintf("%s  +%d −%d%s", file.Path, file.Added, file.Deleted, kind))
 }
 
 var (
@@ -1980,7 +1987,8 @@ func (a *App) detailsAndDiff() {
 			})
 			ui.Text(a.detailLine).Style(s.FontSize(11), muted, oneLine)
 		})
-		editor.DiffView(a.diff).Label("Diff").Style(s.Grow(1), s.Width(s.Fill))
+		a.diffOptionsBar(surfMain)
+		a.diffBody(surfMain, "Diff")
 	})
 }
 

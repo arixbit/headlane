@@ -94,6 +94,12 @@ func (a *App) refreshWorkingDiff() {
 	if path == "" {
 		return
 	}
+	if a.wdEditor.New.Modified() {
+		// Unsaved edit in the diff: never clobber it with a
+		// watcher/operation refresh. Save (or undo) first.
+		a.wdNote.Set(path + " — unsaved edit in diff; Save before refreshing")
+		return
+	}
 	c, ok := a.changeFor(path)
 	if !ok {
 		a.closeWorkingDiff()
@@ -133,16 +139,12 @@ func (a *App) loadWorkingDiff() {
 	a.wdHunks.Set(wd.Hunks)
 	a.wdSelOK.Set(false)
 	a.wdEditor.SetSelectedLines(editor.DiffLineRange{}, false)
-	if wd.Binary || wd.TooLarge {
-		a.wdEditor.Old.Reset("")
-		a.wdEditor.New.Reset(wd.Note + "\n")
+	if wd.TooLarge {
+		a.setDiffContent(surfWorking, wd.Path, "", wd.Note+"\n")
 	} else {
-		a.wdEditor.Old.Reset(wd.OldText)
-		a.wdEditor.New.Reset(wd.NewText)
-		if lang := editor.LanguageForText(wd.Path, wd.NewText); lang != nil {
-			a.wdEditor.Old.SetLanguage(lang)
-			a.wdEditor.New.SetLanguage(lang)
-		}
+		// Binary sides render as image diff when decodable,
+		// else the binary placeholder (diffbar.go).
+		a.setDiffContent(surfWorking, wd.Path, wd.OldText, wd.NewText)
 	}
 	note := fmt.Sprintf("%s → %s", wd.OldLabel, wd.NewLabel)
 	if c.PartiallyStaged() {
@@ -160,6 +162,10 @@ func (a *App) setWorkingKind(kind git.WorkingKind) {
 	if a.wdKind.Peek() == int(kind) {
 		return
 	}
+	if a.wdEditor.New.Modified() {
+		a.errMsg.Set("Save the edited working-tree side before switching diff sides.")
+		return
+	}
 	a.wdKind.Set(int(kind))
 	a.loadWorkingDiff()
 }
@@ -167,6 +173,14 @@ func (a *App) setWorkingKind(kind git.WorkingKind) {
 // hunkAction runs one hunk operation through runOp; the status
 // reload afterwards refreshes the diff from git's truth.
 func (a *App) hunkAction(name string, op func(ctx context.Context, repo *git.Repo, c git.Change) error) {
+	if a.wsMode() != git.WhitespaceNone {
+		a.errMsg.Set("Partial staging is disabled while whitespace is ignored — show whitespace first.")
+		return
+	}
+	if a.wdEditor.New.Modified() {
+		a.errMsg.Set("Save the edited working-tree side before staging hunks or lines.")
+		return
+	}
 	c, ok := a.changeFor(a.wdSelected.Peek())
 	if !ok || a.repo == nil || a.busy.Peek() {
 		return
@@ -470,11 +484,11 @@ func (a *App) workingDiffPanel() {
 					}, func() {
 						ui.Button("Stage hunk").Key(fmt.Sprintf("hunk-stage-%d", h.Index)).
 							Label(fmt.Sprintf("Stage hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
-							Disabled(func() bool { return a.busy.Get() }).
+							Disabled(func() bool { return a.busy.Get() || a.diffWS.Get() != "Show" }).
 							OnClick(func() { a.stageHunk(h) })
 						ui.Button("Discard hunk…").Key(fmt.Sprintf("hunk-discard-%d", h.Index)).
 							Label(fmt.Sprintf("Discard hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
-							Disabled(func() bool { return a.busy.Get() }).
+							Disabled(func() bool { return a.busy.Get() || a.diffWS.Get() != "Show" }).
 							OnClick(func() { a.askDiscardHunk(h) })
 					})
 					ui.Show(func() bool {
@@ -482,7 +496,7 @@ func (a *App) workingDiffPanel() {
 					}, func() {
 						ui.Button("Unstage hunk").Key(fmt.Sprintf("hunk-unstage-%d", h.Index)).
 							Label(fmt.Sprintf("Unstage hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
-							Disabled(func() bool { return a.busy.Get() }).
+							Disabled(func() bool { return a.busy.Get() || a.diffWS.Get() != "Show" }).
 							OnClick(func() { a.unstageHunk(h) })
 					})
 				})
@@ -504,7 +518,9 @@ func (a *App) workingDiffPanel() {
 				}, func() {
 					ui.Button("Stage selected lines").Key("wd-stage-lines").
 						Label("Stage selected lines").
-						Disabled(func() bool { return a.busy.Get() || !a.wdSelOK.Get() }).
+						Disabled(func() bool {
+							return a.busy.Get() || !a.wdSelOK.Get() || a.diffWS.Get() != "Show"
+						}).
 						OnClick(a.stageSelectedLines)
 				})
 				ui.Show(func() bool {
@@ -512,13 +528,15 @@ func (a *App) workingDiffPanel() {
 				}, func() {
 					ui.Button("Unstage selected lines").Key("wd-unstage-lines").
 						Label("Unstage selected lines").
-						Disabled(func() bool { return a.busy.Get() || !a.wdSelOK.Get() }).
+						Disabled(func() bool {
+							return a.busy.Get() || !a.wdSelOK.Get() || a.diffWS.Get() != "Show"
+						}).
 						OnClick(a.unstageSelectedLines)
 				})
 			})
 		})
-		editor.DiffView(a.wdEditor).Label("Local changes diff").
-			Style(s.Grow(1), s.Width(s.Fill))
+		a.diffOptionsBar(surfWorking)
+		a.diffBody(surfWorking, "Local changes diff")
 	})
 }
 

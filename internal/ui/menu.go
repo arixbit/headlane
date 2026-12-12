@@ -253,6 +253,8 @@ func (a *App) registerShortcuts() {
 	ui.Shortcut(ui.Alt, ui.Key9, a.focusLogSearch)
 	ui.Shortcut(ui.Alt, ui.Key0, a.focusCommitMessage)
 	ui.Shortcut(ui.Cmd, ui.KeyO, a.openOpenDialog)
+	ui.Shortcut(0, ui.KeyF7, func() { a.gotoChange(a.activeDiffSurface(), 1) })
+	ui.Shortcut(ui.Shift, ui.KeyF7, func() { a.gotoChange(a.activeDiffSurface(), -1) })
 	if runtime.GOOS == "darwin" {
 		ui.Shortcut(ui.Cmd, ui.KeyComma, a.openSettings)
 	} else {
@@ -272,6 +274,8 @@ var shortcutHelp = [][2]string{
 	{"Show Log", "Alt+9"},
 	{"Show Commit Window", "Alt+0"},
 	{"Search Commits", "Ctrl/⌘+F"},
+	{"Next Change (diff)", "F7"},
+	{"Previous Change (diff)", "Shift+F7"},
 	{"Open…", "Ctrl/⌘+O"},
 	{"Settings…", "Ctrl+Alt+S (⌘, on macOS)"},
 }

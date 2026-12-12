@@ -349,17 +349,10 @@ func (a *App) loadHistoryDiff() {
 				a.fhDiffNote.Set(err.Error())
 				return
 			}
-			if len(oldText) > 4<<20 || len(newText) > 4<<20 ||
-				!utf8.ValidString(oldText) || !utf8.ValidString(newText) ||
-				strings.IndexByte(oldText, 0) >= 0 || strings.IndexByte(newText, 0) >= 0 {
-				a.fhEditor.Old.Reset("")
-				a.fhEditor.New.Reset("Binary or too large — no text diff.\n")
+			if len(oldText) > 4<<20 || len(newText) > 4<<20 {
+				a.setDiffContent(surfHistory, entry.Path, "", "File too large for a text diff.\n")
 			} else {
-				a.fhEditor.Old.Reset(oldText)
-				a.fhEditor.New.Reset(newText)
-				lang := editor.LanguageForText(entry.Path, newText)
-				a.fhEditor.Old.SetLanguage(lang)
-				a.fhEditor.New.SetLanguage(lang)
+				a.setDiffContent(surfHistory, entry.Path, oldText, newText)
 			}
 			a.fhDiffNote.Set(note)
 		}
@@ -620,8 +613,8 @@ func (a *App) historyPanel() {
 			})
 		})
 		ui.Text(a.fhDiffNote).Style(s.FontSize(11), muted, oneLine, s.Padding(0, 8))
-		editor.DiffView(a.fhEditor).Label("File history diff").
-			Style(s.Grow(1), s.Width(s.Fill))
+		a.diffOptionsBar(surfHistory)
+		a.diffBody(surfHistory, "File history diff")
 	})
 }
 

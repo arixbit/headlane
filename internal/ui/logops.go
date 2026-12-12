@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/arixbit/headlane/internal/git"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // The Log commit context menu, Rebased/IntelliJ shape: right-click a
@@ -570,12 +568,6 @@ func (a *App) describeBranchCompare(got git.BranchCompare) {
 // Binary and over-4MB files say so instead of rendering.
 func (a *App) loadCompareDiff(file *git.FileChange) {
 	hash := a.compareHash.Peek()
-	if file.Binary {
-		a.diff.Old.Reset("")
-		a.diff.New.Reset("Binary file — no text diff.\n")
-		a.detailLine.Set(file.Path + "  binary")
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
 	oldPath := file.Path
@@ -603,19 +595,7 @@ func (a *App) loadCompareDiff(file *git.FileChange) {
 		a.detailLine.Set(file.Path + "  too large")
 		return
 	}
-	if !utf8.ValidString(oldText) || !utf8.ValidString(newText) ||
-		strings.ContainsRune(oldText, 0) || strings.ContainsRune(newText, 0) {
-		a.diff.Old.Reset("")
-		a.diff.New.Reset("Binary file — no text diff.\n")
-		a.detailLine.Set(file.Path + "  binary")
-		return
-	}
-	a.diff.Old.Reset(oldText)
-	a.diff.New.Reset(newText)
-	if lang := editor.LanguageForText(file.Path, newText); lang != nil {
-		a.diff.Old.SetLanguage(lang)
-		a.diff.New.SetLanguage(lang)
-	}
+	a.setDiffContent(surfMain, file.Path, oldText, newText)
 	suffix := a.compareSuffix
 	if suffix == "" {
 		suffix = "(vs local)"

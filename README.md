@@ -190,9 +190,9 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-50 are implemented (headless-tested, Mac-unverified), 25 are shallow
+52 are implemented (headless-tested, Mac-unverified), 26 are shallow
 (line-level staging, blame options, shallow clone, the
-shortcut set, changelists, shelve and GPG among them), and 37 are missing.
+shortcut set, changelists, shelve and GPG among them), and 34 are missing.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -203,7 +203,7 @@ look and chunk navigation, Log filter toolbar and search focus,
 Settings/Define Remote/Delete Remote Branch dialog feel, changelist
 grouping and Shelve/Unshelve dialog feel, watcher
 behavior on macOS (kqueue), Load-more paging feel, local-changes
-diff panel and hunk buttons, gutter line-selection drag, Rollback
+diff panel and hunk buttons, diff options bar (side-by-side, whitespace modes, image diff swipe/onion, editable local side), gutter line-selection drag, Rollback
 dialog and row context menus, file viewer/annotate/history
 panels and annotation clicks, welcome screen, Open/Clone dialogs
 and folder picker, menu bar and shortcut feel. That

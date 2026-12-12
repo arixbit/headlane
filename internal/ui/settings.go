@@ -57,6 +57,26 @@ func (a *App) loadSettings() {
 		a.optSign.Set(a.settings.CommitSigning == "on")
 		a.optSignTouched = true
 	}
+	a.diffSplit.Set(a.settings.DiffSplit)
+	switch a.settings.DiffInline {
+	case "char":
+		a.diffInline.Set("Char")
+	case "none":
+		a.diffInline.Set("None")
+	default:
+		a.diffInline.Set("Word")
+	}
+	switch a.settings.DiffWhitespace {
+	case "ignore-all":
+		a.diffWS.Set("IgnoreAll")
+	case "ignore-blank":
+		a.diffWS.Set("IgnoreBlank")
+	default:
+		a.diffWS.Set("Show")
+	}
+	a.diffWrap.Set(a.settings.DiffWrap)
+	a.diffExpand.Set(a.settings.DiffExpandAll)
+	a.applyDiffOptions(false)
 }
 
 // saveSettings persists the app's settings; a failure is the

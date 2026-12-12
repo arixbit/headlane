@@ -188,4 +188,18 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   deviating), --no-verify warned and never persisted/reset
   after commit, message history + commit.template. Author/
   sign-off/signing persist in settings.json.
+- Diff depth is done (audit: side-by-side/whitespace 有*,
+  editable/apply-chunk 浅): one shared options bar
+  (ui/diffbar.go) over commit/compare, working-tree and
+  file-history diffs — DiffSplit+Connectors, Inline
+  Word/Char/None, whitespace Show/-w/-b (git/difftext.go LCS
+  alignment, original text shown; partial staging and editing
+  disabled while whitespace is ignored, never patch from a
+  whitespace-blind diff), Wrap, All-context, F7/Shift+F7
+  next/previous change; options persist in settings.json.
+  PNG/JPEG/GIF image diff side-by-side/swipe/onion with
+  dimensions+sizes (WebP/BMP placeholder says so). Unstaged
+  local side editable with Save: disk-changed refusal, unsaved
+  edit never clobbered by watcher/refresh, symlink not
+  editable, HunkActions Revert/Keep on the buffer.
 - Keep changes small and scoped to what was asked.

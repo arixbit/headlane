@@ -63,6 +63,16 @@ type Settings struct {
 	CommitAuthorName  string `json:"commitAuthorName,omitempty"`
 	CommitAuthorEmail string `json:"commitAuthorEmail,omitempty"`
 	CommitSigning     string `json:"commitSigning,omitempty"`
+	// Diff viewer options, remembered as IntelliJ remembers
+	// them: side-by-side vs unified, intra-line highlight
+	// granularity ("word", "char", "none"), whitespace mode
+	// ("", "ignore-all" = git -w, "ignore-blank" = git -b),
+	// soft wrap, and unchanged-context expansion.
+	DiffSplit      bool   `json:"diffSplit,omitempty"`
+	DiffInline     string `json:"diffInline,omitempty"`
+	DiffWhitespace string `json:"diffWhitespace,omitempty"`
+	DiffWrap       bool   `json:"diffWrap,omitempty"`
+	DiffExpandAll  bool   `json:"diffExpandAll,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by
@@ -72,6 +82,7 @@ func Default() Settings {
 		UpdateMethod:      UpdateMerge,
 		ProtectedBranches: []string{},
 		RecentProjects:    []RecentProject{},
+		DiffInline:        "word",
 	}
 }
 
@@ -218,6 +229,14 @@ func (s Settings) Normalized() Settings {
 	if signing != "on" && signing != "off" {
 		signing = ""
 	}
+	inline := strings.ToLower(strings.TrimSpace(s.DiffInline))
+	if inline != "char" && inline != "none" {
+		inline = "word"
+	}
+	whitespace := strings.ToLower(strings.TrimSpace(s.DiffWhitespace))
+	if whitespace != "ignore-all" && whitespace != "ignore-blank" {
+		whitespace = ""
+	}
 	return Settings{
 		UpdateMethod: method, ProtectedBranches: protected,
 		RecentProjects:    recents,
@@ -225,6 +244,11 @@ func (s Settings) Normalized() Settings {
 		CommitAuthorName:  strings.TrimSpace(s.CommitAuthorName),
 		CommitAuthorEmail: strings.TrimSpace(s.CommitAuthorEmail),
 		CommitSigning:     signing,
+		DiffSplit:         s.DiffSplit,
+		DiffInline:        inline,
+		DiffWhitespace:    whitespace,
+		DiffWrap:          s.DiffWrap,
+		DiffExpandAll:     s.DiffExpandAll,
 	}
 }
 

@@ -39,6 +39,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		UpdateMethod:      UpdateRebase,
 		ProtectedBranches: []string{"main", "release/*"},
 		RecentProjects:    []RecentProject{},
+		DiffInline:        "word",
 	}
 	if err := want.SaveTo(path); err != nil {
 		t.Fatal(err)
@@ -95,7 +96,7 @@ func TestLoadInvalidValuesNormalized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main", "dev"}, RecentProjects: []RecentProject{}}
+	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main", "dev"}, RecentProjects: []RecentProject{}, DiffInline: "word"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("invalid values = %+v, want %+v", got, want)
 	}
@@ -133,7 +134,7 @@ func TestSaveCreatesDirsAndIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main"}, RecentProjects: []RecentProject{}}
+	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main"}, RecentProjects: []RecentProject{}, DiffInline: "word"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("saved = %+v, want %+v", got, want)
 	}

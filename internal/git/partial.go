@@ -431,7 +431,7 @@ func (r *Repo) WorkingDiff(ctx context.Context, c Change, kind WorkingKind) (Wor
 		if isBinaryText(wd.NewText) {
 			wd.Binary = true
 			wd.Note = "Binary file — no text diff."
-			wd.NewText = ""
+			// Raw side stays for image diff.
 		}
 		return wd, nil
 	}
@@ -446,7 +446,8 @@ func (r *Repo) WorkingDiff(ctx context.Context, c Change, kind WorkingKind) (Wor
 		strings.Contains(patch.raw, "Binary files ") {
 		wd.Binary = true
 		wd.Note = "Binary file — no text diff."
-		wd.OldText, wd.NewText = "", ""
+		// Raw sides stay for image diff; the UI renders them
+		// as images or as the binary placeholder, never text.
 		wd.Hunks = nil
 		if wd.WholeOnly == "" {
 			wd.WholeOnly = "binary file — stage or unstage the whole file"
