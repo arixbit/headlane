@@ -48,23 +48,35 @@ Early. What exists today:
   ringed in the leftmost lane, column width fitted to the lane
   count. Sorting the Log in an order that puts parents above
   children (author, date ascending) drops the edges to nodes only
-  rather than drawing lanes between the wrong rows. Search and
-  settings are still disabled.
+  rather than drawing lanes between the wrong rows. The top-bar
+  branch button opens the Branches popup: search, Recent / Local /
+  Remote branches (upstream ahead/behind shown), and per-branch
+  Checkout (remote checkout creates the tracking local branch),
+  New Branch from…, Rename…, Delete… (safe delete first; an
+  unmerged branch asks again before forcing; the current branch
+  cannot be deleted), Merge into Current and Rebase Current onto….
+  A dirty tree that blocks checkout, and a conflicting merge or
+  rebase, surface git's own error; conflicts stay visible in
+  Changes under a Continue/Abort banner, with Mark as Resolved on
+  the conflicted file's checkbox. Search and settings are still
+  disabled.
 - `internal/graph` — commit-graph lane assignment over parent data
   (merges, octopus, orphan roots, truncated history), precomputed
   per load, with unit tests and a real multi-branch repository test.
 - `internal/git` — engine over the system git CLI: open a
   repository, read Log/status/branches/a commit's files, and stage,
-  unstage, commit, push and pull, with tests against real
-  repositories and a bare remote.
+  unstage, commit, push, pull and branch operations (checkout,
+  tracking checkout, new/rename/delete, merge, rebase, abort and
+  continue), with tests against real repositories and a bare
+  remote.
 - `resources/` — app icons, light and dark.
 
-Next: work through the Rebased operation list (stash, branch
-operations, Push/Update dialogs, merge tool, interactive rebase,
-search, settings).
+Next: work through the Rebased operation list (stash, Push/Update
+dialogs, merge tool, interactive rebase, search, settings, branch
+compare-with-current).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
-look, graph lane rendering. That check comes before any release
+look, graph lane rendering, Branches popup and submenu feel. That check comes before any release
 claim.
 
 ## Build and run

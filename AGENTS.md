@@ -50,7 +50,11 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   glyphs are YiYi's real-device check, never claim them verified.
 - Known hard parts with no ready MyGo component: merge tool,
   interactive rebase. Treat each as its own evaluation, not a
-  detail. (Branch graph lanes are done: internal/graph assigns
+  detail. (Branches popup is done: top-bar branch button ->
+  PopoverMenuButton with search field, Recent/Local/Remote sections,
+  per-branch submenu; merge/rebase conflicts leave a Continue/Abort
+  banner, Mark as Resolved on the conflicted checkbox. Branch
+  compare-with-current and delete-remote-branch are not done.) (Branch graph lanes are done: internal/graph assigns
   lanes, internal/ui/graph.go paints them with Box().Draw +
   Painter paths; Log loads all branches/remotes/tags + HEAD in
   --topo-order, HEAD lane reserved leftmost, edges hidden when a

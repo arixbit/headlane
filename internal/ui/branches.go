@@ -1,0 +1,423 @@
+package mainpage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/arixbit/headlane/internal/git"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// The Branches popup, Rebased/IntelliJ shape: the top-bar branch
+// button opens it, a search field filters, Recent / Local Branches /
+// Remote Branches sections list branches, and each branch carries
+// its operations as a submenu — Checkout, New Branch from…, Rename…,
+// Delete…, Merge into Current, Rebase Current onto…. Remote checkout
+// creates the tracking local branch. Nothing here stashes, discards
+// or forces silently: a dirty-tree refusal is git's error in the
+// banner, an unmerged delete asks again before forcing, and a
+// conflicting merge/rebase stays in progress under a Continue/Abort
+// banner until the user decides.
+
+// branchesMenu builds the popup. It runs when the menu opens and
+// again as the signals it reads change, so typing in the search
+// field filters the branches below it live.
+func (a *App) branchesMenu(m *ui.Menu) {
+	m.MaxWidth(440)
+	query := strings.ToLower(strings.TrimSpace(a.branchQuery.Get()))
+	match := func(name string) bool {
+		return query == "" || strings.Contains(strings.ToLower(name), query)
+	}
+	list := a.branchList.Get()
+	current := a.currentBranch()
+
+	m.Item("Search branches").ID("branch-search").Content(func(ui.MenuItemContent) {
+		ui.SearchField(a.branchQuery).Placeholder("Search branches").
+			Label("Search branches").Style(s.Width(360))
+	})
+	m.Item("+ New Branch…").ID("branch-new").OnClick(func() { a.openNewBranch("") })
+
+	var recent []string
+	for _, name := range list.Recent {
+		if match(name) {
+			recent = append(recent, name)
+		}
+	}
+	if len(recent) > 0 {
+		m.Separator()
+		m.Item("Recent").ID("hdr-recent").Disabled(true)
+		for _, name := range recent {
+			if b, ok := findLocal(list, name); ok {
+				a.localBranchItem(m, b, current, "recent:")
+			}
+		}
+	}
+
+	var locals []git.Branch
+	for _, b := range list.Local {
+		if match(b.Name) {
+			locals = append(locals, b)
+		}
+	}
+	if len(locals) > 0 {
+		m.Separator()
+		m.Item("Local Branches").ID("hdr-local").Disabled(true)
+		for _, b := range locals {
+			a.localBranchItem(m, b, current, "local:")
+		}
+	}
+
+	var remotes []git.RemoteBranch
+	for _, rb := range list.Remote {
+		if match(rb.Name) {
+			remotes = append(remotes, rb)
+		}
+	}
+	if len(remotes) > 0 {
+		m.Separator()
+		m.Item("Remote Branches").ID("hdr-remote").Disabled(true)
+		remote := ""
+		for _, rb := range remotes {
+			if rb.Remote != remote {
+				remote = rb.Remote
+				m.Item(remote).ID("hdr-remote-" + remote).Disabled(true)
+			}
+			a.remoteBranchItem(m, rb, current)
+		}
+	}
+	if len(recent)+len(locals)+len(remotes) == 0 {
+		m.Separator()
+		m.Item("No branches match").ID("branch-none").Disabled(true)
+	}
+}
+
+func findLocal(list git.BranchList, name string) (git.Branch, bool) {
+	for _, b := range list.Local {
+		if b.Name == name {
+			return b, true
+		}
+	}
+	return git.Branch{}, false
+}
+
+func (a *App) currentBranch() string {
+	for _, b := range a.branchList.Peek().Local {
+		if b.Current {
+			return b.Name
+		}
+	}
+	return ""
+}
+
+// trackingLabel is the upstream note beside a local branch:
+// "origin/main ↑1 ↓2", "origin/main (gone)", or "".
+func trackingLabel(b git.Branch) string {
+	if b.Upstream == "" {
+		return ""
+	}
+	if b.UpstreamGone {
+		return b.Upstream + " (gone)"
+	}
+	label := b.Upstream
+	if b.Ahead > 0 {
+		label += fmt.Sprintf(" ↑%d", b.Ahead)
+	}
+	if b.Behind > 0 {
+		label += fmt.Sprintf(" ↓%d", b.Behind)
+	}
+	return label
+}
+
+func (a *App) localBranchItem(m *ui.Menu, b git.Branch, current, idPrefix string) {
+	item := m.Submenu(b.Name, func(sub *ui.Menu) {
+		sub.Item("Checkout").ID(idPrefix + b.Name + ":checkout").
+			Disabled(b.Current).
+			OnClick(func() { a.doCheckout(b.Name) })
+		sub.Item("New Branch from '" + b.Name + "'…").
+			ID(idPrefix + b.Name + ":new").
+			OnClick(func() { a.openNewBranch(b.Name) })
+		sub.Item("Rename…").ID(idPrefix + b.Name + ":rename").
+			OnClick(func() { a.openRename(b.Name) })
+		sub.Item("Delete…").ID(idPrefix + b.Name + ":delete").Danger().
+			Disabled(b.Current).
+			Tooltip(deleteTooltip(b.Current)).
+			OnClick(func() { a.openDelete(b.Name, false) })
+		sub.Separator()
+		sub.Item(mergeLabel(b.Name, current)).ID(idPrefix + b.Name + ":merge").
+			Disabled(b.Current || current == "").
+			OnClick(func() { a.doMerge(b.Name) })
+		sub.Item(rebaseLabel(b.Name, current)).ID(idPrefix + b.Name + ":rebase").
+			Disabled(b.Current || current == "").
+			OnClick(func() { a.doRebase(b.Name) })
+	})
+	item.ID(idPrefix + b.Name).Checked(b.Current)
+	if label := trackingLabel(b); label != "" {
+		item.Trailing(label)
+	}
+}
+
+func (a *App) remoteBranchItem(m *ui.Menu, rb git.RemoteBranch, current string) {
+	m.Submenu(rb.Name, func(sub *ui.Menu) {
+		sub.Item("Checkout").ID("remote:" + rb.Name + ":checkout").
+			Tooltip("Creates local branch '" + rb.Short + "' tracking " + rb.Name).
+			OnClick(func() { a.doCheckoutRemote(rb) })
+		sub.Item("New Branch from '" + rb.Name + "'…").
+			ID("remote:" + rb.Name + ":new").
+			OnClick(func() { a.openNewBranch(rb.Name) })
+		sub.Separator()
+		sub.Item(mergeLabel(rb.Name, current)).ID("remote:" + rb.Name + ":merge").
+			Disabled(current == "").
+			OnClick(func() { a.doMerge(rb.Name) })
+		sub.Item(rebaseLabel(rb.Name, current)).ID("remote:" + rb.Name + ":rebase").
+			Disabled(current == "").
+			OnClick(func() { a.doRebase(rb.Name) })
+	}).ID("remote:" + rb.Name)
+}
+
+func deleteTooltip(current bool) string {
+	if current {
+		return "The current branch cannot be deleted"
+	}
+	return ""
+}
+
+func mergeLabel(name, current string) string {
+	if current == "" {
+		return "Merge '" + name + "' into Current"
+	}
+	return "Merge '" + name + "' into '" + current + "'"
+}
+
+func rebaseLabel(name, current string) string {
+	if current == "" {
+		return "Rebase Current onto '" + name + "'"
+	}
+	return "Rebase '" + current + "' onto '" + name + "'"
+}
+
+// --- operations: every one reloads the whole repository and lands
+// selection on HEAD, success or failure (runOp's contract).
+
+func (a *App) doCheckout(name string) {
+	repo := a.repo
+	a.runOp("Checking out "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.Checkout(ctx, name); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Checked out " + name, selectHead: true}, nil
+	})
+}
+
+func (a *App) doCheckoutRemote(rb git.RemoteBranch) {
+	repo := a.repo
+	a.runOp("Checking out "+rb.Name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		local, err := repo.CheckoutRemote(ctx, rb)
+		if err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Checked out " + local + " tracking " + rb.Name,
+			selectHead: true}, nil
+	})
+}
+
+func (a *App) openNewBranch(from string) {
+	a.newBranchFrom = from
+	a.newBranchName.Set("")
+	a.newBranchOut.Set(true)
+	a.newBranchOpen.Set(true)
+}
+
+func (a *App) doNewBranch() {
+	name := strings.TrimSpace(a.newBranchName.Peek())
+	if name == "" {
+		return
+	}
+	from, checkout := a.newBranchFrom, a.newBranchOut.Peek()
+	a.newBranchOpen.Set(false)
+	repo := a.repo
+	a.runOp("Creating branch "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.NewBranch(ctx, name, from, checkout); err != nil {
+			return opResult{}, err
+		}
+		status := "Created branch " + name
+		if checkout {
+			status = "Checked out new branch " + name
+		}
+		return opResult{status: status, selectHead: true}, nil
+	})
+}
+
+func (a *App) openRename(name string) {
+	a.renameFrom = name
+	a.renameName.Set(name)
+	a.renameOpen.Set(true)
+}
+
+func (a *App) doRename() {
+	name := strings.TrimSpace(a.renameName.Peek())
+	if name == "" || name == a.renameFrom {
+		a.renameOpen.Set(false)
+		return
+	}
+	from := a.renameFrom
+	a.renameOpen.Set(false)
+	repo := a.repo
+	a.runOp("Renaming branch", writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.RenameBranch(ctx, from, name); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Renamed " + from + " to " + name, selectHead: true}, nil
+	})
+}
+
+func (a *App) openDelete(name string, force bool) {
+	a.deleteName = name
+	a.deleteForce = force
+	a.deleteOpen.Set(true)
+}
+
+// doDelete runs the confirmed delete. A safe delete refused for an
+// unmerged branch reopens the confirm as the force-delete ask —
+// never a silent -D.
+func (a *App) doDelete() {
+	name, force := a.deleteName, a.deleteForce
+	repo := a.repo
+	a.runOp("Deleting branch "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		err := repo.DeleteBranch(ctx, name, force)
+		if err != nil {
+			return opResult{after: func(err error) bool {
+				if errors.Is(err, git.ErrBranchNotMerged) {
+					a.openDelete(name, true)
+					return true
+				}
+				return false
+			}}, err
+		}
+		return opResult{status: "Deleted branch " + name, selectHead: true}, nil
+	})
+}
+
+func (a *App) doMerge(name string) {
+	repo := a.repo
+	a.runOp("Merging "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.MergeBranch(ctx, name); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Merged " + name, selectHead: true}, nil
+	})
+}
+
+func (a *App) doRebase(name string) {
+	repo := a.repo
+	a.runOp("Rebasing onto "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.RebaseOnto(ctx, name); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Rebased onto " + name, selectHead: true}, nil
+	})
+}
+
+func (a *App) doAbortOperation() {
+	repo := a.repo
+	a.runOp("Aborting", writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.AbortOperation(ctx); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Aborted", selectHead: true}, nil
+	})
+}
+
+func (a *App) doContinueOperation() {
+	repo := a.repo
+	a.runOp("Continuing", writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.ContinueOperation(ctx); err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Continued", selectHead: true}, nil
+	})
+}
+
+// operationBanner is the never-trapped surface: while a merge or
+// rebase is in progress it says so, counts the conflicts, and offers
+// Continue (once resolved) and Abort.
+func (a *App) operationBanner() {
+	ui.Show(func() bool { return a.opState.Get() != "" }, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center),
+			s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border),
+			s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(func() string {
+				op := a.opState.Get()
+				label := strings.ToUpper(op[:1]) + op[1:] + " in progress"
+				if n := a.conflictCount(); n > 0 {
+					return fmt.Sprintf("%s — %d conflicted file(s) in Changes; resolve them, then Continue, or Abort", label, n)
+				}
+				return label + " — conflicts resolved; Continue to finish, or Abort"
+			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
+			ui.Box().Style(s.Grow(1))
+			ui.Button("Continue").Key("op-continue").
+				Disabled(func() bool { return a.busy.Get() || a.conflictCount() > 0 }).
+				OnClick(a.doContinueOperation)
+			ui.Button("Abort").Key("op-abort").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.doAbortOperation)
+		})
+	})
+}
+
+// branchDialogs are the New Branch and Rename dialogs (IntelliJ's:
+// name field, checkout checkbox on New) and the Delete confirm.
+func (a *App) branchDialogs() {
+	ui.Dialog(a.newBranchOpen, func(panel ui.Element) {
+		panel.Style(s.Width(380))
+		ui.Text("New Branch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(func() string {
+			if a.newBranchFrom == "" {
+				return "From current HEAD (" + a.branchLabel.Get() + ")"
+			}
+			return "From '" + a.newBranchFrom + "'"
+		}).Style(s.FontSize(12), muted)
+		ui.TextInput(a.newBranchName).Placeholder("Branch name").
+			OnSubmit(a.doNewBranch).Label("Branch name")
+		ui.Checkbox(a.newBranchOut, "Checkout branch").Label("Checkout branch")
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").Key("new-branch-cancel").
+				OnClick(func() { a.newBranchOpen.Set(false) })
+			ui.PrimaryButton("Create").Key("new-branch-create").
+				Disabled(func() bool {
+					return strings.TrimSpace(a.newBranchName.Get()) == ""
+				}).OnClick(a.doNewBranch)
+		})
+	})
+	ui.Dialog(a.renameOpen, func(panel ui.Element) {
+		panel.Style(s.Width(380))
+		ui.Text("Rename Branch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.TextInput(a.renameName).Placeholder("Branch name").
+			OnSubmit(a.doRename).Label("New branch name")
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").Key("rename-cancel").
+				OnClick(func() { a.renameOpen.Set(false) })
+			ui.PrimaryButton("Rename").Key("rename-ok").
+				Disabled(func() bool {
+					return strings.TrimSpace(a.renameName.Get()) == ""
+				}).OnClick(a.doRename)
+		})
+	})
+	ui.AlertDialog(a.deleteOpen,
+		func() string {
+			if a.deleteForce {
+				return "Delete unmerged branch '" + a.deleteName + "'?"
+			}
+			return "Delete branch '" + a.deleteName + "'?"
+		},
+		func() string {
+			if a.deleteForce {
+				return "It is not fully merged. Its commits will no longer be reachable from any branch."
+			}
+			return ""
+		},
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Delete", Destructive: true, OnClick: a.doDelete})
+}

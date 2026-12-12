@@ -241,27 +241,18 @@ type Branch struct {
 	Name    string
 	Head    string // full hash the branch points at
 	Current bool
+	// Upstream is the tracked remote branch's short name
+	// ("origin/main"), "" when the branch tracks nothing.
+	Upstream     string
+	Ahead        int  // commits not on the upstream, as of last fetch
+	Behind       int  // commits on the upstream not here
+	UpstreamGone bool // upstream configured but its ref is gone
 }
 
-// Branches returns local branches in git's default order.
+// Branches returns local branches in git's default order, with
+// upstream tracking. AllBranches also reads remote branches and
+// recent checkouts for the Branches popup.
 func (r *Repo) Branches(ctx context.Context) ([]Branch, error) {
-	out, err := r.runner.Run(ctx, r.Root,
-		"for-each-ref", "--format=%(refname:short)%00%(objectname)%00%(HEAD)", "refs/heads/")
-	if err != nil {
-		return nil, err
-	}
-	var branches []Branch
-	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		fields := strings.Split(line, "\x00")
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("git for-each-ref: malformed line %q", line)
-		}
-		branches = append(branches, Branch{
-			Name: fields[0], Head: fields[1], Current: fields[2] == "*",
-		})
-	}
-	return branches, nil
+	list, err := r.AllBranches(ctx)
+	return list.Local, err
 }

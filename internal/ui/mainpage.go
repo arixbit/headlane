@@ -10,7 +10,11 @@
 // commits exactly the checked (staged) files, Commit and Push…,
 // Push and Update run real git against the branch's upstream.
 // The Log's Graph column draws real branch lanes (internal/graph).
-// Search and settings are not wired yet, so those controls stay
+// The top-bar branch button opens the Branches popup (branches.go):
+// recent/local/remote branches with checkout, new, rename, delete,
+// merge and rebase, plus a Continue/Abort banner while a merge or
+// rebase is in progress. Search and settings are not wired yet, so
+// those controls stay
 // disabled rather than fake. The layout and
 // operations follow Rebased, which is the product definition;
 // nothing here invents a different interaction.
@@ -91,6 +95,22 @@ type App struct {
 	msg  *ui.Signal[string]
 	leaf *ui.Signal[string]
 
+	// Branches popup and its dialogs (branches.go).
+	branchList    *ui.Signal[git.BranchList]
+	branchQuery   *ui.Signal[string]
+	branchesOpen  *ui.Signal[bool]
+	opState       *ui.Signal[string] // "", "merge", "rebase"
+	newBranchOpen *ui.Signal[bool]
+	newBranchName *ui.Signal[string]
+	newBranchOut  *ui.Signal[bool] // checkout after creating
+	newBranchFrom string           // start point, "" = HEAD
+	renameOpen    *ui.Signal[bool]
+	renameName    *ui.Signal[string]
+	renameFrom    string
+	deleteOpen    *ui.Signal[bool]
+	deleteName    string
+	deleteForce   bool // confirm is the unmerged force-delete ask
+
 	diff *editor.DiffState
 }
 
@@ -101,36 +121,46 @@ type App struct {
 // back to fake data.
 func NewApp(dir string) *App {
 	a := &App{
-		dir:          dir,
-		errMsg:       ui.NewSignal(""),
-		project:      ui.NewSignal(projectName(dir)),
-		branchLabel:  ui.NewSignal(""),
-		headShort:    ui.NewSignal(""),
-		rootPath:     ui.NewSignal(dir),
-		syncLabel:    ui.NewSignal(""),
-		opened:       ui.NewSignal(false),
-		busy:         ui.NewSignal(false),
-		opStatus:     ui.NewSignal(""),
-		commits:      ui.NewSignalFunc[[]git.Commit](nil, nil),
-		tracked:      ui.NewSignalFunc[[]git.Change](nil, nil),
-		untracked:    ui.NewSignalFunc[[]git.Change](nil, nil),
-		treeRoots:    ui.NewSignalFunc[[]treeNode](nil, nil),
-		outline:      ui.NewSignalFunc[[]outlineNode](nil, nil),
-		outlineOpen:  ui.NewSet[string](),
-		detailLine:   ui.NewSignal(""),
-		display:      map[string]logRow{},
-		tableLayout:  ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		badges:       map[string]string{},
-		checked:      map[string]*ui.Signal[bool]{},
-		sort:         ui.NewSignal(ui.SortOrder{}),
-		selected:     ui.NewSignal(""),
-		selectedFile: ui.NewSignal(""),
-		leftW:        ui.NewSignal[float32](430),
-		leftSplit:    ui.NewSignal[float32](54),
-		rightPct:     ui.NewSignal[float32](60),
-		detailPct:    ui.NewSignal[float32](70),
-		msg:          ui.NewSignal(""),
-		leaf:         ui.NewSignal(""),
+		dir:           dir,
+		errMsg:        ui.NewSignal(""),
+		project:       ui.NewSignal(projectName(dir)),
+		branchLabel:   ui.NewSignal(""),
+		headShort:     ui.NewSignal(""),
+		rootPath:      ui.NewSignal(dir),
+		syncLabel:     ui.NewSignal(""),
+		opened:        ui.NewSignal(false),
+		busy:          ui.NewSignal(false),
+		opStatus:      ui.NewSignal(""),
+		commits:       ui.NewSignalFunc[[]git.Commit](nil, nil),
+		tracked:       ui.NewSignalFunc[[]git.Change](nil, nil),
+		untracked:     ui.NewSignalFunc[[]git.Change](nil, nil),
+		treeRoots:     ui.NewSignalFunc[[]treeNode](nil, nil),
+		outline:       ui.NewSignalFunc[[]outlineNode](nil, nil),
+		outlineOpen:   ui.NewSet[string](),
+		detailLine:    ui.NewSignal(""),
+		display:       map[string]logRow{},
+		tableLayout:   ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		badges:        map[string]string{},
+		checked:       map[string]*ui.Signal[bool]{},
+		sort:          ui.NewSignal(ui.SortOrder{}),
+		selected:      ui.NewSignal(""),
+		selectedFile:  ui.NewSignal(""),
+		leftW:         ui.NewSignal[float32](430),
+		leftSplit:     ui.NewSignal[float32](54),
+		rightPct:      ui.NewSignal[float32](60),
+		detailPct:     ui.NewSignal[float32](70),
+		msg:           ui.NewSignal(""),
+		leaf:          ui.NewSignal(""),
+		branchList:    ui.NewSignalFunc(git.BranchList{}, nil),
+		branchQuery:   ui.NewSignal(""),
+		branchesOpen:  ui.NewSignal(false),
+		opState:       ui.NewSignal(""),
+		newBranchOpen: ui.NewSignal(false),
+		newBranchName: ui.NewSignal(""),
+		newBranchOut:  ui.NewSignal(true),
+		renameOpen:    ui.NewSignal(false),
+		renameName:    ui.NewSignal(""),
+		deleteOpen:    ui.NewSignal(false),
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
@@ -192,6 +222,18 @@ func (a *App) load() {
 	a.commits.Set(commits)
 	a.loadSync(ctx, repo)
 	if err := a.loadStatus(ctx, repo); err != nil {
+		a.errMsg.Set(err.Error())
+		return
+	}
+	if list, err := repo.AllBranches(ctx); err == nil {
+		a.branchList.Set(list)
+	} else {
+		a.errMsg.Set(err.Error())
+		return
+	}
+	if op, err := repo.OperationState(ctx); err == nil {
+		a.opState.Set(string(op))
+	} else {
 		a.errMsg.Set(err.Error())
 		return
 	}
@@ -285,6 +327,10 @@ type opResult struct {
 	clearMsg   bool   // a commit landed; the message is spent
 	selectHead bool   // select the new HEAD in the Log
 	statusOnly bool   // reload status only, not the whole repository
+	// after runs on the UI thread after the reload; returning true
+	// means it handled the error (e.g. opened the force-delete
+	// confirm), so the banner stays clear.
+	after func(err error) bool
 }
 
 // runOp runs one write operation off the UI thread: buttons disable
@@ -314,10 +360,11 @@ func (a *App) runOp(name string, timeout time.Duration,
 		if result.selectHead && a.repo != nil && a.repo.Head != "" {
 			a.selected.Set(a.repo.Head)
 		}
-		if err != nil {
+		handled := result.after != nil && result.after(err)
+		if err != nil && !handled {
 			a.opStatus.Set("")
 			a.errMsg.Set(err.Error())
-		} else {
+		} else if err == nil {
 			a.opStatus.Set(result.status)
 		}
 	}
@@ -344,7 +391,13 @@ func (a *App) runOp(name string, timeout time.Duration,
 // truth back from git, so a failed stage snaps back with the error
 // in the banner instead of lying.
 func (a *App) toggleStage(c git.Change) {
-	if a.busy.Peek() || a.repo == nil || c.Conflicted() {
+	// A conflicted path's box is locked normally — staging it would
+	// mark the conflict resolved. During a merge/rebase the user
+	// resolved it by hand, and checking the box is IntelliJ's Mark
+	// as Resolved: the only way Continue becomes reachable without
+	// a merge tool.
+	if a.busy.Peek() || a.repo == nil ||
+		(c.Conflicted() && a.opState.Peek() == "") {
 		return
 	}
 	want := !a.checkedSignal(c.Path).Peek()
@@ -395,6 +448,8 @@ func (a *App) commitState() (bool, string) {
 		return false, a.opStatus.Get()
 	case a.conflictCount() > 0:
 		return false, "Resolve conflicts first"
+	case a.opState.Get() == "rebase":
+		return false, "Rebase in progress — Continue or Abort"
 	case a.stagedCount() == 0:
 		return false, "Check files to commit"
 	case strings.TrimSpace(a.msg.Get()) == "":
@@ -645,9 +700,17 @@ func (a *App) View() {
 		func(hash, _ string) { a.loadCommitFiles(hash) })
 	ui.Watch(func() string { return a.selected.Get() + "\x00" + a.selectedFile.Get() },
 		func(_, _ string) { a.loadDiff() })
+	// The Branches popup opens with an empty search, as IntelliJ's does.
+	ui.Watch(a.branchesOpen.Get, func(open, _ bool) {
+		if open {
+			a.branchQuery.Set("")
+		}
+	})
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		a.topBar()
 		a.errorBanner()
+		a.operationBanner()
+		a.branchDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -685,8 +748,13 @@ func (a *App) topBar() {
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doUpdate)
 		ui.Button("↗").Key("push").Label("Push").
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doPush)
+		// The branch button is the Branches popup entry point, as in
+		// Rebased/IntelliJ: click opens recent/local/remote branches,
+		// each with its operations submenu.
 		ui.Button(func() string { return "⎇ " + a.branchLabel.Get() + " ▾" }).Key("branch").
-			Label(func() string { return "Branch " + a.branchLabel.Get() })
+			Label(func() string { return "Branch " + a.branchLabel.Get() }).
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+			PopoverMenuButton(a.branchesMenu, ui.PopoverMenuButtonOptions{Open: a.branchesOpen})
 		ui.Text(a.rootPath).Style(s.FontSize(12), muted, oneLine)
 		ui.Box().Style(s.Grow(1))
 		ui.Button("⌕").Key("search").Label("Search").Disabled(true)
@@ -749,10 +817,19 @@ func (a *App) commitPanel() {
 			func(c git.Change, _ ui.ListRow) {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 					// Checked = staged. A conflicted path's box is
-					// disabled: staging it would mark the conflict
-					// resolved, which is a merge decision.
-					ui.Checkbox(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).
-						Disabled(func() bool { return a.busy.Get() || c.Conflicted() }).
+					// disabled outside a merge/rebase: staging it
+					// would mark the conflict resolved, which is a
+					// merge decision. During one, it is Mark as
+					// Resolved for a hand-resolved file.
+					label := "Stage " + c.Path
+					if c.Conflicted() {
+						label = "Mark resolved " + c.Path
+					}
+					ui.Checkbox(a.checkedSignal(c.Path), "").Label(label).
+						Disabled(func() bool {
+							return a.busy.Get() ||
+								(c.Conflicted() && a.opState.Get() == "")
+						}).
 						OnClick(func() { a.toggleStage(c) })
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text(string(c.Code())).Style(s.FontSize(11), s.FontWeight(s.Bold),
