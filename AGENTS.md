@@ -128,4 +128,17 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   untracked deletion only via its own unchecked-by-default box;
   conflicted and mid-operation rollback refuse. Watcher refresh
   reloads the open diff or closes it when the file goes clean.
+- Blame/Annotate + File History are done: inspector-hosted file
+  viewer (project-tree double-click, tree/Changes context menus,
+  outline Annotate/History at the selected revision, working-diff
+  header buttons); git/blame.go --line-porcelain -M -C (rename
+  following, uncommitted lines, -w toggle, binary/>4MiB guards),
+  annotation grouped by commit with age shading, click selects the
+  Log commit; history is log --follow -M + numstat with per-version
+  diff, compare-with-local, mark-base two-version compare, and
+  Get This Version (RestoreFile atomic, confirm names the loss).
+  Loads are async with cancellation + generation guard; watcher
+  refreshes worktree views. MyGo beta.11 editor gutter has no text
+  column, so annotate is a line list (no syntax highlighting,
+  long lines truncate) — the plain viewer keeps the editor.
 - Keep changes small and scoped to what was asked.

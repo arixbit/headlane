@@ -156,7 +156,8 @@ Early. What exists today:
   identity read), stash entries in the Log, partial staging
   (hunk/line patches applied with `git apply --cached`, fingerprint
   checked against the diff the user reviewed, CRLF and
-  no-trailing-newline preserved), rollback/discard, and the merge tool's
+  no-trailing-newline preserved), rollback/discard, blame/annotate and file history
+(rename-following, get-version restore), and the merge tool's
   engine (conflict stages, marker parsing incl. diff3/CRLF,
   atomic apply-and-stage, accept-side), with tests against real
   repositories and a
@@ -170,10 +171,10 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-37 are implemented (headless-tested, Mac-unverified), 21 are shallow
-(line-level staging, untracked cleanup and editable diff among
-them), and 54 are missing — including blame, file history,
-changelists/shelve, and clone/open/recent projects.
+40 are implemented (headless-tested, Mac-unverified), 22 are shallow
+(line-level staging, blame options and editable diff among
+them), and 50 are missing — including changelists/shelve and
+clone/open/recent projects.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -184,7 +185,8 @@ look and chunk navigation, Log filter toolbar and search focus,
 Settings/Define Remote/Delete Remote Branch dialog feel, watcher
 behavior on macOS (kqueue), Load-more paging feel, local-changes
 diff panel and hunk buttons, gutter line-selection drag, Rollback
-dialog and row context menus. That
+dialog and row context menus, file viewer/annotate/history
+panels and annotation clicks. That
 check comes before any release claim.
 
 ## Build and run

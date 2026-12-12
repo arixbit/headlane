@@ -261,6 +261,15 @@ func (a *App) changeMenu(clicked git.Change) func(m *ui.Menu) {
 		busy := a.busy.Peek()
 		m.Item("Show Diff").Disabled(busy).
 			OnClick(func() { a.openWorkingDiff(clicked.Path) })
+		if len(targets) == 1 {
+			deleted := clicked.Worktree == 'D'
+			m.Item("Open File").ID("change-open").Disabled(busy || deleted).
+				OnClick(func() { a.openFile(clicked.Path) })
+			m.Item("Annotate").ID("change-annotate").Disabled(busy || deleted).
+				OnClick(func() { a.openBlame(clicked.Path, "") })
+			m.Item("File History").ID("change-history").Disabled(busy).
+				OnClick(func() { a.openHistory(clicked.Path, "") })
+		}
 		m.Separator()
 		if len(targets) == 1 && !clicked.Conflicted() {
 			if clicked.Staged() && !clicked.PartiallyStaged() {
@@ -396,6 +405,12 @@ func (a *App) workingDiffPanel() {
 					return !ok || !hasStaged(c) ||
 						a.wdKind.Get() == int(git.WorkingStaged)
 				}).OnClick(func() { a.setWorkingKind(git.WorkingStaged) })
+			ui.Button("Annotate").Key("wd-annotate").
+				Label("Annotate this file").
+				OnClick(func() { a.openBlame(a.wdSelected.Peek(), "") })
+			ui.Button("History").Key("wd-history").
+				Label("File history of this file").
+				OnClick(func() { a.openHistory(a.wdSelected.Peek(), "") })
 			ui.Button("✕").Key("wd-exit").Label("Close local changes diff").
 				OnClick(a.closeWorkingDiff)
 		})

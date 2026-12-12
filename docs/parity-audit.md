@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：Commit 面板单文件 diff + Rollback + 部分暂存里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `3044b95` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：Blame/Annotate + 文件历史里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `3044b95` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 37 项（33%）、浅 21 项（19%）、没有 54 项（48%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 40 项（36%）、浅 22 项（20%）、没有 50 项（45%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -26,7 +26,7 @@
 | Shallow clone / Unshallow | 有 | 没有 | 无 clone | 浅克隆仓库打开后行为未测 |
 | .gitignore 管理（忽略文件） | 有 | 没有 | 无 ignore 代码 | Unversioned 只能 add，不能 ignore |
 | 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
-| 项目文件树+状态徽标 | 有 | 浅 | mainpage.go buildTree/projectTree | 选中文件无动作：不能打开/编辑/重命名/删除 |
+| 项目文件树+状态徽标 | 有 | 浅 | mainpage.go buildTree/projectTree；双击打开只读查看，右键 Open/Annotate/File History | 不能编辑/重命名/删除文件 |
 
 ### Commit 面板
 
@@ -156,11 +156,11 @@
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| Annotate/Blame | 有 | 没有 | 无 blame 代码 | 日常高频，缺失明显 |
-| Blame 选项（-w/-M/-C/隐藏 revision） | 有 | 没有 | 无 |  |
-| 文件历史（版本列表+diff 预览） | 有 | 没有 | 无 per-file log |  |
+| Annotate/Blame | 有 | 有* | git/blame.go Blame（--line-porcelain -M -C，rename 跟随，未提交行标注）；ui/fileview.go 分组标注+年龄着色，点击选 Log 提交；工作区与指定 revision 两种 | MyGo 编辑器 gutter 无文本列，标注为行列表（无语法高亮、长行截断）；Mac 未验 |
+| Blame 选项（-w/-M/-C/隐藏 revision） | 有 | 浅 | -M/-C 恒开，-w 可切换（fileview.go Ignore whitespace） | 无隐藏 revision/作者/日期等显示开关 |
+| 文件历史（版本列表+diff 预览） | 有 | 有* | git/blame.go FileHistory（log --follow -M + numstat，rename 链、分页）；ui/fileview.go 版本列表+逐版 diff、与本地比较、标记 compare base 两版比较 | Mac 未验 |
 | 目录历史/选中代码历史 | 有 | 没有 | 无 |  |
-| Get from Revision / 与本地比较单文件 | 有 | 没有 | 无 |  |
+| Get from Revision / 与本地比较单文件 | 有 | 有* | git/blame.go RestoreFile（原子写、保留可执行位、版本无此文件则删除）；历史面板 Get This Version… 确认框明示丢失未提交改动；Compare with Local | Mac 未验 |
 | Local History（IDE 本地历史） | Rebased 有（release notes 提及） | 没有 | 无 | 非 Git 功能但 Rebased 保留 |
 
 ### 高级仓库
@@ -200,18 +200,16 @@
 ## 日常影响最大的差距（按程序员日常使用排序）
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
-2. **Blame/Annotate 没有** — 查一行代码来历要回终端/网页。
-3. **文件历史没有** — 单文件演进无法看。
-4. **Clone/打开/最近项目没有** — 只能命令行启动单仓库。
-5. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
-6. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
-7. **快捷键/Git 菜单没有** — 只有 Cmd/Ctrl+F，操作全靠鼠标找按钮。
-8. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
-9. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
-10. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
-11. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+2. **Clone/打开/最近项目没有** — 只能命令行启动单仓库。
+3. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
+4. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
+5. **快捷键/Git 菜单没有** — 只有 Cmd/Ctrl+F，操作全靠鼠标找按钮。
+6. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
+7. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
+8. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
+9. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
 
-（部分暂存 hunk/行、Rollback、Commit 面板单文件 diff 已于 2026-12-12 本里程碑完成并从上表移除；按行仍为浅，见矩阵。）
+（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史已于 2026-12-12 完成并从上表移除；按行暂存与 Blame 选项仍为浅，见矩阵。）
 
 ## 「工业级/企业级」还差什么
 
@@ -230,7 +228,7 @@
 1. **Mac 真机验证与手感修复**（先证明现有界面站得住，再加功能）。
 2. ~~文件监听自动刷新 + Log 分页/大仓库性能探针~~（2026-12-12 完成，见上）。
 3. ~~Commit 面板单文件 diff + Rollback/Discard + 部分暂存（hunk/行）~~（2026-12-12 完成，见上；按行/Clean/可编辑 diff 仍浅）。
-4. Blame + 文件历史。
+4. ~~Blame + 文件历史~~（2026-12-12 完成，见上；标注为行列表非编辑器 gutter）。
 5. Clone/打开/最近项目 + Git 菜单 + 快捷键。
 6. Changelists/Shelve（或明确决定不做并记录与 Rebased 的偏离）。
 7. Smart Checkout、commit 选项（amend/author/sign-off/GPG）。

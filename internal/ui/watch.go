@@ -85,7 +85,8 @@ func (a *App) refreshBlocked() bool {
 		a.mergeApplyOpen.Peek() || a.acceptOpen.Peek() ||
 		a.settingsOpen.Peek() || a.remoteOpen.Peek() ||
 		a.deleteRemoteOpen.Peek() ||
-		a.rollbackOpen.Peek() || a.discardHunkOpen.Peek()
+		a.rollbackOpen.Peek() || a.discardHunkOpen.Peek() ||
+		a.restoreOpen.Peek()
 }
 
 // queueRefresh is the watcher callback on the UI thread.

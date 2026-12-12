@@ -282,6 +282,29 @@ type App struct {
 	wdSelStart  *ui.Signal[int]
 	wdSelEnd    *ui.Signal[int]
 
+	// File viewer / Annotate / File History (fileview.go).
+	fvPath         *ui.Signal[string]
+	fvRev          *ui.Signal[string] // "" = working tree
+	fvMode         *ui.Signal[int]
+	fvNote         *ui.Signal[string]
+	fvDetail       *ui.Signal[string]
+	fvLines        *ui.Signal[[]git.BlameLine]
+	fvHistory      *ui.Signal[[]git.FileHistoryEntry]
+	fvIgnoreWS     *ui.Signal[bool]
+	fvLoading      *ui.Signal[bool]
+	fvEditor       *editor.State
+	fhEditor       *editor.DiffState
+	fhSelected     *ui.Signal[string]
+	fhCompare      *ui.Signal[string]
+	fhCompareLocal *ui.Signal[bool]
+	fhDiffNote     *ui.Signal[string]
+	fhHasMore      *ui.Signal[bool]
+	fhLimit        int
+	fvGen          int
+	fvCancel       context.CancelFunc
+	restoreOpen    *ui.Signal[bool]
+	restoreEntry   git.FileHistoryEntry
+
 	rollbackOpen            *ui.Signal[bool]
 	rollbackDeleteUntracked *ui.Signal[bool]
 	rollbackList            *ui.Signal[[]git.Change]
@@ -421,16 +444,39 @@ func NewApp(dir string) *App {
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
 		},
-		wdSelected:              ui.NewSignal(""),
-		wdMany:                  ui.NewSet[string](),
-		wdKind:                  ui.NewSignal(int(git.WorkingUnstaged)),
-		wdNote:                  ui.NewSignal(""),
-		wdWholeOnly:             ui.NewSignal(false),
-		wdHunks:                 ui.NewSignalFunc[[]git.Hunk](nil, nil),
-		wdSelOK:                 ui.NewSignal(false),
-		wdSelSide:               ui.NewSignal(0),
-		wdSelStart:              ui.NewSignal(0),
-		wdSelEnd:                ui.NewSignal(0),
+		wdSelected:  ui.NewSignal(""),
+		wdMany:      ui.NewSet[string](),
+		wdKind:      ui.NewSignal(int(git.WorkingUnstaged)),
+		wdNote:      ui.NewSignal(""),
+		wdWholeOnly: ui.NewSignal(false),
+		wdHunks:     ui.NewSignalFunc[[]git.Hunk](nil, nil),
+		wdSelOK:     ui.NewSignal(false),
+		wdSelSide:   ui.NewSignal(0),
+		wdSelStart:  ui.NewSignal(0),
+		wdSelEnd:    ui.NewSignal(0),
+		fvPath:      ui.NewSignal(""),
+		fvRev:       ui.NewSignal(""),
+		fvMode:      ui.NewSignal(fvViewer),
+		fvNote:      ui.NewSignal(""),
+		fvDetail:    ui.NewSignal(""),
+		fvLines:     ui.NewSignalFunc[[]git.BlameLine](nil, nil),
+		fvHistory:   ui.NewSignalFunc[[]git.FileHistoryEntry](nil, nil),
+		fvIgnoreWS:  ui.NewSignal(false),
+		fvLoading:   ui.NewSignal(false),
+		fvEditor: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "File content",
+		},
+		fhEditor: &editor.DiffState{
+			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
+			Layout: editor.DiffUnified,
+		},
+		fhSelected:              ui.NewSignal(""),
+		fhCompare:               ui.NewSignal(""),
+		fhCompareLocal:          ui.NewSignal(false),
+		fhDiffNote:              ui.NewSignal(""),
+		fhHasMore:               ui.NewSignal(false),
+		fhLimit:                 historyPageSize,
+		restoreOpen:             ui.NewSignal(false),
 		rollbackOpen:            ui.NewSignal(false),
 		rollbackDeleteUntracked: ui.NewSignal(false),
 		rollbackList:            ui.NewSignalFunc[[]git.Change](nil, nil),
@@ -707,6 +753,7 @@ func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
 	}
 	a.wdMany.Replace(kept...)
 	a.refreshWorkingDiff()
+	a.refreshFileView()
 	return nil
 }
 
@@ -1114,6 +1161,12 @@ func (a *App) View() {
 			}
 			a.loadCommitFiles(hash)
 		})
+	ui.Watch(a.fhSelected.Get, func(hash, prev string) {
+		if hash != "" && hash != prev && a.fvMode.Peek() == fvHistory &&
+			len(a.fvHistory.Peek()) > 0 {
+			a.loadHistoryDiff()
+		}
+	})
 	ui.Watch(a.wdSelected.Get, func(path, _ string) {
 		if path != "" {
 			a.loadWorkingDiff()
@@ -1170,6 +1223,7 @@ func (a *App) View() {
 		a.settingsDialogs()
 		a.remoteDialogs()
 		a.changesDialogs()
+		a.fileViewDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -1434,13 +1488,21 @@ func (a *App) projectTree() {
 		panelHeader("Project", "+", "◎", "▾", "⋮", "—")
 		ui.Tree(a.treeRoots, func(n treeNode) string { return n.path },
 			func(n treeNode) []treeNode { return n.kids },
-			func(n treeNode, _ ui.TreeRow) {
+			func(n treeNode, row ui.TreeRow) {
+				if len(n.kids) == 0 && n.path != a.project.Peek() {
+					row.Element().ContextMenu(a.fileMenu(n.path, false))
+				}
 				label := n.name
 				if badge := a.badges[n.path]; badge != "" {
 					label += "   " + badge
 				}
 				ui.Text(label).Style(s.FontSize(12), oneLine)
 			}).Select(a.leaf).
+			OnActivate(func(n treeNode) {
+				if len(n.kids) == 0 && n.path != a.project.Peek() {
+					a.openFile(n.path)
+				}
+			}).
 			Expanded(ui.NewSet(expanded...)).
 			Label("Project files").Style(s.Grow(1), s.Width(s.Fill))
 	})
@@ -1578,10 +1640,15 @@ func buildOutline(files []git.FileChange) []outlineNode {
 }
 
 func (a *App) inspector() {
-	// A selected local change hosts its diff here, full height;
-	// otherwise the commit Changes outline over details/diff.
-	ui.Show(func() bool { return a.wdSelected.Get() != "" }, a.workingDiffPanel)
-	ui.Show(func() bool { return a.wdSelected.Get() == "" }, func() {
+	// An open file (viewer/annotate/history) hosts here, then a
+	// selected local change's diff, else the commit inspector.
+	ui.Show(func() bool { return a.fvPath.Get() != "" }, a.fileViewPanel)
+	ui.Show(func() bool {
+		return a.fvPath.Get() == "" && a.wdSelected.Get() != ""
+	}, a.workingDiffPanel)
+	ui.Show(func() bool {
+		return a.fvPath.Get() == "" && a.wdSelected.Get() == ""
+	}, func() {
 		ui.SplitVerticalPercent(a.detailPct, a.changesOutline, a.detailsAndDiff).Style(fill)
 	})
 }
@@ -1611,6 +1678,20 @@ func (a *App) changesOutline() {
 						return "Exit compare with local"
 					}).
 					OnClick(a.exitCompare)
+			})
+			ui.Show(func() bool {
+				return a.compareTitle.Get() == "" && a.selectedFile.Get() != ""
+			}, func() {
+				ui.Button("Annotate").Key("outline-annotate").
+					Label("Annotate selected file at selected revision").
+					OnClick(func() {
+						a.openBlame(a.selectedFile.Peek(), a.selected.Peek())
+					})
+				ui.Button("History").Key("outline-history").
+					Label("File history of selected file").
+					OnClick(func() {
+						a.openHistory(a.selectedFile.Peek(), a.selected.Peek())
+					})
 			})
 			for _, tool := range []string{"◧", "↩", "▾"} {
 				ui.Button(tool).Key("Changes-" + tool).Label("Changes " + tool)
