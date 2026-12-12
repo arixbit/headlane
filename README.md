@@ -49,8 +49,16 @@ Early. What exists today:
   by default exactly when there is no upstream or the target
   differs), Push Tags (none / all / current branch), and Force
   Push… behind its own warning confirm — `--force-with-lease`
-  only, never the default. Commit and Push… commits, then routes
-  through that same dialog; cancelling or a rejected push says the
+  only, never the default. The Commit panel gear opens Commit
+  Options: Amend (checked changes fold into HEAD through the
+  changelist temp index, message prefilled from HEAD, pushed-HEAD
+  warning), author override, sign-off, Sign commit starting from
+  git's commit.gpgsign (format/key shown; an override persists
+  only when it deviates from config), skip-hooks under Advanced
+  with its warning (never persisted, resets after the commit),
+  and message history / commit.template. Author, sign-off and
+  the signing override persist in Settings. Commit and Push…
+  commits, then routes through that same dialog; cancelling or a rejected push says the
   commit landed and is local only. Update Project… offers merge or
   rebase (the default from Settings, the last choice persisted
   back there), shows upstream and ahead/behind, and warns about local
@@ -82,8 +90,14 @@ Early. What exists today:
   uncommitted and untracked files included. Identical branches
   say so instead of showing a blank inspector; ✕ or selecting
   another commit leaves the comparison.
-  A dirty tree that blocks checkout, and a conflicting merge or
-  rebase, surface git's own error; conflicts stay visible in
+  A dirty tree that blocks checkout opens IntelliJ's Smart
+  Checkout dialog naming the conflicting files: Smart Checkout
+  stashes everything (untracked included), checks out and
+  reapplies with the index split — a conflicting reapply keeps
+  the stash entry, named in the banner, with conflicts in the
+  merge tool; Force Checkout discards behind a second confirm
+  naming the files; Cancel moves nothing. A conflicting merge or
+  rebase surfaces git's own error; conflicts stay visible in
   Changes under a Continue/Abort banner. Resolve Conflicts… (or
   Resolve… on a conflicted Changes row) opens the merge tool: a
   Conflicts dialog with Accept Yours / Accept Theirs / Merge… per
@@ -176,9 +190,9 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-44 are implemented (headless-tested, Mac-unverified), 26 are shallow
+50 are implemented (headless-tested, Mac-unverified), 25 are shallow
 (line-level staging, blame options, shallow clone, the
-shortcut set, changelists and shelve among them), and 42 are missing.
+shortcut set, changelists, shelve and GPG among them), and 37 are missing.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff

@@ -106,18 +106,41 @@ var (
 // If reading HEAD back fails after git committed, the error says
 // the commit landed; callers must not retry it.
 func (r *Repo) Commit(ctx context.Context, message string) (string, error) {
+	return r.CommitWithOptions(ctx, message, CommitOptions{})
+}
+
+// CommitWithOptions is Commit with IntelliJ's commit options
+// (commitopts.go): amend folds the staged changes into HEAD
+// (message-only when nothing is staged), author/sign-off/signing/
+// no-verify map to their git flags, and the defaults are git's
+// own configuration.
+func (r *Repo) CommitWithOptions(ctx context.Context, message string,
+	opts CommitOptions) (string, error) {
 	message = strings.TrimSpace(message)
 	if message == "" {
 		return "", ErrEmptyMessage
+	}
+	if err := opts.Validate(); err != nil {
+		return "", err
+	}
+	if opts.Amend {
+		if err := r.guardNoOperation(ctx, "amend"); err != nil {
+			return "", err
+		}
+		r.refreshHead(ctx)
+		if r.Head == "" {
+			return "", errors.New("nothing to amend: this repository has no commits yet")
+		}
 	}
 	staged, err := r.StagedFiles(ctx)
 	if err != nil {
 		return "", err
 	}
-	if len(staged) == 0 {
+	if len(staged) == 0 && !opts.Amend {
 		return "", ErrNothingStaged
 	}
-	if _, err := r.runner.Run(ctx, r.Root, "commit", "-m", message); err != nil {
+	if _, err := r.runner.Run(ctx, r.Root, opts.args(message)...); err != nil {
+		r.refreshHead(ctx)
 		return "", err
 	}
 	out, err := r.runner.Run(ctx, r.Root, "rev-parse", "HEAD")

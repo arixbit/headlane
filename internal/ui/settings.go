@@ -50,6 +50,13 @@ func (a *App) loadSettings() {
 		}
 	}
 	a.updateMethod.Set(a.settings.UpdateMethod)
+	a.optSignOff.Set(a.settings.CommitSignOff)
+	a.optAuthorName.Set(a.settings.CommitAuthorName)
+	a.optAuthorEmail.Set(a.settings.CommitAuthorEmail)
+	if a.settings.CommitSigning != "" {
+		a.optSign.Set(a.settings.CommitSigning == "on")
+		a.optSignTouched = true
+	}
 }
 
 // saveSettings persists the app's settings; a failure is the

@@ -54,6 +54,15 @@ type Settings struct {
 	UpdateMethod      string          `json:"updateMethod"`
 	ProtectedBranches []string        `json:"protectedBranches"`
 	RecentProjects    []RecentProject `json:"recentProjects"`
+	// Commit options IntelliJ remembers between commits: the
+	// sign-off toggle, an author override, and the signing
+	// override ("" = git config decides, "on", "off"). Amend
+	// and skip-hooks are deliberately absent — they are
+	// per-commit decisions, never remembered.
+	CommitSignOff     bool   `json:"commitSignOff,omitempty"`
+	CommitAuthorName  string `json:"commitAuthorName,omitempty"`
+	CommitAuthorEmail string `json:"commitAuthorEmail,omitempty"`
+	CommitSigning     string `json:"commitSigning,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by
@@ -205,9 +214,17 @@ func (s Settings) Normalized() Settings {
 			break
 		}
 	}
+	signing := strings.ToLower(strings.TrimSpace(s.CommitSigning))
+	if signing != "on" && signing != "off" {
+		signing = ""
+	}
 	return Settings{
 		UpdateMethod: method, ProtectedBranches: protected,
-		RecentProjects: recents,
+		RecentProjects:    recents,
+		CommitSignOff:     s.CommitSignOff,
+		CommitAuthorName:  strings.TrimSpace(s.CommitAuthorName),
+		CommitAuthorEmail: strings.TrimSpace(s.CommitAuthorEmail),
+		CommitSigning:     signing,
 	}
 }
 

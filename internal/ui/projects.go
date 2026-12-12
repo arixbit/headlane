@@ -189,10 +189,12 @@ func (a *App) resetRepoState() {
 		a.clNewOpen, a.clRenameOpen, a.clDeleteOpen, a.shelveOpen,
 		a.unshelveOpen, a.deleteShelfOpen,
 		a.restoreOpen, a.openOpen, a.initOpen, a.opsOpen,
+		a.smartOpen, a.smartForceOpen, a.commitOptsOpen,
 	} {
 		open.Set(false)
 	}
 	a.pushCommitted = ""
+	a.afterCommitLanded()
 	a.notifyMenu()
 }
 

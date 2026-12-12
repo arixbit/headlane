@@ -237,25 +237,13 @@ func rebaseLabel(name, current string) string {
 // selection on HEAD, success or failure (runOp's contract).
 
 func (a *App) doCheckout(name string) {
-	repo := a.repo
-	a.runOp("Checking out "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.Checkout(ctx, name); err != nil {
-			return opResult{}, err
-		}
-		return opResult{status: "Checked out " + name, selectHead: true}, nil
-	})
+	a.attemptCheckout(git.CheckoutTarget{
+		Kind: git.CheckoutLocalBranch, Name: name}, "")
 }
 
 func (a *App) doCheckoutRemote(rb git.RemoteBranch) {
-	repo := a.repo
-	a.runOp("Checking out "+rb.Name, writeTimeout, func(ctx context.Context) (opResult, error) {
-		local, err := repo.CheckoutRemote(ctx, rb)
-		if err != nil {
-			return opResult{}, err
-		}
-		return opResult{status: "Checked out " + local + " tracking " + rb.Name,
-			selectHead: true}, nil
-	})
+	a.attemptCheckout(git.CheckoutTarget{
+		Kind: git.CheckoutRemoteBranch, Remote: rb}, "")
 }
 
 func (a *App) openNewBranch(from string) {
@@ -273,6 +261,11 @@ func (a *App) doNewBranch() {
 	}
 	from, checkout := a.newBranchFrom, a.newBranchOut.Peek()
 	a.newBranchOpen.Set(false)
+	if checkout {
+		a.attemptCheckout(git.CheckoutTarget{
+			Kind: git.CheckoutNewBranch, Name: name, StartPoint: from}, "")
+		return
+	}
 	repo := a.repo
 	a.runOp("Creating branch "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
 		if err := repo.NewBranch(ctx, name, from, checkout); err != nil {

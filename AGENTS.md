@@ -173,4 +173,19 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   unshelve is git apply --3way (arrives staged — documented
   difference), conflicts keep the shelf, delete is confirmed
   (no reflog behind a shelf). Shelve Silently in the row menu.
+- Smart Checkout + Commit options are done: every checkout
+  entry (local/remote/new-branch/revision) pre-checks
+  CheckoutConflicts and opens the IntelliJ dialog naming
+  blocking files; Smart = stash --include-untracked, checkout,
+  apply --index, entry dropped only after clean reapply
+  (identical untracked copies count as restored), every failure
+  keeps and names the stash; Force = switch -f behind a second
+  confirm naming files. Commit gear: Amend via
+  CommitScopedWithOptions temp index (partial staging and other
+  changelists preserved, message-only amend allowed, pushed
+  warning), author override validated, sign-off, signing
+  tri-state from commit.gpgsign (override persisted only when
+  deviating), --no-verify warned and never persisted/reset
+  after commit, message history + commit.template. Author/
+  sign-off/signing persist in settings.json.
 - Keep changes small and scoped to what was asked.

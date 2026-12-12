@@ -182,16 +182,8 @@ func (a *App) openCheckoutRevision(c git.Commit) {
 func (a *App) doCheckoutRevision() {
 	c := a.checkoutTarget
 	a.checkoutOpen.Set(false)
-	repo := a.repo
-	a.runOp("Checking out "+c.Short, writeTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.CheckoutRevision(ctx, c.Hash); err != nil {
-			return opResult{}, err
-		}
-		return opResult{
-			status:     "Checked out " + c.Short + " (detached HEAD)",
-			selectHead: true,
-		}, nil
-	})
+	a.attemptCheckout(git.CheckoutTarget{
+		Kind: git.CheckoutRevision, Hash: c.Hash}, "")
 }
 
 // --- new branch / tag from a commit

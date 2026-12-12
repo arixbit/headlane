@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：Changelists + Shelve/Unshelve 里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `0bdb08c` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：Smart Checkout + Commit 选项里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `729760a` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 44 项（39%）、浅 26 项（23%）、没有 42 项（38%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 50 项（45%）、浅 25 项（22%）、没有 37 项（33%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -41,12 +41,12 @@
 | Shelve/Unshelve | 有 | 浅 | git/shelve.go（patch+untracked 副本存 .git/headlane/shelves、apply --3way、冲突保 shelf、删 shelf 确认）；ui/changelist.go Shelve/Unshelve 对话框+Shelve Silently+unshelve 到指定 changelist | unshelve 经 git apply --3way 会顺带 stage（到达即勾选）；无逐文件部分 unshelve；shelf 绑定本 worktree 的 .git，不跨 clone；patch 预览为文本截断 |
 | Commit 勾选文件+message 守卫 | 有 | 有* | ops.go Commit；ErrEmptyMessage/ErrNothingStaged |  |
 | Commit and Push… | 有 | 有* | ui/sync.go 经 Push 对话框 |  |
-| Amend（追加改动到已有提交） | 浅 | 浅 | logops.go AmendMessage 仅 HEAD 改消息 | 不能把改动 amend 进提交；非 HEAD 靠 rebase reword |
-| Author 覆盖 | 有 | 没有 | 无 |  |
-| Sign-off trailer | 有 | 没有 | 无 sign-off 代码 |  |
-| GPG 签名配置与状态显示 | 有 | 没有 | 仅 git config 被动生效 | 无选 key、无 Log 签名状态 |
-| Commit message 历史/模板 | 有 | 没有 | 无 |  |
-| Git hooks 运行与开关 | 有 | 浅 | 系统 git 自动跑 hook | 无 per-commit 开关；hook 失败只有原文错误 |
+| Amend（追加改动到已有提交） | 浅 | 有* | commitopts.go CommitOptions.Amend；CommitScopedWithOptions 临时 index 只折入 active list 已暂存（含部分暂存），无暂存时改消息；ui/commitopts.go 齿轮对话框预填 HEAD 消息、已推送警告 | 非 HEAD 靠 rebase reword（同 IntelliJ） |
+| Author 覆盖 | 有 | 有* | CommitOptions.AuthorName/Email（校验、--author）；齿轮对话框，持久化 settings |  |
+| Sign-off trailer | 有 | 有* | CommitOptions.SignOff（-s，committer 署名）；齿轮对话框，持久化 |  |
+| GPG 签名配置与状态显示 | 有 | 浅 | SigningConfig 读 commit.gpgsign/format/key 并在齿轮对话框显示；Sign 复选框 -S/--no-gpg-sign 覆盖，持久化 override（与 config 一致时不存 override） | 无选 key/生成 key、无 Log 签名状态列 |
+| Commit message 历史/模板 | 有 | 有* | RecentCommitMessages（近 20 条去重）+ CommitTemplate（commit.template，剥注释）；齿轮对话框历史下拉+Template 按钮 |  |
+| Git hooks 运行与开关 | 有 | 有* | 系统 git 自动跑 hook；CommitOptions.NoVerify（--no-verify）齿轮 Advanced 区带警告、不持久化、提交后重置 | hook 失败原文错误；无 hook 管理 UI |
 | Before-commit 检查（reformat/检查/跑测试） | IDE 功能，Rebased 已剥离 | 不适用 | Rebased 移除语言插件 | 代码智能类，不属 Git 客户端 |
 | Rollback/Discard 未提交改动 | 有 | 有* | git/partial.go Rollback（restore HEAD 双侧、staged-new/rename 删除、冲突拒绝）；ui/changes.go 行右键菜单+多选+确认对话框逐文件列明、明示不可撤销无安全 stash；Discard hunk 同确认 | merge/rebase 等操作进行中拒绝（先 Continue/Abort）；无安全 stash 兜底 |
 | Clean untracked / 删除未跟踪 | 有 | 浅 | Rollback 对话框内独立勾选框显式删除未跟踪（多选，默认不勾，绝不与 tracked rollback 静默捆绑）；纯未跟踪选择即 Delete… | 无 IntelliJ 独立 Clean 对话框（全量预览/按目录清理）；空目录仅向上修剪 |
@@ -89,7 +89,7 @@
 |---|---|---|---|---|
 | Branches 弹窗（搜索/Recent/Local/Remote） | 有 | 有* | ui/branches.go branchesMenu | 无 Favourite/分组开关 |
 | Checkout 本地/远程（建 tracking） | 有 | 有* | branches.go Checkout/CheckoutRemote |  |
-| Smart/Force Checkout（脏树处理） | 有 | 没有 | 脏树 git 拒绝原文 | 不 shelve、不覆盖选项 |
+| Smart/Force Checkout（脏树处理） | 有 | 有* | git/checkout.go CheckoutConflicts/SmartCheckout/ForceCheckout；ui/checkout.go 对话框列冲突文件，Smart=stash（含 untracked）→checkout→apply --index，冲突保 stash 并在横幅点名、进 merge tool；Force 二次确认列文件后 switch -f；本地/远程/新分支/revision 全入口 | 相同内容 untracked 靠 identical 判定干净收尾；Mac 未验 |
 | New Branch（从分支/提交，可选 checkout） | 有 | 有* | NewBranch；Log 右键 | 无名字前缀建议 |
 | Rename 分支 | 有 | 浅 | RenameBranch | 无 Unset upstream 选项 |
 | Delete 分支（未合并确认） | 有 | 有* | DeleteBranch safe-first | 无删除后恢复通知、无顺带删远程 |
@@ -201,12 +201,10 @@
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
 2. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
-3. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
-4. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
-5. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
-6. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+3. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
+4. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
 
-（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键、Changelists、Shelve 已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系仍为浅，见矩阵。）
+（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键、Changelists、Shelve、Smart Checkout、Commit 选项已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系、GPG 仍为浅，见矩阵。）
 
 ## 「工业级/企业级」还差什么
 
@@ -228,7 +226,7 @@
 4. ~~Blame + 文件历史~~（2026-12-12 完成，见上；标注为行列表非编辑器 gutter）。
 5. ~~Clone/打开/最近项目 + Git 菜单 + 快捷键~~（2026-12-12 完成，见上；快捷键/Shallow 仍浅）。
 6. ~~Changelists/Shelve~~（2026-12-12 完成，均为浅：index 模型分组、unshelve 顺带 stage，见矩阵）。
-7. Smart Checkout、commit 选项（amend/author/sign-off/GPG）。
+7. ~~Smart Checkout、commit 选项（amend/author/sign-off/GPG）~~（2026-12-12 完成；GPG 仍浅：无选 key/Log 签名状态）。
 8. 打包签名更新 + Windows/Linux 真机验证。
 
 ## 来源

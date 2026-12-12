@@ -386,9 +386,32 @@ func (s ChangelistState) PathsIn(id string, changes []Change) []string {
 // blobs. The temp index lives in the git directory so a split
 // index's sharedindex link still resolves.
 func (r *Repo) CommitScoped(ctx context.Context, message string, include []string) (string, error) {
+	return r.CommitScopedWithOptions(ctx, message, include, CommitOptions{})
+}
+
+// CommitScopedWithOptions is CommitScoped with commit options.
+// Amend folds only the in-scope staged changes into HEAD (the
+// temp index carries the scoping, partial staging included);
+// with nothing in scope staged it is a message-only amend and
+// other lists' staged work stays staged. The temp-index path
+// refuses mid-operation commits, amend included.
+func (r *Repo) CommitScopedWithOptions(ctx context.Context, message string,
+	include []string, opts CommitOptions) (string, error) {
 	message = strings.TrimSpace(message)
 	if message == "" {
 		return "", ErrEmptyMessage
+	}
+	if err := opts.Validate(); err != nil {
+		return "", err
+	}
+	if opts.Amend {
+		if err := r.guardNoOperation(ctx, "amend"); err != nil {
+			return "", err
+		}
+		r.refreshHead(ctx)
+		if r.Head == "" {
+			return "", errors.New("nothing to amend: this repository has no commits yet")
+		}
 	}
 	staged, err := r.StagedFiles(ctx)
 	if err != nil {
@@ -424,11 +447,11 @@ func (r *Repo) CommitScoped(ctx context.Context, message string, include []strin
 			others = append(others, f)
 		}
 	}
-	if scoped == 0 {
+	if scoped == 0 && !opts.Amend {
 		return "", ErrNothingStaged
 	}
 	if len(others) == 0 {
-		return r.Commit(ctx, message)
+		return r.CommitWithOptions(ctx, message, opts)
 	}
 	if op, err := r.OperationState(ctx); err != nil {
 		return "", err
@@ -482,7 +505,8 @@ func (r *Repo) CommitScoped(ctx context.Context, message string, include []strin
 	if _, err := r.runEnv(ctx, env, unstage...); err != nil {
 		return "", err
 	}
-	if _, err := r.runEnv(ctx, env, "commit", "-m", message); err != nil {
+	if _, err := r.runEnv(ctx, env, opts.args(message)...); err != nil {
+		r.refreshHead(ctx)
 		return "", err
 	}
 	out, err := r.runner.Run(ctx, r.Root, "rev-parse", "HEAD")

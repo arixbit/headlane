@@ -359,6 +359,28 @@ type App struct {
 	shelfTarget     *ui.Signal[string] // changelist name
 	deleteShelfOpen *ui.Signal[bool]
 
+	// Smart/Force Checkout (checkout.go) and Commit options
+	// (commitopts.go).
+	smartOpen      *ui.Signal[bool]
+	smartForceOpen *ui.Signal[bool]
+	smartTarget    git.CheckoutTarget
+	smartFiles     *ui.Signal[[]string]
+	commitOptsOpen *ui.Signal[bool]
+	optAmend       *ui.Signal[bool]
+	optAuthorName  *ui.Signal[string]
+	optAuthorEmail *ui.Signal[string]
+	optSignOff     *ui.Signal[bool]
+	optSign        *ui.Signal[bool]
+	optSignTouched bool // user toggled Sign; stop following config
+	optNoVerify    *ui.Signal[bool]
+	optNote        *ui.Signal[string]
+	optHistory     *ui.Signal[[]string]
+	optHistoryPick *ui.Signal[string]
+	optTemplate    string
+	optHeadPushed  bool
+	optDraftBefore string // message draft before Amend prefilled it
+	optDraftSaved  bool
+
 	rollbackOpen            *ui.Signal[bool]
 	rollbackDeleteUntracked *ui.Signal[bool]
 	rollbackList            *ui.Signal[[]git.Change]
@@ -552,6 +574,19 @@ func NewApp(dir string) *App {
 		shelfRemove:             ui.NewSignal(false),
 		shelfTarget:             ui.NewSignal("Default"),
 		deleteShelfOpen:         ui.NewSignal(false),
+		smartOpen:               ui.NewSignal(false),
+		smartForceOpen:          ui.NewSignal(false),
+		smartFiles:              ui.NewSignalFunc[[]string](nil, nil),
+		commitOptsOpen:          ui.NewSignal(false),
+		optAmend:                ui.NewSignal(false),
+		optAuthorName:           ui.NewSignal(""),
+		optAuthorEmail:          ui.NewSignal(""),
+		optSignOff:              ui.NewSignal(false),
+		optSign:                 ui.NewSignal(false),
+		optNoVerify:             ui.NewSignal(false),
+		optNote:                 ui.NewSignal(""),
+		optHistory:              ui.NewSignalFunc[[]string](nil, nil),
+		optHistoryPick:          ui.NewSignal(""),
 		rollbackOpen:            ui.NewSignal(false),
 		rollbackDeleteUntracked: ui.NewSignal(false),
 		rollbackList:            ui.NewSignalFunc[[]git.Change](nil, nil),
@@ -1019,7 +1054,13 @@ func (a *App) commitState() (bool, string) {
 		return false, "Resolve conflicts first"
 	case a.opState.Get() == "rebase":
 		return false, "Rebase in progress — Continue or Abort"
-	case a.stagedCount() == 0:
+	case a.commitOptions().Validate() != nil:
+		return false, a.commitOptions().Validate().Error()
+	case a.optAmend.Get() && a.opState.Get() == "merge":
+		return false, "Finish the merge before amending"
+	case a.optAmend.Get() && a.headShort.Get() == "":
+		return false, "Nothing to amend yet"
+	case a.stagedCount() == 0 && !a.optAmend.Get():
 		if _, elsewhere := a.stagedInActive(); elsewhere > 0 {
 			return false, fmt.Sprintf("Check files in '%s' to commit (%d staged in other changelists)",
 				a.clState.Active().Name, elsewhere)
@@ -1028,6 +1069,12 @@ func (a *App) commitState() (bool, string) {
 	case strings.TrimSpace(a.msg.Get()) == "":
 		return false, "Write a commit message"
 	default:
+		if a.optAmend.Get() {
+			if a.optHeadPushed {
+				return true, fmt.Sprintf("Amend HEAD (%d checked) — already pushed", a.stagedCount())
+			}
+			return true, fmt.Sprintf("Amend HEAD (%d checked)", a.stagedCount())
+		}
 		if len(a.clState.Lists) > 1 {
 			return true, fmt.Sprintf("%d checked in '%s'",
 				a.stagedCount(), a.clState.Active().Name)
@@ -1043,8 +1090,9 @@ func (a *App) doCommit() {
 	repo, message := a.repo, a.msg.Peek()
 	include := a.activePaths()
 	activeID := a.clState.ActiveID
+	opts := a.commitOptions()
 	a.runOp("Committing", writeTimeout, func(ctx context.Context) (opResult, error) {
-		hash, err := repo.CommitScoped(ctx, message, include)
+		hash, err := repo.CommitScopedWithOptions(ctx, message, include, opts)
 		if err != nil {
 			return opResult{}, err
 		}
@@ -1053,6 +1101,7 @@ func (a *App) doCommit() {
 			after: func(error) bool {
 				a.clState.SetMessage(activeID, "")
 				a.saveChangelists()
+				a.afterCommitLanded()
 				return false
 			},
 		}, nil
@@ -1358,6 +1407,7 @@ func (a *App) View() {
 		a.fileViewDialogs()
 		a.projectDialogs()
 		a.menuDialogs()
+		a.commitOptionsDialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.
@@ -1583,7 +1633,9 @@ func (a *App) commitPanel() {
 			// Why Commit is disabled, or what it will take.
 			ui.Text(func() string { _, reason := a.commitState(); return reason }).
 				Style(s.FontSize(11), muted, oneLine, s.Grow(1))
-			ui.Button("⚙").Key("commit-gear").Label("Commit options").Disabled(true)
+			ui.Button("⚙").Key("commit-gear").Label("Commit options").
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(a.openCommitOptions)
 		})
 	})
 }
