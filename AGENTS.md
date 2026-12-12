@@ -161,4 +161,16 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   popup is a dialog list. No keymap customization, no
   Next/Previous Change, no unshallow, no hosting-account
   browsing — audit marks shortcuts/shallow 浅.
+- Changelists + Shelve/Unshelve are done (both 浅 in the audit):
+  grouping persists in .git/headlane/changelists.json (per
+  worktree, watcher ignores .git/headlane), new changes join the
+  active list, per-list message drafts persist as typed, Commit
+  takes the active list's checked files only via a temp index
+  copy (other lists stay staged, partial staging preserved,
+  real index untouched on hook failure). Shelves are patch +
+  untracked copies in .git/headlane/shelves/<id>/; shelving
+  clears the tree via Rollback after the shelf is written,
+  unshelve is git apply --3way (arrives staged — documented
+  difference), conflicts keep the shelf, delete is confirmed
+  (no reflog behind a shelf). Shelve Silently in the row menu.
 - Keep changes small and scoped to what was asked.

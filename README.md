@@ -176,10 +176,9 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-44 are implemented (headless-tested, Mac-unverified), 24 are shallow
-(line-level staging, blame options, shallow clone and the
-shortcut set among them), and 44 are missing — including
-changelists/shelve.
+44 are implemented (headless-tested, Mac-unverified), 26 are shallow
+(line-level staging, blame options, shallow clone, the
+shortcut set, changelists and shelve among them), and 42 are missing.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -187,7 +186,8 @@ look, graph lane rendering, Branches popup, submenu and branch-compare inspector
 Push/Update/Stash/Unstash dialog feel, Log context menu and its
 dialogs, interactive rebase dialog feel, merge tool three-pane
 look and chunk navigation, Log filter toolbar and search focus,
-Settings/Define Remote/Delete Remote Branch dialog feel, watcher
+Settings/Define Remote/Delete Remote Branch dialog feel, changelist
+grouping and Shelve/Unshelve dialog feel, watcher
 behavior on macOS (kqueue), Load-more paging feel, local-changes
 diff panel and hunk buttons, gutter line-selection drag, Rollback
 dialog and row context menus, file viewer/annotate/history

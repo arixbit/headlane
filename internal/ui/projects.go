@@ -156,6 +156,11 @@ func (a *App) resetRepoState() {
 	a.syncLabel.Set("")
 	a.headShort.Set("")
 	a.stashCount.Set(0)
+	a.clState = git.DefaultChangelistState()
+	a.clLoadedFor = ""
+	a.clRows.Set(nil)
+	a.shelfList.Set(nil)
+	a.shelfSelected.Set("")
 	a.logTotal.Set(0)
 	a.logHasMore.Set(false)
 	a.filterResults.Set(nil)
@@ -181,6 +186,8 @@ func (a *App) resetRepoState() {
 		a.parentOpen, a.rebaseOpen, a.conflictsOpen, a.mergeOpen,
 		a.mergeApplyOpen, a.acceptOpen, a.remoteOpen,
 		a.deleteRemoteOpen, a.rollbackOpen, a.discardHunkOpen,
+		a.clNewOpen, a.clRenameOpen, a.clDeleteOpen, a.shelveOpen,
+		a.unshelveOpen, a.deleteShelfOpen,
 		a.restoreOpen, a.openOpen, a.initOpen, a.opsOpen,
 	} {
 		open.Set(false)

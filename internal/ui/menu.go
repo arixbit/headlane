@@ -3,6 +3,7 @@ package mainpage
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/arixbit/headlane/internal/git"
@@ -149,6 +150,16 @@ func (a *App) Menu() *mygo.Menu {
 				a.openStash),
 			menuItem("git:unstash", "Unstash Changes…", "", idle,
 				a.openUnstash),
+			menuItem("git:shelve", "Shelve Changes…", "",
+				idle && a.opState.Peek() == "" && a.conflictCount() == 0 &&
+					len(a.tracked.Peek())+len(a.untracked.Peek()) > 0,
+				func() {
+					a.openShelve(slices.Concat(a.tracked.Peek(), a.untracked.Peek()))
+				}),
+			menuItem("git:unshelve", "Unshelve Changes…", "", idle,
+				a.openUnshelve),
+			menuItem("git:new-changelist", "New Changelist…", "", idle,
+				a.openNewChangelist),
 			mygo.Separator(),
 			menuItem("git:rollback", "Rollback…", "CmdOrCtrl+Alt+Z",
 				idle && len(a.rollbackTargetsForMenu()) > 0,
@@ -287,6 +298,11 @@ func (a *App) menuDialogs() {
 			{"Branches…", opened, func() { a.branchesOpen.Set(true) }},
 			{"New Branch…", opened, func() { a.openNewBranch("") }},
 			{"Stash Changes…", opened, a.openStash},
+			{"Shelve Changes…", opened, func() {
+				a.openShelve(slices.Concat(a.tracked.Peek(), a.untracked.Peek()))
+			}},
+			{"Unshelve Changes…", opened, a.openUnshelve},
+			{"New Changelist…", opened, a.openNewChangelist},
 			{"Unstash Changes…", opened, a.openUnstash},
 			{"Rollback…", func() bool {
 				return opened() && len(a.rollbackTargetsForMenu()) > 0

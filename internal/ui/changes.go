@@ -271,6 +271,47 @@ func (a *App) changeMenu(clicked git.Change) func(m *ui.Menu) {
 				OnClick(func() { a.openHistory(clicked.Path, "") })
 		}
 		m.Separator()
+		// Move to Changelist (IntelliJ): the multi-selection when
+		// the clicked row is part of one.
+		m.Submenu("Move to Changelist", func(m *ui.Menu) {
+			for _, list := range a.clState.SortedLists() {
+				list := list
+				item := m.Item(list.Name)
+				if len(targets) == 1 && a.clState.ListOf(clicked.Path) == list.ID {
+					item.Disabled(true).Subtitle("Current changelist")
+				} else {
+					item.Disabled(busy).OnClick(func() {
+						a.moveToChangelist(targets, list.ID)
+					})
+				}
+			}
+			m.Separator()
+			m.Item("New Changelist…").Disabled(busy).OnClick(a.openNewChangelist)
+		})
+		shelveLabel := "Shelve Changes…"
+		if len(targets) > 1 {
+			shelveLabel = fmt.Sprintf("Shelve %d Files…", len(targets))
+		}
+		shelveItem := m.Item(shelveLabel)
+		switch {
+		case busy:
+			shelveItem.Disabled(true)
+		case a.opState.Peek() != "":
+			shelveItem.Disabled(true).
+				Subtitle("Finish the " + a.opState.Peek() + " first")
+		case slices.ContainsFunc(targets, func(c git.Change) bool { return c.Conflicted() }):
+			shelveItem.Disabled(true).Subtitle("Conflicted files cannot be shelved")
+		default:
+			shelveItem.OnClick(func() { a.openShelve(targets) })
+		}
+		silentItem := m.Item("Shelve Silently")
+		if busy || a.opState.Peek() != "" ||
+			slices.ContainsFunc(targets, func(c git.Change) bool { return c.Conflicted() }) {
+			silentItem.Disabled(true)
+		} else {
+			silentItem.OnClick(func() { a.shelveSilently(targets) })
+		}
+		m.Separator()
 		if len(targets) == 1 && !clicked.Conflicted() {
 			if clicked.Staged() && !clicked.PartiallyStaged() {
 				m.Item("Unstage").Disabled(busy).

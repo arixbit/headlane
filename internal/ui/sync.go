@@ -228,8 +228,10 @@ func (a *App) doCommitAndPush() {
 		return
 	}
 	repo, message := a.repo, a.msg.Peek()
+	include := a.activePaths()
+	activeID := a.clState.ActiveID
 	a.runOp("Committing", writeTimeout, func(ctx context.Context) (opResult, error) {
-		hash, err := repo.Commit(ctx, message)
+		hash, err := repo.CommitScoped(ctx, message, include)
 		if err != nil {
 			return opResult{}, err
 		}
@@ -238,6 +240,8 @@ func (a *App) doCommitAndPush() {
 			selectHead: true, committed: hash,
 			after: func(err error) bool {
 				if err == nil {
+					a.clState.SetMessage(activeID, "")
+					a.saveChangelists()
 					a.openPushAfterCommit(hash)
 				}
 				return err == nil

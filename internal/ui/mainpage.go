@@ -334,6 +334,31 @@ type App struct {
 	restoreOpen    *ui.Signal[bool]
 	restoreEntry   git.FileHistoryEntry
 
+	// Changelists + Shelve (changelist.go).
+	clState         git.ChangelistState
+	clLoadedFor     string // repo root clState belongs to
+	clRows          *ui.Signal[[]changeRow]
+	clNewOpen       *ui.Signal[bool]
+	clNewName       *ui.Signal[string]
+	clNewActive     *ui.Signal[bool]
+	clRenameOpen    *ui.Signal[bool]
+	clRenameName    *ui.Signal[string]
+	clRenameID      string
+	clDeleteOpen    *ui.Signal[bool]
+	clDeleteID      string
+	shelveOpen      *ui.Signal[bool]
+	shelveName      *ui.Signal[string]
+	shelveList      *ui.Signal[[]git.Change]
+	shelveTargets   []git.Change
+	unshelveOpen    *ui.Signal[bool]
+	shelfList       *ui.Signal[[]git.Shelf]
+	shelfSelected   *ui.Signal[string]
+	shelfFiles      *ui.Signal[[]git.FileChange]
+	shelfPatch      *ui.Signal[string]
+	shelfRemove     *ui.Signal[bool]
+	shelfTarget     *ui.Signal[string] // changelist name
+	deleteShelfOpen *ui.Signal[bool]
+
 	rollbackOpen            *ui.Signal[bool]
 	rollbackDeleteUntracked *ui.Signal[bool]
 	rollbackList            *ui.Signal[[]git.Change]
@@ -508,6 +533,25 @@ func NewApp(dir string) *App {
 		fhHasMore:               ui.NewSignal(false),
 		fhLimit:                 historyPageSize,
 		restoreOpen:             ui.NewSignal(false),
+		clState:                 git.DefaultChangelistState(),
+		clRows:                  ui.NewSignalFunc[[]changeRow](nil, nil),
+		clNewOpen:               ui.NewSignal(false),
+		clNewName:               ui.NewSignal(""),
+		clNewActive:             ui.NewSignal(false),
+		clRenameOpen:            ui.NewSignal(false),
+		clRenameName:            ui.NewSignal(""),
+		clDeleteOpen:            ui.NewSignal(false),
+		shelveOpen:              ui.NewSignal(false),
+		shelveName:              ui.NewSignal(""),
+		shelveList:              ui.NewSignalFunc[[]git.Change](nil, nil),
+		unshelveOpen:            ui.NewSignal(false),
+		shelfList:               ui.NewSignalFunc[[]git.Shelf](nil, nil),
+		shelfSelected:           ui.NewSignal(""),
+		shelfFiles:              ui.NewSignalFunc[[]git.FileChange](nil, nil),
+		shelfPatch:              ui.NewSignal(""),
+		shelfRemove:             ui.NewSignal(false),
+		shelfTarget:             ui.NewSignal("Default"),
+		deleteShelfOpen:         ui.NewSignal(false),
 		rollbackOpen:            ui.NewSignal(false),
 		rollbackDeleteUntracked: ui.NewSignal(false),
 		rollbackList:            ui.NewSignalFunc[[]git.Change](nil, nil),
@@ -609,6 +653,7 @@ func (a *App) load() {
 	a.repo = repo
 	a.opened.Set(true)
 	a.errMsg.Set("")
+	a.loadChangelists(repo)
 	a.project.Set(projectName(repo.Root))
 	a.rootPath.Set(repo.Root)
 	if repo.Branch != "" {
@@ -800,6 +845,12 @@ func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
 	a.checked = checked
 	a.tracked.Set(tracked)
 	a.untracked.Set(untracked)
+	if a.clLoadedFor == repo.Root && a.clState.Reconcile(changes) {
+		if err := repo.SaveChangelists(ctx, a.clState); err != nil {
+			return err
+		}
+	}
+	a.rebuildChangeRows()
 	a.treeRoots.Set(buildTree(a.project.Peek(), files, untracked))
 	// The multi-selection and the open local diff follow the new
 	// status: vanished paths drop out, the diff reloads from git
@@ -935,17 +986,12 @@ func (a *App) toggleStage(c git.Change) {
 	})
 }
 
-// stagedCount is how many tracked changes are checked (staged) —
-// what a commit would take. Conflicted paths never count: they are
-// not committable until resolved.
+// stagedCount is how many checked (staged) files in the active
+// changelist a commit would take. Conflicted paths never count:
+// they are not committable until resolved.
 func (a *App) stagedCount() int {
-	n := 0
-	for _, c := range a.tracked.Get() {
-		if c.Staged() && !c.Conflicted() {
-			n++
-		}
-	}
-	return n
+	active, _ := a.stagedInActive()
+	return active
 }
 
 func (a *App) conflictCount() int {
@@ -974,10 +1020,18 @@ func (a *App) commitState() (bool, string) {
 	case a.opState.Get() == "rebase":
 		return false, "Rebase in progress — Continue or Abort"
 	case a.stagedCount() == 0:
+		if _, elsewhere := a.stagedInActive(); elsewhere > 0 {
+			return false, fmt.Sprintf("Check files in '%s' to commit (%d staged in other changelists)",
+				a.clState.Active().Name, elsewhere)
+		}
 		return false, "Check files to commit"
 	case strings.TrimSpace(a.msg.Get()) == "":
 		return false, "Write a commit message"
 	default:
+		if len(a.clState.Lists) > 1 {
+			return true, fmt.Sprintf("%d checked in '%s'",
+				a.stagedCount(), a.clState.Active().Name)
+		}
 		return true, fmt.Sprintf("%d checked", a.stagedCount())
 	}
 }
@@ -987,13 +1041,20 @@ func (a *App) doCommit() {
 		return
 	}
 	repo, message := a.repo, a.msg.Peek()
+	include := a.activePaths()
+	activeID := a.clState.ActiveID
 	a.runOp("Committing", writeTimeout, func(ctx context.Context) (opResult, error) {
-		hash, err := repo.Commit(ctx, message)
+		hash, err := repo.CommitScoped(ctx, message, include)
 		if err != nil {
 			return opResult{}, err
 		}
 		return opResult{
 			status: "Committed " + shortHash(hash), clearMsg: true, selectHead: true,
+			after: func(error) bool {
+				a.clState.SetMessage(activeID, "")
+				a.saveChangelists()
+				return false
+			},
 		}, nil
 	})
 }
@@ -1228,8 +1289,17 @@ func (a *App) View() {
 			a.loadHistoryDiff()
 		}
 	})
+	// The commit message is the active changelist's draft,
+	// persisted as it is typed (the file is small; the watcher
+	// ignores .git/headlane so this cannot self-trigger).
+	ui.Watch(a.msg.Get, func(message, _ string) {
+		if a.repo != nil && a.clLoadedFor == a.repo.Root {
+			a.clState.SetMessage(a.clState.ActiveID, message)
+			a.saveChangelists()
+		}
+	})
 	ui.Watch(a.wdSelected.Get, func(path, _ string) {
-		if path != "" {
+		if path != "" && !strings.HasPrefix(path, "cl:") {
 			a.loadWorkingDiff()
 		}
 	})
@@ -1284,6 +1354,7 @@ func (a *App) View() {
 		a.settingsDialogs()
 		a.remoteDialogs()
 		a.changesDialogs()
+		a.changelistDialogs()
 		a.fileViewDialogs()
 		a.projectDialogs()
 		a.menuDialogs()
@@ -1384,7 +1455,6 @@ func (a *App) commitPanel() {
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text("Commit").Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("◧").Key("Commit-◧").Label("Commit ◧")
 			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 			ui.Button("Stash…").Key("stash-open").Label("Stash Changes").
@@ -1399,7 +1469,17 @@ func (a *App) commitPanel() {
 			ui.Button("Unstash…").Key("unstash-open").Label("Unstash Changes").
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openUnstash)
-			ui.Button("—").Key("Commit-—").Label("Commit —")
+			ui.Button("Shelve…").Key("shelve-open").Label("Shelve Changes").
+				Disabled(func() bool {
+					return a.busy.Get() || !a.opened.Get() ||
+						len(a.tracked.Get())+len(a.untracked.Get()) == 0 ||
+						a.opState.Get() != "" || a.conflictCount() > 0
+				}).OnClick(func() {
+				a.openShelve(slices.Concat(a.tracked.Peek(), a.untracked.Peek()))
+			})
+			ui.Button("Unshelve…").Key("unshelve-open").Label("Unshelve Changes").
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(a.openUnshelve)
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Height(28), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
@@ -1409,20 +1489,40 @@ func (a *App) commitPanel() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d modified", len(a.tracked.Get()))
 			}).Style(s.FontSize(11), muted)
+			ui.Button("New Changelist…").Key("cl-new").Label("New Changelist").
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(a.openNewChangelist)
 		})
-		ui.List(a.tracked, func(c git.Change) string { return c.Path },
-			func(c git.Change, row ui.ListRow) {
+		ui.List(a.clRows, func(r changeRow) string { return r.key() },
+			func(r changeRow, row ui.ListRow) {
+				if r.header {
+					list := r.list
+					row.Element().ContextMenu(a.changelistHeaderMenu(list))
+					ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
+						s.Background(s.Palette.Surface)).Children(func() {
+						ui.Text(func() string {
+							name := list.Name
+							if list.ID == a.clState.ActiveID {
+								name += " (active)"
+							}
+							return fmt.Sprintf("%s  %d file(s)", name, r.count)
+						}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1))
+						ui.Show(func() bool { return list.ID != a.clState.ActiveID }, func() {
+							ui.Button("Set Active").Key("cl-active-" + list.ID).
+								Label("Set changelist " + list.Name + " active").
+								Disabled(func() bool { return a.busy.Get() }).
+								OnClick(func() { a.setActiveChangelist(list.ID) })
+						})
+					})
+					return
+				}
+				c := r.change
 				// Selecting the row opens its diff in the
 				// inspector; right-click carries Show Diff,
-				// Stage/Unstage and Rollback… (changes.go).
+				// Stage/Unstage, Move to Changelist, Shelve and
+				// Rollback… (changes.go).
 				row.Element().ContextMenu(a.changeMenu(c))
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-					// Checked = staged, mixed = partially
-					// staged. A conflicted path's box is
-					// disabled outside a merge/rebase: staging it
-					// would mark the conflict resolved, which is a
-					// merge decision. During one, it is Mark as
-					// Resolved for a hand-resolved file.
 					label := "Stage " + c.Path
 					if c.PartiallyStaged() {
 						label = "Partially staged " + c.Path + " — check to stage the rest"
@@ -1452,7 +1552,7 @@ func (a *App) commitPanel() {
 						s.TextColor(s.Palette.Accent))
 				})
 			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
-			Label("Changed files").Style(s.Height(150), s.Width(s.Fill))
+			Label("Changed files").Style(s.Height(174), s.Width(s.Fill))
 		ui.Text(func() string {
 			return fmt.Sprintf("Unversioned Files  %d", len(a.untracked.Get()))
 		}).Style(s.FontSize(12), muted, s.Padding(0, 8))

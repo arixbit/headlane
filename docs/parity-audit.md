@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：Clone/Open/Recent + Git 菜单 + 快捷键里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `0bdb08c` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：Changelists + Shelve/Unshelve 里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `0bdb08c` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 44 项（39%）、浅 24 项（21%）、没有 44 项（39%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 44 项（39%）、浅 26 项（23%）、没有 42 项（38%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -37,8 +37,8 @@
 | 部分暂存：按 hunk | 有 | 有* | git/partial.go StageHunk/UnstageHunk/DiscardHunk（生成 patch + git apply --cached/--reverse，指纹防过期）；ui/changes.go hunk 列表；混合勾选框表示部分暂存 | 新建/删除/重命名/模式变更/二进制/>4MiB/未跟踪/冲突整文件 only（明示原因）；Mac 未验 |
 | 部分暂存：按行 | 有 | 浅 | git/partial.go StageLines/UnstageLines（patch 行变换+重算 hunk 头）；diff gutter 拖选行号（editor LineSelection） | 一次只能选一侧（新增行或删除行）；无按行 discard；无尾换行 hunk 拒绝按行（可按 hunk）；gutter 拖选手感 Mac 未验 |
 | 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 没有 | 无 |  |
-| Changelists（命名分组独立提交） | 有 | 没有 | 无 changelist 代码 |  |
-| Shelve/Unshelve | 有 | 没有 | 无 shelve 代码 | 只有 stash |
+| Changelists（命名分组独立提交） | 有 | 浅 | git/changelist.go（.git/headlane/changelists.json 持久化、active、移动、每 list message 草稿、CommitScoped 临时 index 只提交 active list 已暂存文件）；ui/changelist.go 分组面板 | 建立在 index 模型上：未勾选文件不随 list 提交（IntelliJ 无 staging 时会）、staged/unstaged 两部分不能分属两 list、无拖拽移动（右键菜单）、无按 list 批量勾选 |
+| Shelve/Unshelve | 有 | 浅 | git/shelve.go（patch+untracked 副本存 .git/headlane/shelves、apply --3way、冲突保 shelf、删 shelf 确认）；ui/changelist.go Shelve/Unshelve 对话框+Shelve Silently+unshelve 到指定 changelist | unshelve 经 git apply --3way 会顺带 stage（到达即勾选）；无逐文件部分 unshelve；shelf 绑定本 worktree 的 .git，不跨 clone；patch 预览为文本截断 |
 | Commit 勾选文件+message 守卫 | 有 | 有* | ops.go Commit；ErrEmptyMessage/ErrNothingStaged |  |
 | Commit and Push… | 有 | 有* | ui/sync.go 经 Push 对话框 |  |
 | Amend（追加改动到已有提交） | 浅 | 浅 | logops.go AmendMessage 仅 HEAD 改消息 | 不能把改动 amend 进提交；非 HEAD 靠 rebase reword |
@@ -200,14 +200,13 @@
 ## 日常影响最大的差距（按程序员日常使用排序）
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
-2. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
-3. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
-4. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
-5. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
-6. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
-7. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+2. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
+3. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
+4. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
+5. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
+6. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
 
-（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系仍为浅，见矩阵。）
+（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键、Changelists、Shelve 已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系仍为浅，见矩阵。）
 
 ## 「工业级/企业级」还差什么
 
@@ -228,7 +227,7 @@
 3. ~~Commit 面板单文件 diff + Rollback/Discard + 部分暂存（hunk/行）~~（2026-12-12 完成，见上；按行/Clean/可编辑 diff 仍浅）。
 4. ~~Blame + 文件历史~~（2026-12-12 完成，见上；标注为行列表非编辑器 gutter）。
 5. ~~Clone/打开/最近项目 + Git 菜单 + 快捷键~~（2026-12-12 完成，见上；快捷键/Shallow 仍浅）。
-6. Changelists/Shelve（或明确决定不做并记录与 Rebased 的偏离）。
+6. ~~Changelists/Shelve~~（2026-12-12 完成，均为浅：index 模型分组、unshelve 顺带 stage，见矩阵）。
 7. Smart Checkout、commit 选项（amend/author/sign-off/GPG）。
 8. 打包签名更新 + Windows/Linux 真机验证。
 

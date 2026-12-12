@@ -121,6 +121,7 @@ var gitIgnoreTop = map[string]bool{
 	"SQUASH_MSG":        true,
 	"TAG_EDITMSG":       true,
 	"description":       true,
+	"headlane":          true, // changelists/shelves: our own writes, UI already knows
 }
 
 // Watcher watches one repository. Create it with Start, stop it with
@@ -733,6 +734,9 @@ func (w *Watcher) classify(p string, ev fsnotify.Event) (Kind, bool) {
 func gitNoise(rel string) bool {
 	if rel == "" || rel == "." {
 		return false // the git dir itself changed
+	}
+	if strings.HasPrefix(path.Base(rel), "headlane-index-") {
+		return true // temp index of a changelist-scoped commit
 	}
 	if strings.HasSuffix(path.Base(rel), ".lock") {
 		return true // index.lock, config.lock, refs/.../*.lock, ...
