@@ -7,3 +7,6 @@
 .DS_Store
 .idea/
 .vscode/
+
+# Packaging output (scripts/release.sh)
+/dist/

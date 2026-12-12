@@ -1,0 +1,71 @@
+# Example GitHub Actions workflow — NOT active.
+#
+# The GitHub connector Muse uses cannot push files under
+# .github/workflows/, so this lives in docs/ as a template.
+# To enable: YiYi copies it to .github/workflows/ci.yml in a
+# local clone (or via the GitHub web UI) and pushes. Until
+# then nothing here runs.
+#
+# It mirrors local checks: vet + tests + cross-compile on
+# Linux, and on a v* tag builds release artifacts on macOS
+# (dmg + ad-hoc signing) and Windows (NSIS installer) — the
+# two packaging steps that need their own platform — and
+# attaches them to a draft release. Signing stays
+# ad-hoc/unsigned by decision (docs/releasing.md); no
+# secrets are needed or wanted.
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: make crosscheck
+
+  release-macos:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/egoist/mygo/cmd/mygo@latest
+      # resources/icon-light.png must be in the repo for this.
+      - run: scripts/release.sh "${GITHUB_REF_NAME#v}" darwin/universal,linux/amd64,linux/arm64
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: dist/release/*
+
+  release-windows:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/egoist/mygo/cmd/mygo@latest
+      - shell: bash
+        run: scripts/release.sh "${GITHUB_REF_NAME#v}" windows/amd64
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: dist/release/*

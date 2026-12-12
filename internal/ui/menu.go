@@ -187,6 +187,11 @@ func (a *App) Menu() *mygo.Menu {
 		{Label: "Help", Submenu: []*mygo.MenuItem{
 			menuItem("help:shortcuts", "Keyboard Shortcuts…", "", true,
 				func() { a.shortcutsOpen.Set(true) }),
+			menuItem("help:check-updates", "Check for Updates…", "", true,
+				a.checkForUpdates),
+			mygo.Separator(),
+			menuItem("help:about", "About Headlane", "", true,
+				a.openAbout),
 		}},
 	})
 }

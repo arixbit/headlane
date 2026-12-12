@@ -184,15 +184,21 @@ Early. What exists today:
   protected branches, recent projects) as JSON in the OS config
   directory; missing
   or corrupt means defaults, saving is atomic.
+- `internal/version` + `internal/update` — the single version
+  source (`--version`, About, bundle metadata via
+  `scripts/release.sh`) and the GitHub-Releases update check
+  (report-only, opens the release page; no silent install).
 - `resources/` — app icons, light and dark (SVG in the repo; the
-  PNGs are not pushed yet).
+  PNGs are not pushed yet, and `mygo.json`'s icon points at the
+  light PNG, so a release build needs it copied in first).
 
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-52 are implemented (headless-tested, Mac-unverified), 26 are shallow
+52 are implemented (headless-tested, Mac-unverified), 28 are shallow
 (line-level staging, blame options, shallow clone, the
-shortcut set, changelists, shelve and GPG among them), and 34 are missing.
+shortcut set, changelists, shelve, GPG, packaging and cross-platform
+among them), and 32 are missing.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -216,9 +222,20 @@ Needs Go 1.27.3+ and `git` on PATH.
 ```sh
 go run ./cmd/headlane ~/src/your-repo   # open a real repository
 go run ./cmd/headlane                   # welcome: recents, Open…, Clone…
+go run ./cmd/headlane --version
 go test ./...           # headless tests, no window
 go vet ./...
 ```
+
+Packaging is `mygo build` driven by `mygo.json` +
+`scripts/release.sh` (macOS .app/dmg, Windows exe/installer,
+Linux tar.gz/deb/rpm/PKGBUILD, checksums). Signing is
+ad-hoc/unsigned by decision — no paid Apple Developer account,
+no Windows certificate — so first launch clicks through
+Gatekeeper/SmartScreen and updates are manual: Help → Check
+for Updates… opens the GitHub release page. The full
+procedure and per-platform verification status are in
+[docs/releasing.md](docs/releasing.md).
 
 ## License
 

@@ -1,0 +1,28 @@
+{
+  "copyright": "© 2026 YiYi",
+  "icon": "resources/icon-light.png",
+  "identifier": "me.arixbit.headlane",
+  "license": "MIT",
+  "linux": {
+    "categories": [
+      "Development"
+    ],
+    "command": "headlane",
+    "comment": "A native, lightweight Git client",
+    "webview": false
+  },
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "signingIdentity": "-"
+  },
+  "main": "github.com/arixbit/headlane/cmd/headlane",
+  "name": "Headlane",
+  "out": "dist",
+  "resourcesExclude": [
+    "*.svg",
+    "icon-dark.png",
+    "icon-light.png"
+  ],
+  "slug": "headlane",
+  "version": "0.1.0"
+}

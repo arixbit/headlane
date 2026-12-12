@@ -252,6 +252,10 @@ type App struct {
 	settingsProtected *ui.Signal[string]
 	settingsIdentity  *ui.Signal[string]
 	settingsRemotes   *ui.Signal[[]git.Remote]
+	aboutOpen         *ui.Signal[bool]
+	updBusy           *ui.Signal[bool]
+	updNote           *ui.Signal[string]
+	updURL            *ui.Signal[string]
 	remoteOpen        *ui.Signal[bool]
 	remoteName        *ui.Signal[string]
 	remoteURL         *ui.Signal[string]
@@ -527,6 +531,10 @@ func NewApp(dir string) *App {
 		settingsProtected: ui.NewSignal(""),
 		settingsIdentity:  ui.NewSignal(""),
 		settingsRemotes:   ui.NewSignalFunc[[]git.Remote](nil, nil),
+		aboutOpen:         ui.NewSignal(false),
+		updBusy:           ui.NewSignal(false),
+		updNote:           ui.NewSignal(""),
+		updURL:            ui.NewSignal(""),
 		remoteOpen:        ui.NewSignal(false),
 		remoteName:        ui.NewSignal("origin"),
 		remoteURL:         ui.NewSignal(""),
@@ -1408,6 +1416,7 @@ func (a *App) View() {
 		a.rebaseDialogs()
 		a.mergeDialogs()
 		a.settingsDialogs()
+		a.aboutDialogs()
 		a.remoteDialogs()
 		a.changesDialogs()
 		a.changelistDialogs()

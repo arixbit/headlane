@@ -7,6 +7,7 @@ import (
 
 	"github.com/arixbit/headlane/internal/config"
 	"github.com/arixbit/headlane/internal/git"
+	"github.com/arixbit/headlane/internal/version"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -155,6 +156,16 @@ func (a *App) settingsDialogs() {
 	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
 		ui.Text("Settings").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Headlane "+version.String()).
+				Style(s.FontSize(12), muted, oneLine, s.Grow(1))
+			ui.Button("Check for Updates…").Key("settings-check-updates").
+				Label("Check for Updates").
+				OnClick(func() {
+					a.settingsOpen.Set(false)
+					a.checkForUpdates()
+				})
+		})
 		ui.Text("Update Project default").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.RadioGroup(func() {
 			ui.Radio(a.settingsMethod, string(git.UpdateMerge),

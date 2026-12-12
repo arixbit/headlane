@@ -203,3 +203,28 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   edit never clobbered by watcher/refresh, symlink not
   editable, HunkActions Revert/Keep on the buffer.
 - Keep changes small and scoped to what was asked.
+
+- Packaging + update check are done (audit: both 浅):
+  mygo.json (name/slug/identifier me.arixbit.headlane/icon
+  resources/icon-light.png/main cmd/headlane, macos
+  signingIdentity "-" ad-hoc, linux webview false) +
+  scripts/release.sh + Makefile drive `mygo build` for
+  darwin/universal, windows/amd64, linux/amd64+arm64,
+  collect dist/release/ + SHA256SUMS, smoke-test
+  --version. Signing stance is YiYi's: NO paid Apple
+  Developer $99, no Windows certificate, no notarization —
+  ad-hoc/unsigned with Gatekeeper （仍要打开/xattr) and
+  SmartScreen instructions in docs/releasing.md; never
+  propose paid signing. internal/version is the single
+  version source (ldflags via MYGO_LDFLAGS + `mygo build
+  -version` from the script; a test pins mygo.json to the
+  source default); --version/--help exit before any window.
+  internal/update checks GitHub Releases latest, Help >
+  Check for Updates… / About + Settings entry, report-only
+  (opens release page, no silent install). dmg/signing need
+  a Mac, NSIS installer needs Windows/makensis; elsewhere
+  the script zips and says what was skipped. PNG icon still
+  not in the GitHub repo (connector cannot push binaries) —
+  release builds fail early with that reason until YiYi
+  pushes it. No CI workflow file in repo (connector cannot
+  push workflows either).

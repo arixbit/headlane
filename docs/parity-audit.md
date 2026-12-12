@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：Diff 深度里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `729760a` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：打包/更新检查/跨平台里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `729760a` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 52 项（46%）、浅 26 项（23%）、没有 34 项（30%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 52 项（46%）、浅 28 项（25%）、没有 32 项（29%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -192,8 +192,8 @@
 |---|---|---|---|---|
 | 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 浅 | 分页首屏 500；50k 提交/20 分支/2000 文件探针（probe_test.go，HEADLANE_PROBE=1）：首屏 610ms、深页 615ms、全历史搜索 0.34–0.77s、graph 50k 全量 37ms、Status 46ms | 10 万+未测；无 commit-graph/索引，深页与首屏同价（topo walk）；monorepo 文件树未测 |
 | 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 没有 | 仅 settings.json 两项 |  |
-| 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 没有 | go run 运行；PNG 图标未进仓库 | 无 .app、无签名、无更新通道 |
-| 跨平台验证（Win/Linux） | 有 | 没有 | 仅 darwin/arm64 交叉编译 | Windows/Linux 从未运行验证 |
+| 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 浅 | mygo.json + scripts/release.sh + Makefile（mygo build：.app/dmg、exe/NSIS、tar.gz/deb/rpm/PKGBUILD、SHA256SUMS）；internal/version 单源版本 + internal/update 查 GitHub Releases（Help/Settings 入口，只报告开下载页）；docs/releasing.md | 刻意 ad-hoc/未签名（YiYi 不要付费开发者账号）：无公证、无 Homebrew/winget、无静默自动安装；PNG 图标未进仓库，release 构建需先本地放入；dmg/NSIS 需在 Mac/Windows 上打，未验 |
+| 跨平台验证（Win/Linux） | 有 | 浅 | make crosscheck 五目标编译通过（darwin/arm64+amd64、windows/amd64、linux/amd64+arm64，CGO=0）；Linux amd64 二进制 --version/--help 冒烟通过且 release 脚本自动校验 | Windows/Linux GUI 从未运行；macOS .app/dmg 与 Windows 安装器未在对应平台产出验证 |
 | Mac 真机 UI 验证 | 有（真实用户群） | 没有 | README 明记未验 | 所有 有* 均为无头测试结论 |
 | 真实用户硬化（多年 issue/边界） | 有（IntelliJ 平台十余年） | 没有 | 2026-12-12 一天内建成 | 边界情况必然大量未暴露 |
 
@@ -201,7 +201,7 @@
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
 2. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
-3. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+3. **打包/签名/更新/跨平台浅** — 打包脚本与更新检查已有且 Linux 包实打成功，但 ad-hoc/未签名（刻意）、dmg/NSIS 未在对应平台验证、PNG 图标没进仓库。
 
 （部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键、Changelists、Shelve、Smart Checkout、Commit 选项已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系、GPG 仍为浅，见矩阵。）
 
@@ -212,8 +212,8 @@
 | 大仓库性能 | 索引、分页、平台级优化、多年调优 | 分页首屏 500，50k 探针首屏 610ms；无索引，深页同价 |
 | 文件监听 | VFS + 自动刷新 | fsnotify 自动刷新（防抖/排队/忽略跳过/4096 上限），Mac 未验 |
 | 崩溃恢复 | 平台级状态持久化 | 仅 settings 两项 |
-| 打包签名更新 | dmg/Homebrew/winget/AppImage，Windows 签名 | 无打包，go run |
-| 跨平台 | macOS/Windows/Linux 发行 | 仅 darwin 交叉编译，未运行验证 |
+| 打包签名更新 | dmg/Homebrew/winget/AppImage，Windows 签名 | mygo build 打包 + ad-hoc/未签名（刻意不买账号）+ 手动更新检查；无公证/渠道/静默更新 |
+| 跨平台 | macOS/Windows/Linux 发行 | 五目标编译验证 + Linux 二进制冒烟；Win/Linux GUI 与 Mac 打包未运行验证 |
 | 真实用户硬化 | IntelliJ 平台十余年 + Rebased 用户群 | 一天建成，零真实用户 |
 | 凭据/企业环境 | Keychain/SSH/GPG/代理/企业 Git 服务 | 系统 git 被动，未测 HTTPS 密码等场景 |
 
@@ -227,7 +227,7 @@
 6. ~~Changelists/Shelve~~（2026-12-12 完成，均为浅：index 模型分组、unshelve 顺带 stage，见矩阵）。
 7. ~~Smart Checkout、commit 选项（amend/author/sign-off/GPG）~~（2026-12-12 完成；GPG 仍浅：无选 key/Log 签名状态）。
 8. ~~Diff 深度（side-by-side/空白/图片/可编辑本地侧/F7）~~（2026-12-12 完成；可编辑/apply chunk 仍浅，见矩阵）。
-9. 打包签名更新 + Windows/Linux 真机验证。
+9. ~~打包签名更新 + 跨平台编译验证~~（2026-12-12 完成：ad-hoc/未签名为刻意决定；剩 Mac 上打 dmg、Windows 上打 NSIS 并真机验证，PNG 图标进仓库）。
 
 ## 来源
 
