@@ -69,8 +69,23 @@ Early. What exists today:
   cannot be deleted), Merge into Current and Rebase Current onto….
   A dirty tree that blocks checkout, and a conflicting merge or
   rebase, surface git's own error; conflicts stay visible in
-  Changes under a Continue/Abort banner, with Mark as Resolved on
-  the conflicted file's checkbox. The Commit panel header carries
+  Changes under a Continue/Abort banner. Resolve Conflicts… (or
+  Resolve… on a conflicted Changes row) opens the merge tool: a
+  Conflicts dialog with Accept Yours / Accept Theirs / Merge… per
+  file, and Merge… is the three-pane editor — left and right are
+  the two sides named by their actual branch/commit (in a rebase
+  the left is the branch being rebased onto and the right is your
+  replayed commit, and the headers say so), the center is the
+  editable result with auto-merged parts in place and conflict
+  chunks highlighted. Per chunk: accept left, right or both;
+  Next/Previous Conflict scrolls all three panes to the chunk
+  (MyGo's editor has no scroll callback, so free scrolling is not
+  mirrored). Apply writes the result and stages it, refusing while
+  markers remain unless applying with them is explicitly
+  confirmed; Cancel writes nothing. Binary, symlink, submodule,
+  deleted-side and over-4MB conflicts resolve by choosing a side,
+  with the reason shown. Mark as Resolved on the conflicted
+  file's checkbox remains for hand-resolved files. The Commit panel header carries
   Stash Changes… (message, Keep index, Include untracked files;
   tracked changes only by default) and Unstash Changes… (the stash
   stack with branch and date, the selected stash's files, Pop stash
@@ -103,19 +118,22 @@ Early. What exists today:
   apply/pop with reinstate-index, drop, clear, branch from stash),
   and Log commit operations (checkout revision, tag, cherry-pick,
   revert, reset soft/mixed/hard/keep, message amend, compare with
-  the working tree, interactive rebase), with tests against real
+  the working tree, interactive rebase) and the merge tool's
+  engine (conflict stages, marker parsing incl. diff3/CRLF,
+  atomic apply-and-stage, accept-side), with tests against real
   repositories and a
   bare remote.
 - `resources/` — app icons, light and dark.
 
-Next: work through the Rebased operation list (merge tool, search,
-settings, branch compare-with-current, delete remote branch,
-define remote, stash entries in the Log).
+Next: work through the Rebased operation list (search, settings,
+branch compare-with-current, delete remote branch, define remote,
+stash entries in the Log).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup and submenu feel,
 Push/Update/Stash/Unstash dialog feel, Log context menu and its
-dialogs, interactive rebase dialog feel. That check comes before any release
+dialogs, interactive rebase dialog feel, merge tool three-pane
+look and chunk navigation. That check comes before any release
 claim.
 
 ## Build and run

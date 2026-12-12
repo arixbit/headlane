@@ -360,7 +360,7 @@ func (a *App) operationBanner() {
 				}
 				label := name + " in progress"
 				if n := a.conflictCount(); n > 0 {
-					return fmt.Sprintf("%s — %d conflicted file(s) in Changes; resolve them, then Continue, or Abort", label, n)
+					return fmt.Sprintf("%s — %d conflicted file(s); Resolve Conflicts… opens the merge tool, then Continue, or Abort", label, n)
 				}
 				if detail := a.opDetail.Get(); strings.HasPrefix(detail, "edit\x00") {
 					return fmt.Sprintf(
@@ -373,6 +373,11 @@ func (a *App) operationBanner() {
 				return label + " — conflicts resolved; Continue to finish, or Abort"
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool { return a.conflictCount() > 0 }, func() {
+				ui.PrimaryButton("Resolve Conflicts…").Key("op-resolve").
+					Disabled(func() bool { return a.busy.Get() }).
+					OnClick(a.openConflicts)
+			})
 			ui.Button("Continue").Key("op-continue").
 				Disabled(func() bool { return a.busy.Get() || a.conflictCount() > 0 }).
 				OnClick(a.doContinueOperation)

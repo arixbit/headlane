@@ -48,8 +48,20 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
 - State unverified things plainly. The Linux VM cannot run the
   desktop GUI: Mac scroll feel, split dragging, diff look and icon
   glyphs are YiYi's real-device check, never claim them verified.
-- Known hard parts with no ready MyGo component: merge tool.
-  Treat it as its own evaluation, not a detail. (Branches popup is done: top-bar branch button ->
+- Merge tool is done: Conflicts dialog (Accept Yours/Theirs/
+  Merge… per file) from the operation banner and Resolve… on a
+  conflicted Changes row; three editor.View panes (left stage 2,
+  center editable result with markers, right stage 3), chunk
+  accept left/right/both, unresolved count, Apply writes
+  atomically + stages and refuses leftover markers without an
+  explicit confirm, Cancel writes nothing, accept-side confirms
+  naming both sides. Side labels name the real branch/commit;
+  rebase labels state stage 2 is onto and stage 3 is the replayed
+  commit. Binary/symlink/gitlink/deleted-side/>4MB conflicts are
+  side-choice only with the reason shown. MyGo beta.11 editor has
+  ScrollTo/SetScrollY but no scroll-change callback, so free
+  scrolling is NOT mirrored across panes — Next/Previous Conflict
+  scrolls all three. (Branches popup is done: top-bar branch button ->
   PopoverMenuButton with search field, Recent/Local/Remote sections,
   per-branch submenu; merge/rebase conflicts leave a Continue/Abort
   banner, Mark as Resolved on the conflicted checkbox. Branch

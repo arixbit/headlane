@@ -183,6 +183,23 @@ type App struct {
 	rebaseRange    git.RebaseRange
 	writeClipboard func(string, func(error)) // ui.Context.WriteClipboardThen
 
+	// Merge tool (merge.go): Conflicts dialog, three-pane editor,
+	// accept-side and apply-with-markers confirms.
+	conflictsOpen  *ui.Signal[bool]
+	conflictList   *ui.Signal[[]git.Conflict]
+	mergeOpen      *ui.Signal[bool]
+	mergeApplyOpen *ui.Signal[bool]
+	acceptOpen     *ui.Signal[bool]
+	mergeChunk     *ui.Signal[int] // current conflict chunk in the result
+	mergeRev       *ui.Signal[int] // bumped per opened conflict; pane titles follow it
+	mergeDetail    git.Conflict
+	acceptPath     string
+	acceptSide     git.Side
+	acceptDetail   git.Conflict
+	mergeLeft      *editor.State
+	mergeCenter    *editor.State
+	mergeRight     *editor.State
+
 	diff *editor.DiffState
 }
 
@@ -276,6 +293,22 @@ func NewApp(dir string) *App {
 		rebaseRows:      ui.NewSignalFunc[[]rebaseRow](nil, nil),
 		rebaseSel:       ui.NewSignal(""),
 		rebaseMsg:       ui.NewSignal(""),
+		conflictsOpen:   ui.NewSignal(false),
+		conflictList:    ui.NewSignalFunc[[]git.Conflict](nil, nil),
+		mergeOpen:       ui.NewSignal(false),
+		mergeApplyOpen:  ui.NewSignal(false),
+		acceptOpen:      ui.NewSignal(false),
+		mergeChunk:      ui.NewSignal(0),
+		mergeRev:        ui.NewSignal(0),
+		mergeLeft: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "Left side",
+		},
+		mergeCenter: &editor.State{
+			Buffer: editor.NewBuffer(""), Label: "Merge result",
+		},
+		mergeRight: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "Right side",
+		},
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
@@ -853,6 +886,13 @@ func (a *App) View() {
 			a.refreshPushPreview()
 		}
 	})
+	// Hand edits in the merge result move the conflict chunks;
+	// highlights and the current-chunk clamp follow the text.
+	ui.Watch(a.mergeCenter.Version, func(_, _ uint64) {
+		if a.mergeOpen.Peek() {
+			a.refreshMergeHighlights()
+		}
+	})
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		a.topBar()
 		a.errorBanner()
@@ -862,6 +902,7 @@ func (a *App) View() {
 		a.stashDialogs()
 		a.logDialogs()
 		a.rebaseDialogs()
+		a.mergeDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -995,6 +1036,12 @@ func (a *App) commitPanel() {
 						}).
 						OnClick(func() { a.toggleStage(c) })
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
+					if c.Conflicted() {
+						ui.Button("Resolve…").Key("resolve-" + c.Path).
+							Label("Resolve conflict " + c.Path).
+							Disabled(func() bool { return a.busy.Get() }).
+							OnClick(func() { a.openMerge(c.Path) })
+					}
 					ui.Text(string(c.Code())).Style(s.FontSize(11), s.FontWeight(s.Bold),
 						s.TextColor(s.Palette.Accent))
 				})
