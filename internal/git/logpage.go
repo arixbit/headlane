@@ -238,11 +238,31 @@ func SpliceStashes(commits, stashRows []Commit) []Commit {
 // filter. The filters combine with AND; Text's fields (message,
 // author name, hash prefix) combine with OR.
 type LogQuery struct {
-	// Text matches case-insensitively as a fixed string against
-	// the commit message (subject and body) and the author name,
-	// and — when it is 4–40 hex characters resolving to one
-	// commit — against that commit's hash prefix.
+	// Text matches against the commit message (subject and
+	// body) and the author, and — when it is 4–40 hex
+	// characters resolving to one commit — against that
+	// commit's hash prefix. By default it is a case-insensitive
+	// fixed string matched against the message and the author
+	// name (never the email); Regex and CaseSensitive change
+	// that, below.
 	Text string
+	// Regex treats Text as an extended regular expression
+	// (git --extended-regexp) instead of a fixed string. The
+	// message pattern matches subject and body; the author
+	// pattern matches git's whole "Name <email>" header, so it
+	// can anchor on the name ("^Alice") or reach the email
+	// ("@example\\.com>") — unlike the fixed-string author
+	// match, which is restricted to the name. Hash-prefix
+	// matching still applies, but only when Text is plain hex:
+	// a pattern that merely starts with hex digits is a pattern,
+	// not a hash. An invalid pattern is an error naming it.
+	Regex bool
+	// CaseSensitive makes Text matching case-sensitive: the
+	// fixed string or regex must match message and author in
+	// the case typed. The default (false) is case-insensitive.
+	// Hash prefixes stay case-insensitive either way — hex has
+	// no case to preserve.
+	CaseSensitive bool
 	// Author is an exact author-name match (case-sensitive).
 	Author string
 	// Branch limits history to one branch: a local branch name,
@@ -270,6 +290,18 @@ type LogQuery struct {
 // ordered by their position in the filtered history, so a child
 // still sits above its parent.
 func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
+	// Validate a regex up front so a malformed pattern is a
+	// clear error naming it, not git's plumbing complaint
+	// midway through the merged queries. Go's RE2 and git's
+	// POSIX extended regexps differ at the edges (RE2 rejects
+	// backreferences, POSIX has no \d or (?i)); a pattern RE2
+	// accepts but git rejects still comes back as git's error
+	// verbatim from the query that uses it.
+	if q.Regex && q.Text != "" {
+		if _, err := regexp.Compile(q.Text); err != nil {
+			return nil, fmt.Errorf("invalid search regex %q: %w", q.Text, err)
+		}
+	}
 	limit := q.Limit
 	if limit <= 0 {
 		limit = SearchLogDefaultLimit
@@ -318,28 +350,47 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 	// OR together, and -F would make an author pattern a fixed
 	// string too).
 	//
-	// When an exact Author filter is set, the author-name field
-	// is decided by the filter alone: if the author name contains
-	// the text, every filtered commit matches and the answer is
-	// just the filtered history; if it does not, no commit
-	// matches through its author name.
-	if q.Author != "" &&
-		strings.Contains(strings.ToLower(q.Author), strings.ToLower(q.Text)) {
-		return runLog(limit, filterArgs...)
+	// When an exact Author filter is set and Text is a fixed
+	// string, the author-name field is decided by the filter
+	// alone: if the author name contains the text (in the case
+	// the query asks for), every filtered commit matches and the
+	// answer is just the filtered history; if it does not, no
+	// commit matches through its author name. A regex cannot be
+	// decided from the name alone — it matches the whole
+	// "Name <email>" header, anchors and email included — so
+	// the regex author query below runs and is filtered in Go.
+	if q.Author != "" && !q.Regex {
+		author, text := q.Author, q.Text
+		if !q.CaseSensitive {
+			author, text = strings.ToLower(author), strings.ToLower(text)
+		}
+		if strings.Contains(author, text) {
+			return runLog(limit, filterArgs...)
+		}
 	}
 
-	// Message: fixed-string, case-insensitive, subject and body.
-	// The Author filter cannot ride along (-F would freeze its
-	// pattern, -i would loosen its case), so with an Author
-	// filter this query is uncapped and the filter is applied to
-	// the rows in Go below; without one it caps at limit, which
-	// is enough — a commit in the final top-limit ranks no lower
-	// among message matches than overall.
+	// Message: subject and body, fixed-string unless Regex,
+	// case-insensitive unless CaseSensitive. The Author filter
+	// cannot ride along (-F would freeze its pattern, -i would
+	// loosen its case, --extended-regexp would change its
+	// quoting), so with an Author filter this query is uncapped
+	// and the filter is applied to the rows in Go below;
+	// without one it caps at limit, which is enough — a commit
+	// in the final top-limit ranks no lower among message
+	// matches than overall.
 	msgCap := limit
 	if q.Author != "" {
 		msgCap = 0
 	}
-	msgArgs := []string{"--grep=" + q.Text, "-F", "-i"}
+	msgArgs := []string{"--grep=" + q.Text}
+	if q.Regex {
+		msgArgs = append(msgArgs, "--extended-regexp")
+	} else {
+		msgArgs = append(msgArgs, "-F")
+	}
+	if !q.CaseSensitive {
+		msgArgs = append(msgArgs, "-i")
+	}
 	if !q.Since.IsZero() {
 		msgArgs = append(msgArgs, "--since="+q.Since.Format(time.RFC3339))
 	}
@@ -357,27 +408,56 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 		msgMatches = kept
 	}
 
-	// Author name: case-insensitive substring, restricted to the
-	// name part of the header so the text cannot match an email
-	// address. Skipped when the text contains "<" (a name never
-	// does, and the pattern could then reach into the email) and
-	// when an Author filter is set (decided above).
+	// Author: a fixed string is a substring of the name part
+	// only, restricted so the text cannot match an email
+	// address, and skipped when the text contains "<" (a name
+	// never does, and the pattern could then reach into the
+	// email) or when an Author filter is set (decided above). A
+	// regex is matched against the whole "Name <email>" header
+	// as typed, "<" and all; with an Author filter it cannot
+	// ride in the same query (multiple --author patterns OR
+	// together), so like the message query it runs uncapped and
+	// the exact filter is applied to the rows in Go.
 	var authorMatches []Commit
-	if q.Author == "" && !strings.Contains(q.Text, "<") {
-		authorArgs := []string{
-			"--author=^[^<]*" + posixQuoteMeta(q.Text) + "[^<]*<", "-i",
+	if q.Regex || (q.Author == "" && !strings.Contains(q.Text, "<")) {
+		var authorArgs []string
+		if q.Regex {
+			authorArgs = []string{"--author=" + q.Text, "--extended-regexp"}
+		} else {
+			authorArgs = []string{
+				"--author=^[^<]*" + posixQuoteMeta(q.Text) + "[^<]*<",
+			}
+		}
+		if !q.CaseSensitive {
+			authorArgs = append(authorArgs, "-i")
 		}
 		if !q.Since.IsZero() {
 			authorArgs = append(authorArgs, "--since="+q.Since.Format(time.RFC3339))
 		}
-		authorMatches, err = runLog(limit, authorArgs...)
+		authorCap := limit
+		if q.Author != "" {
+			authorCap = 0 // regex only; fixed string decided above
+		}
+		authorMatches, err = runLog(authorCap, authorArgs...)
 		if err != nil {
 			return nil, err
+		}
+		if q.Author != "" {
+			kept := authorMatches[:0]
+			for _, c := range authorMatches {
+				if c.Author == q.Author {
+					kept = append(kept, c)
+				}
+			}
+			authorMatches = kept
 		}
 	}
 
 	// Hash prefix: resolve it now; reachability and the other
-	// filters decide below whether it joins the result.
+	// filters decide below whether it joins the result. Only
+	// plain hex counts, in regex mode too — isHexPrefix is the
+	// whole test, so a pattern with regex syntax never resolves
+	// as a hash.
 	hashMatch := ""
 	if isHexPrefix(q.Text) {
 		out, err := r.runner.Run(ctx, r.Root, "rev-parse", "--verify", "--quiet",
@@ -399,7 +479,7 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 		case len(authorMatches) == 0:
 			return capCommits(msgMatches, limit), nil
 		case len(msgMatches) == 0:
-			return authorMatches, nil
+			return capCommits(authorMatches, limit), nil
 		}
 	}
 
@@ -424,7 +504,7 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 					return capCommits(msgMatches, limit), nil
 				}
 				if len(msgMatches) == 0 {
-					return authorMatches, nil
+					return capCommits(authorMatches, limit), nil
 				}
 			} else if len(matches) == 0 {
 				return []Commit{row}, nil

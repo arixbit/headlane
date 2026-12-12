@@ -163,6 +163,24 @@ func (a *App) logMenu(m *ui.Menu, item logRow, _ int) {
 		Disabled(dis).Tooltip(tip).
 		OnClick(func() { a.openInteractiveRebase(c, false) })
 
+	// Fixup/Squash staged changes into this commit (autosquash).
+	// Needs staged changes and a target in HEAD's history that is
+	// not HEAD itself.
+	squashTip := singleOnly
+	if single && !ancestor {
+		squashTip = "Only commits in the current branch's history can be fixed up into"
+	}
+	if single && a.repo != nil && c.Hash == a.repo.Head {
+		squashTip = "HEAD is amended directly — fixup needs an earlier commit"
+	}
+	dis, tip = blocked(squashTip)
+	m.Item("Fixup Staged Changes into This Commit…").ID("log-fixup").
+		Disabled(dis).Tooltip(tip).
+		OnClick(func() { a.openSquashInto(c, git.FixupInto) })
+	m.Item("Squash Staged Changes into This Commit…").ID("log-squash-into").
+		Disabled(dis).Tooltip(tip).
+		OnClick(func() { a.openSquashInto(c, git.SquashInto) })
+
 	// Create Patch… (single or range) and Start Bisect from here:
 	// read-only / banner-owned respectively, so only a stash in
 	// the selection or a running bisect blocks them.
@@ -217,6 +235,8 @@ func (a *App) openNewTag(c git.Commit) {
 	a.tagTarget = c
 	a.tagName.Set("")
 	a.tagMsg.Set("")
+	a.tagSign.Set(false)
+	a.tagForce.Set(false)
 	a.tagOpen.Set(true)
 }
 
@@ -226,10 +246,13 @@ func (a *App) doNewTag() {
 		return
 	}
 	c, message := a.tagTarget, a.tagMsg.Peek()
+	opts := git.TagOptions{
+		Message: message, Sign: a.tagSign.Peek(), Force: a.tagForce.Peek(),
+	}
 	a.tagOpen.Set(false)
 	repo := a.repo
 	a.runOp("Creating tag "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.CreateTag(ctx, name, c.Hash, message); err != nil {
+		if err := repo.CreateTagWithOptions(ctx, name, c.Hash, opts); err != nil {
 			return opResult{}, err
 		}
 		return opResult{status: "Created tag " + name + " at " + c.Short}, nil
@@ -658,8 +681,12 @@ func (a *App) logDialogs() {
 		ui.TextInput(a.tagName).Placeholder("Tag name").Label("Tag name")
 		ui.TextArea(a.tagMsg).Placeholder("Tag message (optional)").
 			Label("Tag message").Style(s.Height(64), s.Width(s.Fill))
+		ui.Checkbox(a.tagSign, "Sign tag (annotated, needs a message)").
+			Label("Sign tag")
+		ui.Checkbox(a.tagForce, "Force — replace an existing tag of this name").
+			Label("Force tag")
 		ui.Text("With a message the tag is annotated; without one it is "+
-			"lightweight. Push it from the Push… dialog.").
+			"lightweight. Push it from Tags… or the Push… dialog.").
 			Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").Key("tag-cancel").

@@ -206,6 +206,15 @@ func (a *App) confirmPush(force bool) {
 	}
 	a.runOp(name, remoteTimeout, func(ctx context.Context) (opResult, error) {
 		if err := repo.PushTo(ctx, target); err != nil {
+			// Non-fast-forward: IntelliJ offers Update then retry.
+			// Never auto-force; the dialog decides.
+			if !force && git.IsPushRejected(err) {
+				return opResult{selectHead: committed != "",
+					after: func(error) bool {
+						a.offerPushRejected(target, committed, err)
+						return true
+					}}, err
+			}
 			if committed != "" {
 				return opResult{selectHead: true}, fmt.Errorf(
 					"committed %s, but push failed: %w", shortHash(committed), err)

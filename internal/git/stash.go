@@ -178,6 +178,25 @@ func (r *Repo) StashPush(ctx context.Context, message string,
 	return nil
 }
 
+// StashSilently is IntelliJ's one-click Stash Silently: tracked
+// and untracked changes together, no dialog, under an automatic
+// message naming the branch and the time ("Stash Silently on
+// main 2026-12-12 19:49:18"; "detached HEAD" when no branch is
+// checked out), so the entry is recognisable in the stash list
+// and the Log. A clean tree is ErrNothingToStash, propagated
+// from StashPush; the mid-operation and unborn-HEAD guards are
+// StashPush's too.
+func (r *Repo) StashSilently(ctx context.Context) error {
+	r.refreshHead(ctx)
+	where := r.Branch
+	if where == "" {
+		where = "detached HEAD"
+	}
+	message := fmt.Sprintf("Stash Silently on %s %s",
+		where, time.Now().Format("2006-01-02 15:04:05"))
+	return r.StashPush(ctx, message, true, false)
+}
+
 var stashRefPattern = regexp.MustCompile(`^stash@\{\d+\}$`)
 
 // validStashRef keeps a selector from ever being read as a flag or

@@ -284,6 +284,12 @@ func (a *App) changeMenu(clicked git.Change) func(m *ui.Menu) {
 			m.Item("File History").ID("change-history").Disabled(busy).
 				OnClick(func() { a.openHistory(clicked.Path, "") })
 		}
+		if len(targets) == 1 && clicked.Untracked() {
+			m.Item("Add to .gitignore…").ID("change-ignore").Disabled(busy).
+				OnClick(func() { a.openIgnore(clicked.Path, false) })
+		}
+		m.Item("Ignored Files…").ID("change-ignored").Disabled(busy).
+			OnClick(a.openIgnoredFiles)
 		m.Separator()
 		// Move to Changelist (IntelliJ): the multi-selection when
 		// the clicked row is part of one.

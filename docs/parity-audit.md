@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：子模块/worktree/LFS/bisect/reflog/patch 里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `3322b93` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 23,137 行非测试 Go + 13,765 行测试（312 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：日常差距打包里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `5a9000b` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 26,215 行非测试 Go + 16,397 行测试（367 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 57 项（49%）、浅 29 项（25%）、没有 30 项（26%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 64 项（55%）、浅 31 项（27%）、没有 21 项（18%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -24,7 +24,7 @@
 | 最近项目/项目切换 | 有 | 有* | config RecentProjects（上限 12、持久化）；welcome 列表（缺失标记+移除）、File>Open Recent、顶栏项目菜单；切换全量重置每仓库状态 | 无多窗口；缺失条目不自动清理（手动移除，同 IntelliJ 灰显） |
 | 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型 | IntelliJ 多 root 同步操作全无 |
 | Shallow clone / Unshallow | 有 | 浅 | Clone 对话框 Shallow+Depth（--depth，file:// 实测浅克隆） | 无 Unshallow 入口；本地路径 clone 时 git 忽略 depth（原文警告） |
-| .gitignore 管理（忽略文件） | 有 | 没有 | 无 ignore 代码 | Unversioned 只能 add，不能 ignore |
+| .gitignore 管理（忽略文件） | 有 | 有* | git/ignore.go（IgnoreChoices 精确/同名/扩展名/整目录、根与子目录 .gitignore、glob 转义、CheckIgnore -v 解释、IgnoredFiles）；ui/everyday.go Add to .gitignore 对话框（Unversioned 行右键）+ Ignored Files 视图（点选看哪条规则忽略、任意路径 Why ignored） | 无 .gitignore 模板生成、无全局 ignore 编辑 |
 | 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
 | 项目文件树+状态徽标 | 有 | 浅 | mainpage.go buildTree/projectTree；双击打开只读查看，右键 Open/Annotate/File History | 不能编辑/重命名/删除文件 |
 
@@ -51,7 +51,7 @@
 | Rollback/Discard 未提交改动 | 有 | 有* | git/partial.go Rollback（restore HEAD 双侧、staged-new/rename 删除、冲突拒绝）；ui/changes.go 行右键菜单+多选+确认对话框逐文件列明、明示不可撤销无安全 stash；Discard hunk 同确认 | merge/rebase 等操作进行中拒绝（先 Continue/Abort）；无安全 stash 兜底 |
 | Clean untracked / 删除未跟踪 | 有 | 浅 | Rollback 对话框内独立勾选框显式删除未跟踪（多选，默认不勾，绝不与 tracked rollback 静默捆绑）；纯未跟踪选择即 Delete… | 无 IntelliJ 独立 Clean 对话框（全量预览/按目录清理）；空目录仅向上修剪 |
 | Commit 面板内看单文件 diff | 有 | 有* | ui/changes.go：选中 Changes/Unversioned 行在 inspector 显示 diff，Unstaged（Index→Working Tree）/Staged（HEAD→Index）双侧切换并标注，部分暂存明示；二进制/>4MiB 守卫同 inspector；watcher 外部编辑自动刷新、文件变干净自动关闭 | 与提交 inspector 共用右栏（选 Log 提交即切回），非 IntelliJ 独立编辑器标签页；Mac 未验 |
-| Stash Silently | 有 | 没有 | AGENTS.md 明记未做 |  |
+| Stash Silently | 有 | 有* | git/stash.go StashSilently（tracked+untracked、自动消息含分支与时间）；Git 菜单/Operations popup 一键 |  |
 
 ### Diff
 
@@ -65,7 +65,7 @@
 | Compare with Local（提交 vs 工作区） | 有 | 有* | logops.go CompareFiles |  |
 | 任意两提交比较 | 有 | 浅 | 靠分支 compare 近似 | Log 里选两提交直接比没有 |
 | 文件夹比较/同步 | 有 | 没有 | 无 |  |
-| 外部 diff 工具 | 有 | 没有 | 无 |  |
+| 外部 diff 工具 | 有 | 浅 | git/extdiff.go LaunchExternalDiff（Settings 配置命令、{local}/{remote} 占位、临时文件、进程退出清理、无 shell）；三 diff 表面工具条 External 按钮 | 单一命令，无 IntelliJ 的工具注册表/按文件类型选择、无外部 merge 工具 |
 | 二进制/大文件 diff 守卫 | 有 | 有* | >4MiB 占位；PNG/JPEG/GIF 图片 diff（side-by-side/swipe/onion+尺寸/字节数，三表面统一） | WebP/BMP 不可解码占位明示；SVG 按文本 diff |
 
 ### Log 与 Graph
@@ -75,7 +75,7 @@
 | 全分支 Log+Graph lane | 有 | 有* | git.go LogPage 分页（首屏 500，Load more 追加，lane 按累计重算）；internal/graph Compute | MyGo Table 无滚动位置，分页为显式按钮而非滚动渐进 |
 | 分支/tag 标签、HEAD 高亮 | 有 | 有* | decorations 解析；graph.go |  |
 | 过滤：Branch/User/Date/文本搜索 | 有 | 有* | ui/logfilter.go | 过滤时 graph 只画节点 |
-| 正则/大小写/range 过滤、Go to Hash | 有 | 没有 | 文本搜索为子串 |  |
+| 正则/大小写/range 过滤、Go to Hash | 有 | 浅 | LogQuery Regex/CaseSensitive（git --grep/--author 扩展正则、-i 开关、无效正则报错）；ui/logfilter.go Regex/Case 勾选；Go to Hash/Ref（ResolveCommit 解析 hash 前缀/分支/tag/HEAD~2，分页加载定位选中） | 无 range（A..B）过滤 |
 | 排序（Author/Date/Description） | 有 | 有* | mainpage.go sorted | 乱序时 graph 节点 only |
 | IntelliSort/引用紧凑显示等呈现设置 | 有 | 没有 | 无 |  |
 | Graph 键盘导航（父/子跳转） | 有 | 没有 | 仅上下选行 |  |
@@ -98,7 +98,7 @@
 | Favourite 分支/按前缀分组 | 有 | 没有 | 无 |  |
 | 批量分支操作 | 有 | 没有 | 单选子菜单 |  |
 | Tag 创建（轻量/annotated） | 有 | 有* | CreateTag；Log 右键 |  |
-| Tag 管理（列表/删除/checkout/merge/单推） | 有 | 没有 | 仅创建+Push tags 选项 |  |
+| Tag 管理（列表/删除/checkout/merge/单推） | 有 | 有* | git/tags.go（列表 peeled/annotated、CreateTagWithOptions 签名/force、删本地/远程、单推 refs/tags/<name>、checkout detached、merge）；ui/everyday.go Tags 对话框 + New Tag 签名/force 勾选 | 无 tag 推送后自动 fetch 校验 |
 | Incoming/outgoing 计数与未 fetch 提示 | 有 | 浅 | upstream ↑↓（上次 fetch 时点） | 无自动 fetch、无未 fetch 检测 |
 
 ### 历史编辑
@@ -109,8 +109,8 @@
 | Revert 提交（多选） | 有 | 有* | logops.go Revert | 无 revert 选中改动 |
 | Reset soft/mixed/hard/keep+预览 | 有 | 有* | ResetTo/ResetPreview |  |
 | Interactive Rebase（pick/reword/edit/squash/fixup/drop/重排） | 有 | 浅 | rebase.go；ui/rebase.go ↑↓ 按钮 | 无拖拽、无 graph 预览、merge 在范围内直接拒绝（无 --rebase-merges） |
-| Rebase 选项（--onto/autosquash/update-refs/keep-empty） | 有 | 没有 | 仅 --root |  |
-| Squash/Fixup 选中提交（Log 直接） | 有 | 没有 | 须经 interactive rebase |  |
+| Rebase 选项（--onto/autosquash/update-refs/keep-empty） | 有 | 有* | RebasePlan Onto/Autosquash/UpdateRefs/KeepEmpty；AutosquashSteps（fixup!/squash!/amend! 匹配与重排）；ui/rebase.go Onto 输入+三勾选 | onto 为文本输入，无分支选择器 |
+| Squash/Fixup 选中提交（Log 直接） | 有 | 有* | git/rebase_ext.go FixupCommit（仅 staged）+ SquashIntoCommit（fixup 提交+autosquash rebase，脏树先拒不留半成品）；Log 右键 Fixup/Squash Staged Changes into This Commit… 确认对话框 | 作用于 staged 改动，非多选提交合并（那走 interactive rebase） |
 | Undo last commit 到 changelist | 有 | 没有 | 可用 reset soft 近似 |  |
 | Drop/Extract 选中改动拆分提交 | 有 | 没有 | 无 |  |
 | Edit commit message（未推送） | 有 | 有* | HEAD amend；祖先 reword |  |
@@ -134,10 +134,10 @@
 | Push 对话框（目标/upstream/tags/force-with-lease） | 有 | 有* | sync.go PushTo/PreviewPush；ui/sync.go |  |
 | Push All up to Here / 预览每提交 | 有 | 没有 | 仅当前分支 ahead 列表 |  |
 | Force push 保护（protected branches） | 有 | 浅 | config IsProtected 警告 | 只是警告不阻断；无 GitHub 规则同步 |
-| Push 被拒后自动 Update 流程 | 有 | 没有 | AGENTS.md 明记未做 | 手动 Update 再推 |
+| Push 被拒后自动 Update 流程 | 有 | 有* | git.IsPushRejected 识别 non-fast-forward；ui/sync.go+everyday.go Push Rejected 对话框：Update（记忆方法）后重试同一 push，Not Now 才进横幅；绝不自动 force |  |
 | Update Project（merge/rebase/reset-to-remote） | 有 | 浅 | PullWith merge/rebase | 无 reset-to-remote、无 Update Info 页 |
-| Pull 对话框（选 remote/分支/选项） | 有 | 没有 | Update 只选 merge/rebase | 无 --ff-only/--squash 等 |
-| Fetch / 自动后台 fetch | 有 | 浅 | Fetch --all 无 prune | 无自动 fetch、无 prune、无 fetch-tags 模式 |
+| Pull 对话框（选 remote/分支/选项） | 有 | 有* | git/sync_ext.go PullFrom（remote/分支显式、merge/rebase/ff-only、no-commit、squash、组合校验）；ui/everyday.go Pull 对话框 |  |
+| Fetch / 自动后台 fetch | 有 | 浅 | Fetch --all；Fetch… 对话框（--prune/--tags 勾选、StaleRemoteBranches 预览+PruneRemote 清理远程跟踪分支，确认列明） | 无自动后台 fetch |
 | 更新单个非当前分支 | 有 | 没有 | 无 |  |
 | Remote 管理（define/edit/remove） | 有 | 浅 | remotes.go AddRemote/DeleteRemoteBranch | 无编辑/删除/改 URL remote |
 | 删远程分支 | 有 | 有* | DeleteRemoteBranch+确认 |  |
@@ -229,6 +229,7 @@
 8. ~~Diff 深度（side-by-side/空白/图片/可编辑本地侧/F7）~~（2026-12-12 完成；可编辑/apply chunk 仍浅，见矩阵）。
 9. ~~打包签名更新 + 跨平台编译验证~~（2026-12-12 完成：ad-hoc/未签名为刻意决定；剩 Mac 上打 dmg、Windows 上打 NSIS 并真机验证，PNG 图标进仓库）。
 10. ~~子模块/worktree/LFS/bisect/reflog/patch~~（2026-12-12 完成；LFS 仍浅：无 track/lock UI；sparse/partial clone 仍未核实未做）。
+11. ~~日常差距打包~~（2026-12-12 完成：.gitignore 管理、Tag 管理、rebase --onto/autosquash/update-refs/keep-empty、Log Fixup/Squash into、Push 被拒 Update 重试、Pull 对话框、Stash Silently、Log 正则/大小写/Go to Hash、外部 diff、Fetch prune/tags+远程分支清理；外部 diff 与正则/range 仍浅，见矩阵）。
 
 ## 来源
 

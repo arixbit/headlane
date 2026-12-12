@@ -3,6 +3,7 @@ package mainpage
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,8 @@ func (a *App) logFilterActive() bool {
 
 func (a *App) clearLogFilter() {
 	a.logQuery.Set("")
+	a.logRegex.Set(false)
+	a.logCase.Set(false)
 	a.logBranch.Set(allBranches)
 	a.logAuthor.Set(allUsers)
 	a.logDate.Set(allDates)
@@ -85,8 +88,10 @@ func (a *App) runFilterSearch() {
 	a.filterGen++
 	gen := a.filterGen
 	query := git.LogQuery{
-		Text:  strings.TrimSpace(a.logQuery.Peek()),
-		Limit: 1000,
+		Text:          strings.TrimSpace(a.logQuery.Peek()),
+		Regex:         a.logRegex.Peek(),
+		CaseSensitive: a.logCase.Peek(),
+		Limit:         1000,
 	}
 	if b := a.logBranch.Peek(); b != allBranches {
 		query.Branch = b
@@ -125,7 +130,7 @@ func (a *App) runFilterSearch() {
 				continue
 			}
 			if query.Text != "" &&
-				!commitMatches(row, strings.ToLower(query.Text)) {
+				!commitMatchesQuery(row, query.Text, query.Regex, query.CaseSensitive) {
 				continue
 			}
 			stashes = append(stashes, row)
@@ -209,15 +214,18 @@ func (a *App) filtered() []git.Commit {
 	// loaded page filtered in memory is the interim view, replaced
 	// by full-history results when they land.
 	return filterCommits(commits, a.branchList.Peek(), logFilter{
-		query:  strings.TrimSpace(a.logQuery.Peek()),
-		branch: a.logBranch.Peek(),
-		author: a.logAuthor.Peek(),
-		date:   a.logDate.Peek(),
+		query:         strings.TrimSpace(a.logQuery.Peek()),
+		regex:         a.logRegex.Peek(),
+		caseSensitive: a.logCase.Peek(),
+		branch:        a.logBranch.Peek(),
+		author:        a.logAuthor.Peek(),
+		date:          a.logDate.Peek(),
 	}, time.Now())
 }
 
 type logFilter struct {
 	query, branch, author, date string
+	regex, caseSensitive        bool
 }
 
 func filterCommits(commits []git.Commit, branches git.BranchList,
@@ -237,7 +245,6 @@ func filterCommits(commits []git.Commit, branches git.BranchList,
 	case "Last year":
 		since = now.AddDate(-1, 0, 0)
 	}
-	query := strings.ToLower(f.query)
 	var kept []git.Commit
 	for _, c := range commits {
 		if reachable != nil && !reachable[c.Hash] &&
@@ -250,7 +257,7 @@ func filterCommits(commits []git.Commit, branches git.BranchList,
 		if !since.IsZero() && c.Date.Before(since) {
 			continue
 		}
-		if query != "" && !commitMatches(c, query) {
+		if f.query != "" && !commitMatchesQuery(c, f.query, f.regex, f.caseSensitive) {
 			continue
 		}
 		kept = append(kept, c)
@@ -258,13 +265,43 @@ func filterCommits(commits []git.Commit, branches git.BranchList,
 	return kept
 }
 
-// commitMatches is the text search: subject, body, author, full and
-// short hash, decorations and stash ref, case-insensitive.
-func commitMatches(c git.Commit, queryLower string) bool {
-	for _, field := range []string{
+// commitMatchesQuery is the in-memory text search (interim view
+// and stash rows; the authoritative full-history search is
+// git.SearchLog with the same options): subject, body, author,
+// full and short hash, decorations and stash ref. Regex mode is
+// an extended regex; an invalid pattern matches nothing here and
+// SearchLog reports the error.
+func commitMatchesQuery(c git.Commit, query string, regex, caseSensitive bool) bool {
+	fields := []string{
 		c.Subject, c.Body, c.Author, c.Hash, c.Short, c.Refs, c.StashRef,
-	} {
-		if strings.Contains(strings.ToLower(field), queryLower) {
+	}
+	if regex {
+		pattern := query
+		if !caseSensitive {
+			pattern = "(?i)" + pattern
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return false
+		}
+		for _, field := range fields {
+			if re.MatchString(field) {
+				return true
+			}
+		}
+		return false
+	}
+	if caseSensitive {
+		for _, field := range fields {
+			if strings.Contains(field, query) {
+				return true
+			}
+		}
+		return false
+	}
+	lower := strings.ToLower(query)
+	for _, field := range fields {
+		if strings.Contains(strings.ToLower(field), lower) {
 			return true
 		}
 	}
@@ -323,6 +360,11 @@ func (a *App) logToolbar() {
 		a.logSearchEl = ui.SearchField(a.logQuery)
 		a.logSearchEl.Placeholder("Search commits").Label("Search commits").
 			Style(s.Width(220))
+		ui.Checkbox(a.logRegex, "Regex").Label("Regex search")
+		ui.Checkbox(a.logCase, "Case").Label("Case-sensitive search")
+		ui.Button("Go to…").Key("log-goto").Label("Go to hash or ref").
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+			OnClick(a.openGoTo)
 		ui.Show(a.logFilterActive, func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d matches in full history",

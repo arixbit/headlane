@@ -219,6 +219,17 @@ func TestPushRejectedThenForceWithLease(t *testing.T) {
 	}
 	a.confirmPush(false)
 	waitIdle(t, tt, a)
+	// A non-fast-forward rejection opens the Update-and-retry
+	// dialog (never auto-force); Not Now puts git's rejection in
+	// the banner.
+	if !a.pushRejectedOpen.Peek() {
+		t.Fatalf("push-rejected dialog should open; errMsg=%q", a.errMsg.Peek())
+	}
+	tt.Frame()
+	if err := tt.Click("Not Now"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !strings.Contains(a.errMsg.Peek(), "rejected") {
 		t.Fatalf("errMsg = %q, want git's rejection", a.errMsg.Peek())
 	}

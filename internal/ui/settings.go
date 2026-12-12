@@ -107,6 +107,7 @@ func (a *App) protectedWarning(branch string) string {
 // openSettings loads the dialog state: persisted values, identity
 // and remotes from the open repository when there is one.
 func (a *App) openSettings() {
+	a.settingsExtDiff.Set(a.settings.ExternalDiffCommand)
 	a.settingsMethod.Set(a.settings.UpdateMethod)
 	a.settingsProtected.Set(strings.Join(a.settings.ProtectedBranches, "\n"))
 	a.settingsIdentity.Set("Open a repository to see its commit identity.")
@@ -145,6 +146,7 @@ func (a *App) confirmSettings() {
 	}
 	a.settings.UpdateMethod = a.settingsMethod.Peek()
 	a.settings.ProtectedBranches = protected
+	a.settings.ExternalDiffCommand = strings.TrimSpace(a.settingsExtDiff.Peek())
 	a.updateMethod.Set(a.settings.UpdateMethod)
 	if a.saveSettings() {
 		a.settingsOpen.Set(false)
@@ -182,6 +184,14 @@ func (a *App) settingsDialogs() {
 			Style(s.FontSize(11), muted)
 		ui.TextArea(a.settingsProtected).Placeholder("main\nrelease/*").
 			Label("Protected branches").Style(s.Height(72), s.Width(s.Fill))
+		ui.Text("External diff command").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Text("Launched from a diff's External button with the two sides "+
+			"as temp files. {local} and {remote} are replaced with the "+
+			"paths (appended when absent). Empty disables it.").
+			Style(s.FontSize(11), muted)
+		ui.TextInput(a.settingsExtDiff).
+			Placeholder("code --diff {local} {remote}").
+			Label("External diff command")
 		ui.Text("Commit identity").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)
 		ui.Text("Remotes").Style(s.FontSize(12), s.FontWeight(s.Bold))

@@ -73,6 +73,11 @@ type Settings struct {
 	DiffWhitespace string `json:"diffWhitespace,omitempty"`
 	DiffWrap       bool   `json:"diffWrap,omitempty"`
 	DiffExpandAll  bool   `json:"diffExpandAll,omitempty"`
+	// ExternalDiffCommand is the user's external diff tool
+	// command (e.g. "code --diff {local} {remote}"), "" when
+	// none is configured. It is the user's own command, run
+	// without a shell; see git.LaunchExternalDiff.
+	ExternalDiffCommand string `json:"externalDiffCommand,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by
@@ -249,6 +254,9 @@ func (s Settings) Normalized() Settings {
 		DiffWhitespace:    whitespace,
 		DiffWrap:          s.DiffWrap,
 		DiffExpandAll:     s.DiffExpandAll,
+		// Trimmed only: the command's inner spacing and quoting
+		// are the user's, parsed by git.SplitDiffCommand.
+		ExternalDiffCommand: strings.TrimSpace(s.ExternalDiffCommand),
 	}
 }
 

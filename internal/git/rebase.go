@@ -73,6 +73,165 @@ type RebaseStep struct {
 type RebasePlan struct {
 	Base  string
 	Steps []RebaseStep
+	// Onto is the new parent for the replayed range (a hash or a
+	// ref name, resolved to a commit before git sees it); ""
+	// replays onto Base as usual. The range itself is still
+	// Base..HEAD — Onto only moves where it lands.
+	Onto string
+	// Autosquash folds pick steps whose subject starts with
+	// fixup!/squash!/amend! into their target commit, git's
+	// --autosquash rearrangement (AutosquashSteps) applied
+	// before validation. Steps the user already gave an action
+	// are respected as-is.
+	Autosquash bool
+	// UpdateRefs moves branch pointers that point at commits in
+	// the range to the rewritten equivalents (--update-refs), so
+	// a stacked branch follows its base instead of being left on
+	// the old history.
+	UpdateRefs bool
+	// KeepEmpty keeps empty commits: ones that were empty to
+	// begin with and ones that become empty when replayed onto
+	// a base that already contains their change
+	// (--keep-empty --empty=keep). Without it, originally
+	// empty commits are still kept (git's interactive
+	// default) but a commit that becomes empty stops the
+	// rebase in progress for Continue/Abort.
+	KeepEmpty bool
+}
+
+// AutosquashSteps is git's --autosquash rearrangement as a pure
+// transform of a plan: a pick step whose commit subject starts
+// with "fixup! ", "squash! " or "amend! " (prefixes may repeat —
+// the outermost one decides the action, all of them are stripped
+// for matching) moves to immediately after the earliest earlier
+// commit in commits whose subject the remainder matches exactly
+// or is a prefix of, and its action becomes fixup (fixup! and
+// amend!) or squash (squash!). An amend! step's Message becomes
+// its commit's body, the replacement message ("" when the body is
+// empty); a squash! step keeps its Message as-is ("" lets git
+// compose the combined message). A fixup!/squash!/amend! commit
+// whose remainder matches no earlier commit in the range — or
+// whose earliest match is not a kept step of the plan — stays in
+// place with its planned action, as does every step the user
+// already gave a non-pick action. Relative order is otherwise
+// preserved; several fixups for one target keep their plan order
+// after it. The input slice is not modified.
+func AutosquashSteps(steps []RebaseStep, commits []Commit) []RebaseStep {
+	byHash := make(map[string]Commit, len(commits))
+	commitIndex := make(map[string]int, len(commits))
+	for i, c := range commits {
+		if _, seen := byHash[c.Hash]; !seen {
+			byHash[c.Hash] = c
+			commitIndex[c.Hash] = i
+		}
+	}
+	stepIndex := make(map[string]int, len(steps))
+	for i, step := range steps {
+		if _, seen := stepIndex[step.Hash]; !seen {
+			stepIndex[step.Hash] = i
+		}
+	}
+	// moved[i] is the transformed step i; anchor[i] is the step
+	// index it moves after, -1 when it stays in place.
+	moved := make([]RebaseStep, len(steps))
+	anchor := make([]int, len(steps))
+	children := make(map[int][]int)
+	for i, step := range steps {
+		moved[i] = step
+		anchor[i] = -1
+		if step.Action != RebasePick {
+			continue
+		}
+		commit, ok := byHash[step.Hash]
+		if !ok {
+			continue
+		}
+		action, remainder, ok := autosquashPrefix(commit.Subject)
+		if !ok || remainder == "" {
+			continue
+		}
+		// The earliest earlier commit the remainder matches is
+		// the target — even when that commit cannot take the
+		// fold (dropped, or not in the plan): folding into a
+		// later same-subject commit instead would rewrite the
+		// wrong commit, so the step then stays in place.
+		target := -1
+		for _, earlier := range commits[:commitIndex[step.Hash]] {
+			if earlier.Subject == remainder ||
+				strings.HasPrefix(earlier.Subject, remainder) {
+				if j, inPlan := stepIndex[earlier.Hash]; inPlan &&
+					steps[j].Action != RebaseDrop {
+					target = j
+				}
+				break
+			}
+		}
+		if target < 0 {
+			continue
+		}
+		moved[i].Action = action
+		if strings.HasPrefix(commit.Subject, "amend! ") {
+			moved[i].Message = commit.Body
+		}
+		anchor[i] = target
+		children[target] = append(children[target], i)
+	}
+	// Emit the unmoved steps in plan order, each followed by the
+	// steps anchored to it (recursively, so a fixup of a moved
+	// commit follows it to its new home). Anchors always point
+	// at an earlier commit, so the walk cannot cycle; the
+	// visited guard only covers malformed input.
+	out := make([]RebaseStep, 0, len(steps))
+	visited := make([]bool, len(steps))
+	var emit func(i int)
+	emit = func(i int) {
+		if visited[i] {
+			return
+		}
+		visited[i] = true
+		out = append(out, moved[i])
+		for _, child := range children[i] {
+			emit(child)
+		}
+	}
+	for i := range steps {
+		if anchor[i] < 0 {
+			emit(i)
+		}
+	}
+	for i := range steps {
+		emit(i)
+	}
+	return out
+}
+
+// autosquashPrefix strips repeated fixup!/squash!/amend! prefixes
+// from a subject, reporting the action the outermost prefix
+// implies and the remainder to match against target subjects.
+func autosquashPrefix(subject string) (RebaseAction, string, bool) {
+	action := RebaseAction("")
+	rest := subject
+	for {
+		switch {
+		case strings.HasPrefix(rest, "fixup! "):
+			if action == "" {
+				action = RebaseFixup
+			}
+			rest = rest[len("fixup! "):]
+		case strings.HasPrefix(rest, "squash! "):
+			if action == "" {
+				action = RebaseSquash
+			}
+			rest = rest[len("squash! "):]
+		case strings.HasPrefix(rest, "amend! "):
+			if action == "" {
+				action = RebaseFixup
+			}
+			rest = rest[len("amend! "):]
+		default:
+			return action, rest, action != ""
+		}
+	}
 }
 
 // RebaseRange is what the dialog shows for "rebase from here": the
@@ -206,6 +365,27 @@ func (r *Repo) planRangeCommits(ctx context.Context, base string) ([]Commit, err
 	return ParseLog(out)
 }
 
+// resolveCommitRev resolves a revision the user typed or picked — a
+// hash, a branch or tag name, HEAD~2 — to the full hash of the
+// commit it names, so only a plain hash ever reaches a later git
+// command. A flag-shaped revision is refused outright; anything
+// that does not resolve to a commit is git's error, verbatim.
+func (r *Repo) resolveCommitRev(ctx context.Context, rev string) (string, error) {
+	if err := validRevOperand(rev); err != nil {
+		return "", fmt.Errorf("not a commit revision: %v", err)
+	}
+	out, err := r.runner.Run(ctx, r.Root,
+		"rev-parse", "--verify", rev+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	hash := strings.TrimSpace(string(out))
+	if err := validHash(hash); err != nil {
+		return "", fmt.Errorf("revision %q resolved to %q, not a commit hash", rev, hash)
+	}
+	return hash, nil
+}
+
 // ValidateRebasePlan checks a plan against the range it claims to
 // rewrite, without touching the repository: exactly the range's
 // commits each once, no merge commits, a first kept commit that
@@ -283,6 +463,10 @@ func (r *Repo) InteractiveRebase(ctx context.Context, plan RebasePlan) error {
 	if err != nil {
 		return err
 	}
+	steps := plan.Steps
+	if plan.Autosquash {
+		steps = AutosquashSteps(steps, commits)
+	}
 	var hashes, merges []string
 	for _, c := range commits {
 		hashes = append(hashes, c.Hash)
@@ -290,8 +474,15 @@ func (r *Repo) InteractiveRebase(ctx context.Context, plan RebasePlan) error {
 			merges = append(merges, c.Hash)
 		}
 	}
-	if err := ValidateRebasePlan(plan.Steps, hashes, merges); err != nil {
+	if err := ValidateRebasePlan(steps, hashes, merges); err != nil {
 		return err
+	}
+	onto := ""
+	if strings.TrimSpace(plan.Onto) != "" {
+		onto, err = r.resolveCommitRev(ctx, strings.TrimSpace(plan.Onto))
+		if err != nil {
+			return fmt.Errorf("rebase onto %q: %v", plan.Onto, err)
+		}
 	}
 	changes, err := r.Status(ctx)
 	if err != nil {
@@ -309,6 +500,14 @@ func (r *Repo) InteractiveRebase(ctx context.Context, plan RebasePlan) error {
 			dirty)
 	}
 
+	var updateRefs map[int][]string
+	if plan.UpdateRefs {
+		updateRefs, err = r.updateRefLines(ctx, steps)
+		if err != nil {
+			return err
+		}
+	}
+
 	dir, err := r.rebaseStateDir(ctx)
 	if err != nil {
 		return err
@@ -321,7 +520,7 @@ func (r *Repo) InteractiveRebase(ctx context.Context, plan RebasePlan) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	messages, err := r.writeRebaseTodo(dir, plan.Steps)
+	messages, err := r.writeRebaseTodo(dir, steps, updateRefs)
 	if err != nil {
 		return err
 	}
@@ -334,6 +533,19 @@ func (r *Repo) InteractiveRebase(ctx context.Context, plan RebasePlan) error {
 		return err
 	}
 	args := []string{"rebase", "-i"}
+	if plan.UpdateRefs {
+		args = append(args, "--update-refs")
+	}
+	if plan.KeepEmpty {
+		// --keep-empty alone only covers commits that were
+		// empty to begin with (already the interactive
+		// default); --empty=keep is what keeps a commit that
+		// becomes empty when replayed, instead of stopping.
+		args = append(args, "--keep-empty", "--empty=keep")
+	}
+	if onto != "" {
+		args = append(args, "--onto", onto)
+	}
 	if plan.Base == "" {
 		args = append(args, "--root")
 	} else {
@@ -455,11 +667,80 @@ func (r *Repo) applyPendingMessage(ctx context.Context) error {
 	return writePendingMessages(dir, pending.Messages[1:])
 }
 
+// updateRefLines maps a step index to the branch refs an
+// --update-refs rebase must move once that step has been
+// replayed. Git implements --update-refs by generating
+// `update-ref` todo commands, which our sequence editor would
+// overwrite with the plan's todo — so the engine generates the
+// same commands itself: every local branch pointing at a commit
+// in the plan, except branches checked out in a worktree (the
+// current branch moves with the rebase itself), placed after
+// the squash group the branch's commit ends up in.
+func (r *Repo) updateRefLines(ctx context.Context,
+	steps []RebaseStep) (map[int][]string, error) {
+	trees, err := r.Worktrees(ctx)
+	if err != nil {
+		return nil, err
+	}
+	checkedOut := map[string]bool{}
+	for _, tree := range trees {
+		if tree.Branch != "" {
+			checkedOut[tree.Branch] = true
+		}
+	}
+	stepIndex := make(map[string]int, len(steps))
+	for i, step := range steps {
+		stepIndex[step.Hash] = i
+	}
+	out, err := r.runner.Run(ctx, r.Root, "for-each-ref",
+		"--format=%(refname)%00%(objectname)", "refs/heads/")
+	if err != nil {
+		return nil, err
+	}
+	lines := map[int][]string{}
+	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		ref, hash, found := strings.Cut(line, "\x00")
+		if !found {
+			return nil, fmt.Errorf("git for-each-ref: malformed line %q", line)
+		}
+		if checkedOut[strings.TrimPrefix(ref, "refs/heads/")] {
+			continue
+		}
+		i, inPlan := stepIndex[hash]
+		if !inPlan {
+			continue
+		}
+		// The branch moves to the commit its tip becomes: the
+		// end of the squash group folding into (or containing)
+		// the tip, so a branch on a commit that later steps
+		// squash into still lands on the combined commit. A
+		// dropped tip lands on whatever HEAD is then, as it
+		// would had the user edited git's own todo to drop.
+		end := i
+		if steps[i].Action != RebaseDrop {
+			for end+1 < len(steps) &&
+				(steps[end+1].Action == RebaseSquash ||
+					steps[end+1].Action == RebaseFixup) {
+				end++
+			}
+		}
+		lines[end] = append(lines[end], ref)
+	}
+	return lines, nil
+}
+
 // writeRebaseTodo renders the plan as a git todo list in dir and
 // returns the pending-message queue in break order. Reword is
 // pick+break; a squash group with an edited message breaks after
-// the group; the drive loop amends at each break.
-func (r *Repo) writeRebaseTodo(dir string, steps []RebaseStep) ([]string, error) {
+// the group; the drive loop amends at each break. updateRefs
+// (from updateRefLines, nil without --update-refs) adds an
+// update-ref command after the step — and after its message
+// break, so the branch lands on the amended commit.
+func (r *Repo) writeRebaseTodo(dir string, steps []RebaseStep,
+	updateRefs map[int][]string) ([]string, error) {
 	var lines, messages []string
 	for i, step := range steps {
 		switch step.Action {
@@ -485,6 +766,9 @@ func (r *Repo) writeRebaseTodo(dir string, steps []RebaseStep) ([]string, error)
 					messages = append(messages, message)
 				}
 			}
+		}
+		for _, ref := range updateRefs[i] {
+			lines = append(lines, "update-ref "+ref)
 		}
 	}
 	path := filepath.Join(dir, "todo")

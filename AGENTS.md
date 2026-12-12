@@ -79,13 +79,13 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   Push dialog with committed-but-not-pushed honesty, Update offers
   merge/rebase remembered for the session, dirty trees are warned
   about and refused by git verbatim — never silently stashed.
-  Push-rejected auto-update is not done.) (Stash/Unstash are done: Commit-panel header entry points
+  Push-rejected Update-and-retry is done, see everyday bundle below.) (Stash/Unstash are done: Commit-panel header entry points
   Stash Changes… with message / Keep
   index / Include untracked, Unstash Changes… with stack list,
   files preview, Pop / Reinstate index / As new branch /
   Drop… / Clear… confirms; conflicting pop keeps the entry and
   says so; stash/unstash refused mid-merge/rebase; status bar
-  counts stashes. Stash Silently is not done; stash entries in the Log are.) (Log commit context menu is done: Table.CellMenu +
+  counts stashes. Stash Silently is done, see below; stash entries in the Log are.) (Log commit context menu is done: Table.CellMenu +
   SelectMany multi-select; checkout revision with detached confirm,
   new branch/tag from a commit, cherry-pick/revert multi in
   application order with mainline-parent dialog for a merge commit,
@@ -96,7 +96,7 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   join merge/rebase in OperationState and the Continue/Abort
   banner; Continue on an already-applied pick skips it. Mutating
   menu items disable mid-operation with the reason. Rewording a
-  non-HEAD commit waits for interactive rebase.) (Branch graph lanes are done: internal/graph assigns
+  non-HEAD commit routes to interactive rebase reword; engine RewordCommit also exists.) (Branch graph lanes are done: internal/graph assigns
   lanes, internal/ui/graph.go paints them with Box().Draw +
   Painter paths; Log loads all branches/remotes/tags + HEAD in
   --topo-order, HEAD lane reserved leftmost, edges hidden when a
@@ -261,3 +261,28 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   --recursive (recursive init walks checked-out submodules,
   depth-capped); `format-patch <root>^!` patches the wrong commit
   (use parent..hash / --root).
+
+- Everyday gaps bundle is done (audit: 116 items, 64 有*/31 浅/21 没有):
+  git/ignore.go (IgnoreChoices exact/basename/extension/dir, root +
+  parent .gitignore, glob-escaped literals; CheckIgnore via
+  check-ignore -v -z --no-index --stdin + tracked check so a
+  tracked file matching a pattern reports not-ignored with the rule
+  still named; IgnoredFiles; AddToGitignore append/create/no-dupe),
+  git/tags.go (Tags peeled/annotated, CreateTagWithOptions
+  sign/force, delete local/remote + push single via explicit
+  refs/tags/<name>, checkout detached, merge), rebase options
+  (RebasePlan Onto/Autosquash/UpdateRefs/KeepEmpty, AutosquashSteps
+  fixup!/squash!/amend! transform; git/rebase_ext.go FixupCommit
+  staged-only, SquashIntoCommit refuses dirty-unstaged BEFORE
+  creating the fixup commit, RewordCommit), git/sync_ext.go
+  (IsPushRejected, PullFrom merge/rebase/ff-only/no-commit/squash,
+  FetchWithOptions prune/tags, StaleRemoteBranches/PruneRemote,
+  ResolveCommit), StashSilently (tracked+untracked, auto message),
+  LogQuery Regex/CaseSensitive, git/extdiff.go (user command, no
+  shell, {local}/{remote} temp files cleaned on process exit;
+  Settings.ExternalDiffCommand). UI in ui/everyday.go + wiring in
+  sync/logfilter/changes/logops/rebase/menu/settings/diffbar:
+  push rejection opens Update-and-retry (never auto-force, Not Now
+  puts git's error in the banner), Pull/Fetch…/Tags/Ignored/Go to/
+  Squash dialogs, Log Regex/Case toggles. External diff and
+  regex/range stay 浅 (single command; no range filter).

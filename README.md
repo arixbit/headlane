@@ -58,12 +58,18 @@ Early. What exists today:
   with its warning (never persisted, resets after the commit),
   and message history / commit.template. Author, sign-off and
   the signing override persist in Settings. Commit and Push…
-  commits, then routes through that same dialog; cancelling or a rejected push says the
-  commit landed and is local only. Update Project… offers merge or
-  rebase (the default from Settings, the last choice persisted
-  back there), shows upstream and ahead/behind, and warns about local
-  changes without stashing or discarding them. Fetch refreshes
-  remote-tracking refs only. All of it runs off the UI thread; a
+  commits, then routes through that same dialog; cancelling says the
+  commit landed and is local only, and a non-fast-forward rejection
+  opens the Push Rejected dialog — Update (the remembered method)
+  and retry the same push, explicitly, never auto-force. Update
+  Project… offers merge or rebase (the default from Settings, the
+  last choice persisted back there), shows upstream and
+  ahead/behind, and warns about local changes without stashing or
+  discarding them. Pull… is the explicit form: remote and branch,
+  merge / rebase / fast-forward only, no-commit and squash. Fetch
+  refreshes remote-tracking refs only; Fetch… adds --prune/--tags
+  and a stale remote-branch cleanup preview (prune deletes only
+  the listed tracking refs, confirmed). All of it runs off the UI thread; a
   rejected push, an update conflict, or a dirty tree git refuses
   shows git's own error, and conflicts stay under the
   Continue/Abort banner. The Log
@@ -116,19 +122,30 @@ Early. What exists today:
   with the reason shown. Mark as Resolved on the conflicted
   file's checkbox remains for hand-resolved files. The Commit panel header carries
   Stash Changes… (message, Keep index, Include untracked files;
-  tracked changes only by default) and Unstash Changes… (the stash
+  tracked changes only by default), Stash Silently (Git menu,
+  tracked + untracked, auto message) and Unstash Changes… (the stash
   stack with branch and date, the selected stash's files, Pop stash
   and Reinstate index options, As new branch, Drop…/Clear… behind
   confirms); a conflicting apply or pop keeps its stash entry and
   says so, and the status bar counts stashes. Right-clicking a Log
   commit opens the IntelliJ context menu: Checkout Revision…, New
-  Branch…, New Tag…, Cherry-Pick, Revert Commit, Reset Current
-  Branch to Here…, Compare with Local, Edit Commit Message…,
-  Interactively Rebase from Here… and Copy Revision Number.
+  Branch…, New Tag… (annotated/signed/force), Cherry-Pick, Revert
+  Commit, Reset Current Branch to Here…, Compare with Local, Edit
+  Commit Message…, Interactively Rebase from Here…, Fixup/Squash
+  Staged Changes into This Commit… (a fixup!/squash! commit plus
+  autosquash rebase, confirmed, dirty tree refused up front) and
+  Copy Revision Number. Tags… (Git menu) lists tags with checkout,
+  merge, push-one-tag and delete local/remote (confirmed).
+  Unversioned rows offer Add to .gitignore… (exact file / name
+  anywhere / extension / directory, root or local .gitignore,
+  glob-escaped), and Ignored Files… lists ignored files with a
+  check-ignore explanation of which rule ignores a path.
   The Log toolbar filters like IntelliJ's: Branch (commits
   reachable from that branch), User, Date, and text search over
-  subject, body, author and hash (top-bar Search or Cmd/Ctrl+F
-  focuses it), with a result count and Clear filters; while a
+  subject, body, author and hash with Regex and Case toggles
+  (top-bar Search or Cmd/Ctrl+F focuses it), Go to Hash/Ref…
+  (hash prefix, branch, tag, HEAD~2 — pages load until the commit
+  is selected), with a result count and Clear filters; while a
   filter is active the Graph column draws nodes only rather than
   lanes through hidden commits. Stash entries appear in the Log
   with their `stash@{n}` label above their base commit — selecting
@@ -149,8 +166,11 @@ Early. What exists today:
   Delete Remote Branch…, confirmed naming the remote and branch.
   Interactive rebase lists the commits from the chosen one to HEAD,
   oldest first, each Pick / Reword / Edit / Squash / Fixup / Drop
-  with reorder buttons and a message editor for reword and squash
-  groups; pushed commits in the range warn before history is
+  with reorder buttons, a message editor for reword and squash
+  groups, and the --onto / autosquash / update-refs / keep-empty
+  options; every diff toolbar also has an External button launching
+  the diff tool configured in Settings ({local}/{remote} temp
+  files, cleaned up when the tool exits); pushed commits in the range warn before history is
   rewritten, merge commits and a dirty tracked tree refuse with
   the reason instead of being flattened or stashed silently, and
   conflicts or Edit stops stay under the Continue/Abort banner —
@@ -161,7 +181,10 @@ Early. What exists today:
 - `internal/git` — engine over the system git CLI: open a
   repository, read Log/status/branches/a commit's files, and stage,
   unstage, commit, push to a chosen target (upstream/tags/
-  force-with-lease), pull by merge or rebase, fetch, and branch
+  force-with-lease), pull (explicit remote/branch, merge/rebase/
+  ff-only/no-commit/squash), fetch with prune/tags and stale
+  remote-branch cleanup, .gitignore choices/check-ignore, tag
+  management, external diff launch, and branch
   operations (checkout,
   tracking checkout, new/rename/delete, merge, rebase, abort and
   continue), stash operations (push with keep-index/untracked,
@@ -204,10 +227,11 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 116 applicable items,
-57 are implemented (headless-tested, Mac-unverified), 29 are shallow
+64 are implemented (headless-tested, Mac-unverified), 31 are shallow
 (line-level staging, blame options, shallow clone, the
-shortcut set, changelists, shelve, GPG, LFS, packaging and
-cross-platform among them), and 30 are missing. (The denominator
+shortcut set, changelists, shelve, GPG, LFS, external diff,
+log range filter, packaging and cross-platform among them), and
+21 are missing. (The denominator
 grew from 112: worktree/LFS/bisect/reflog were previously excluded
 as unverified on the Rebased side; they are implemented now and
 counted against current IntelliJ/standard git behavior, with the
@@ -226,7 +250,8 @@ diff panel and hunk buttons, diff options bar (side-by-side, whitespace modes, i
 dialog and row context menus, file viewer/annotate/history
 panels and annotation clicks, welcome screen, Open/Clone dialogs
 and folder picker, menu bar and shortcut feel, submodule/worktree/
-LFS/bisect/reflog/patch dialogs and banner, native save/open
+LFS/bisect/reflog/patch dialogs and banner, ignore/tags/pull/
+fetch-options/push-rejected/go-to/squash dialogs, native save/open
 file pickers and clipboard read. That
 check comes before any release claim.
 

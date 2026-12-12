@@ -73,6 +73,10 @@ func (a *App) openInteractiveRebase(c git.Commit, presetReword bool) {
 		rows = append(rows, row)
 	}
 	a.rebaseRows.Set(rows)
+	a.rebaseOnto.Set("")
+	a.rebaseAutosquash.Set(false)
+	a.rebaseUpdateRefs.Set(false)
+	a.rebaseKeepEmpty.Set(false)
 	a.selectRebaseRow(c.Hash)
 	a.rebaseOpen.Set(true)
 }
@@ -153,6 +157,10 @@ func (a *App) rebaseState() (bool, string) {
 			"%d tracked local change(s) — commit or stash them first (Stash… in the Commit panel); nothing is stashed for you.",
 			rng.DirtyTracked)
 	}
+	if onto := strings.TrimSpace(a.rebaseOnto.Get()); onto != "" &&
+		(strings.HasPrefix(onto, "-") || strings.ContainsAny(onto, " \t\n")) {
+		return false, "Onto must be a branch, tag, or commit hash."
+	}
 	var hashes []string
 	for _, c := range rng.Commits {
 		hashes = append(hashes, c.Hash)
@@ -193,7 +201,14 @@ func (a *App) doInteractiveRebase() {
 	if ok, _ := a.rebaseState(); !ok {
 		return
 	}
-	plan := git.RebasePlan{Base: a.rebaseRange.Base, Steps: a.rebaseSteps()}
+	plan := git.RebasePlan{
+		Base:       a.rebaseRange.Base,
+		Steps:      a.rebaseSteps(),
+		Onto:       strings.TrimSpace(a.rebaseOnto.Peek()),
+		Autosquash: a.rebaseAutosquash.Peek(),
+		UpdateRefs: a.rebaseUpdateRefs.Peek(),
+		KeepEmpty:  a.rebaseKeepEmpty.Peek(),
+	}
 	a.rebaseOpen.Set(false)
 	repo := a.repo
 	a.runOp("Interactive rebase", writeTimeout, func(ctx context.Context) (opResult, error) {
@@ -298,6 +313,20 @@ func (a *App) rebaseDialogs() {
 			ui.TextArea(a.rebaseMsg).Placeholder("Commit message").
 				Label("Rebase commit message").
 				Style(s.Height(80), s.Width(s.Fill))
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Onto:").Style(s.FontSize(12), muted)
+			ui.TextInput(a.rebaseOnto).
+				Placeholder("Optional — branch, tag, or hash to replay onto").
+				Label("Rebase onto").Style(s.Grow(1))
+		})
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Checkbox(a.rebaseAutosquash, "Autosquash fixup!/squash!").
+				Label("Autosquash")
+			ui.Checkbox(a.rebaseUpdateRefs, "Update stacked branches").
+				Label("Update refs")
+			ui.Checkbox(a.rebaseKeepEmpty, "Keep empty commits").
+				Label("Keep empty")
 		})
 		ui.Show(func() bool { return a.rebaseWarning() != "" }, func() {
 			ui.Text(func() string { return a.rebaseWarning() }).

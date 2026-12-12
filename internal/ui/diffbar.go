@@ -370,6 +370,9 @@ func (a *App) diffOptionsBar(surface diffSurface) {
 			OnClick(func() { a.gotoChange(surface, -1) })
 		ui.Button("↓ Change").Key(key + "next").Label("Next change (F7)").
 			OnClick(func() { a.gotoChange(surface, 1) })
+		ui.Button("External").Key(key + "external").
+			Label("Open in external diff tool").
+			OnClick(func() { a.openExternalDiff(surface) })
 		if surface == surfWorking {
 			ui.Show(func() bool {
 				_ = a.wdEditor.Hunks() // reactive: edits move hunks

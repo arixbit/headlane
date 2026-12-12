@@ -482,6 +482,73 @@ type App struct {
 	rollbackTargets         []git.Change
 	discardHunkOpen         *ui.Signal[bool]
 	discardHunk             git.Hunk
+
+	// Everyday gaps bundle (everyday.go): .gitignore, tags,
+	// Pull dialog, Fetch options + remote cleanup, push-rejected
+	// recovery, Go to Hash/Ref, squash/fixup into a commit.
+	ignoreOpen    *ui.Signal[bool]
+	ignorePath    string
+	ignoreChoices []git.IgnoreChoice
+	ignorePick    *ui.Signal[string] // chosen choice label
+	ignoreNote    *ui.Signal[string]
+
+	ignoredOpen    *ui.Signal[bool]
+	ignoredList    *ui.Signal[[]string]
+	ignoredCheck   *ui.Signal[string]
+	ignoredExplain *ui.Signal[string]
+
+	tagsOpen       *ui.Signal[bool]
+	tagList        *ui.Signal[[]git.Tag]
+	tagSelected    *ui.Signal[string]
+	tagRemote      *ui.Signal[string]
+	tagRemoteNames *ui.Signal[[]string]
+	tagNote        *ui.Signal[string]
+	tagDeleteOpen  *ui.Signal[bool]
+	tagDeleteIsRem bool
+	tagSign        *ui.Signal[bool]
+	tagForce       *ui.Signal[bool]
+
+	pullOpen        *ui.Signal[bool]
+	pullRemote      *ui.Signal[string]
+	pullRemoteNames *ui.Signal[[]string]
+	pullBranch      *ui.Signal[string]
+	pullMode        *ui.Signal[string]
+	pullNoCommit    *ui.Signal[bool]
+	pullSquash      *ui.Signal[bool]
+	pullNote        *ui.Signal[string]
+
+	fetchOpen    *ui.Signal[bool]
+	fetchPrune   *ui.Signal[bool]
+	fetchTags    *ui.Signal[bool]
+	staleRemote  *ui.Signal[string]
+	fetchRemotes *ui.Signal[[]string]
+	staleList    *ui.Signal[[]string]
+	staleNote    *ui.Signal[string]
+	staleChecked *ui.Signal[bool]
+	pruneOpen    *ui.Signal[bool]
+
+	pushRejectedOpen *ui.Signal[bool]
+	pushRejectedErr  string
+	pushRetryTarget  git.PushTarget
+	pushRetryCommit  string
+
+	gotoOpen *ui.Signal[bool]
+	gotoText *ui.Signal[string]
+	gotoNote *ui.Signal[string]
+
+	logRegex *ui.Signal[bool]
+	logCase  *ui.Signal[bool]
+
+	rebaseOnto       *ui.Signal[string]
+	rebaseAutosquash *ui.Signal[bool]
+	rebaseUpdateRefs *ui.Signal[bool]
+	rebaseKeepEmpty  *ui.Signal[bool]
+
+	squashOpen   *ui.Signal[bool]
+	squashTarget git.Commit
+	squashMode   *ui.Signal[string]
+
+	settingsExtDiff *ui.Signal[string]
 }
 
 // NewApp opens the repository at dir (a working tree or any directory
@@ -773,6 +840,53 @@ func NewApp(dir string) *App {
 		pickFile:        nativePickFile,
 		saveFile:        nativeSaveFile,
 		pickFolder:      nativePickFolder,
+
+		ignoreOpen:       ui.NewSignal(false),
+		ignorePick:       ui.NewSignal(""),
+		ignoreNote:       ui.NewSignal(""),
+		ignoredOpen:      ui.NewSignal(false),
+		ignoredList:      ui.NewSignalFunc[[]string](nil, nil),
+		ignoredCheck:     ui.NewSignal(""),
+		ignoredExplain:   ui.NewSignal(""),
+		tagsOpen:         ui.NewSignal(false),
+		tagList:          ui.NewSignalFunc[[]git.Tag](nil, nil),
+		tagSelected:      ui.NewSignal(""),
+		tagRemote:        ui.NewSignal(""),
+		tagRemoteNames:   ui.NewSignalFunc[[]string](nil, nil),
+		tagNote:          ui.NewSignal(""),
+		tagDeleteOpen:    ui.NewSignal(false),
+		tagSign:          ui.NewSignal(false),
+		tagForce:         ui.NewSignal(false),
+		pullOpen:         ui.NewSignal(false),
+		pullRemote:       ui.NewSignal(""),
+		pullRemoteNames:  ui.NewSignalFunc[[]string](nil, nil),
+		pullBranch:       ui.NewSignal(""),
+		pullMode:         ui.NewSignal(string(git.PullMerge)),
+		pullNoCommit:     ui.NewSignal(false),
+		pullSquash:       ui.NewSignal(false),
+		pullNote:         ui.NewSignal(""),
+		fetchOpen:        ui.NewSignal(false),
+		fetchPrune:       ui.NewSignal(false),
+		fetchTags:        ui.NewSignal(false),
+		staleRemote:      ui.NewSignal(""),
+		fetchRemotes:     ui.NewSignalFunc[[]string](nil, nil),
+		staleList:        ui.NewSignalFunc[[]string](nil, nil),
+		staleNote:        ui.NewSignal(""),
+		staleChecked:     ui.NewSignal(false),
+		pruneOpen:        ui.NewSignal(false),
+		pushRejectedOpen: ui.NewSignal(false),
+		gotoOpen:         ui.NewSignal(false),
+		gotoText:         ui.NewSignal(""),
+		gotoNote:         ui.NewSignal(""),
+		logRegex:         ui.NewSignal(false),
+		logCase:          ui.NewSignal(false),
+		rebaseOnto:       ui.NewSignal(""),
+		rebaseAutosquash: ui.NewSignal(false),
+		rebaseUpdateRefs: ui.NewSignal(false),
+		rebaseKeepEmpty:  ui.NewSignal(false),
+		squashOpen:       ui.NewSignal(false),
+		squashMode:       ui.NewSignal(string(git.FixupInto)),
+		settingsExtDiff:  ui.NewSignal(""),
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -1535,7 +1649,8 @@ func (a *App) View() {
 	// Log filter edits search the full history (debounced).
 	ui.Watch(func() string {
 		return a.logQuery.Get() + "\x00" + a.logBranch.Get() + "\x00" +
-			a.logAuthor.Get() + "\x00" + a.logDate.Get()
+			a.logAuthor.Get() + "\x00" + a.logDate.Get() + "\x00" +
+			fmt.Sprint(a.logRegex.Get(), a.logCase.Get())
 	}, func(_, _ string) { a.scheduleFilterSearch() })
 	// Editing the Push dialog's target recomputes what would be sent.
 	ui.Watch(func() string {
@@ -1573,6 +1688,7 @@ func (a *App) View() {
 		a.projectDialogs()
 		a.menuDialogs()
 		a.commitOptionsDialogs()
+		a.everydayDialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.

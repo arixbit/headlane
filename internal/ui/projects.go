@@ -165,6 +165,8 @@ func (a *App) resetRepoState() {
 	a.logHasMore.Set(false)
 	a.filterResults.Set(nil)
 	a.logQuery.Set("")
+	a.logRegex.Set(false)
+	a.logCase.Set(false)
 	a.logBranch.Set(allBranches)
 	a.logAuthor.Set(allUsers)
 	a.logDate.Set(allDates)
@@ -194,6 +196,9 @@ func (a *App) resetRepoState() {
 		a.wtOpen, a.wtAddOpen, a.wtRemoveOpen, a.wtLockOpen,
 		a.lfsOpen, a.bisectOpen, a.reflogOpen,
 		a.patchCreateOpen, a.patchApplyOpen,
+		a.ignoreOpen, a.ignoredOpen, a.tagsOpen, a.tagDeleteOpen,
+		a.pullOpen, a.fetchOpen, a.pruneOpen, a.pushRejectedOpen,
+		a.gotoOpen, a.squashOpen,
 	} {
 		open.Set(false)
 	}
