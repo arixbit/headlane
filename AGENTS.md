@@ -100,5 +100,17 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   lanes, internal/ui/graph.go paints them with Box().Draw +
   Painter paths; Log loads all branches/remotes/tags + HEAD in
   --topo-order, HEAD lane reserved leftmost, edges hidden when a
-  sort order puts parents above children.)
+  sort order puts parents above children.) (File watcher + Log
+  pagination are done: internal/watch fsnotify, 250ms debounce,
+  ignored-dir skipping, 4096-dir cap, .git noise filtering;
+  ui/watch.go queues refreshes while an operation runs or a dialog
+  is open, worktree = status-only reload, .git = full reload,
+  selection/draft/paged depth preserved, watcher failure = status
+  note + manual refresh. Log loads first 500 commits, Load more
+  appends pages (MyGo Table has no scroll position — explicit
+  button, not scroll paging), lanes recomputed over the cumulative
+  list; Log filters search full history via SearchLog, author
+  dropdown lists loaded-page authors only. 50k-commit probe in
+  internal/git/probe_test.go behind HEADLANE_PROBE=1: first page
+  ~610ms on the Linux VM, no commit-graph/index.)
 - Keep changes small and scoped to what was asked.

@@ -39,6 +39,7 @@ import (
 	"github.com/arixbit/headlane/internal/config"
 	"github.com/arixbit/headlane/internal/git"
 	"github.com/arixbit/headlane/internal/graph"
+	"github.com/arixbit/headlane/internal/watch"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -55,6 +56,10 @@ const (
 	writeTimeout  = 2 * time.Minute
 	remoteTimeout = 10 * time.Minute
 )
+
+// logPageSize bounds the initial Log load; Load more appends pages
+// of this size. A var so tests can page a small repository.
+var logPageSize = 500
 
 type App struct {
 	dir  string // repository path as given on the command line
@@ -223,6 +228,24 @@ type App struct {
 	logDate     *ui.Signal[string]
 	logSearchEl *ui.TextInputElement
 
+	// Log pagination + full-history filter search + watcher
+	// (watch.go, logfilter.go). rawCommits is the loaded slice of
+	// branch history (no stash rows); commits is rawCommits with
+	// stash rows spliced in. A refresh reloads at least as deep
+	// as the user had paged, so selection and scroll survive.
+	rawCommits    []git.Commit
+	stashRows     []git.Commit
+	logTotal      *ui.Signal[int]
+	logHasMore    *ui.Signal[bool]
+	filterResults *ui.Signal[[]git.Commit]
+	filterGen     int
+	filterTimer   *time.Timer
+	watchNote     *ui.Signal[string]
+	watcher       *watch.Watcher
+	watcherRoot   string
+	pendingKind   int // -1 none, else watch.Kind as int
+	pendingTimer  *time.Timer
+
 	// Settings + Define Remote (settings.go, remotes.go).
 	settings          config.Settings
 	settingsOpen      *ui.Signal[bool]
@@ -355,6 +378,11 @@ func NewApp(dir string) *App {
 		logBranch:         ui.NewSignal(allBranches),
 		logAuthor:         ui.NewSignal(allUsers),
 		logDate:           ui.NewSignal(allDates),
+		logTotal:          ui.NewSignal(0),
+		logHasMore:        ui.NewSignal(false),
+		filterResults:     ui.NewSignalFunc[[]git.Commit](nil, nil),
+		watchNote:         ui.NewSignal(""),
+		pendingKind:       -1,
 		settingsOpen:      ui.NewSignal(false),
 		settingsMethod:    ui.NewSignal(string(git.UpdateMerge)),
 		settingsProtected: ui.NewSignal(""),
@@ -399,11 +427,24 @@ func (a *App) load() {
 		a.errMsg.Set(fmt.Sprintf("Cannot open %s: %v", a.dir, err))
 		return
 	}
-	commits, err := repo.Log(ctx, 0)
+	// Bounded first page; a refresh keeps the depth already paged
+	// so a deep selection is not yanked back to the first page.
+	limit := max(logPageSize, len(a.rawCommits))
+	page, err := repo.LogPage(ctx, 0, limit)
 	if err != nil {
 		a.errMsg.Set(err.Error())
 		return
 	}
+	stashRows, err := repo.StashRows(ctx)
+	if err != nil {
+		a.errMsg.Set(err.Error())
+		return
+	}
+	a.rawCommits = page.Commits
+	a.stashRows = stashRows
+	a.logTotal.Set(page.Total)
+	a.logHasMore.Set(page.HasMore)
+	commits := git.SpliceStashes(page.Commits, stashRows)
 
 	a.repo = repo
 	a.opened.Set(true)
@@ -466,6 +507,10 @@ func (a *App) load() {
 	a.selectedMany.Replace(kept...)
 	if !slices.ContainsFunc(commits, func(c git.Commit) bool {
 		return c.Hash == a.selected.Peek()
+	}) && !slices.ContainsFunc(a.filterResults.Peek(), func(c git.Commit) bool {
+		// A full-history search result older than the loaded page
+		// keeps its selection across a watcher refresh.
+		return c.Hash == a.selected.Peek()
 	}) {
 		if repo.Head != "" && slices.ContainsFunc(commits,
 			func(c git.Commit) bool { return c.Hash == repo.Head }) {
@@ -491,6 +536,49 @@ func (a *App) load() {
 			a.refreshCompare()
 		}
 	}
+	if a.logFilterActive() {
+		a.runFilterSearch()
+	}
+	a.startWatcher()
+}
+
+// loadMoreLog appends the next page of branch history. Lanes are
+// recomputed over the cumulative list, so lane expectations carry
+// across the page boundary exactly as a full load would draw them.
+// If history moved under us (overlap with loaded rows), it falls
+// back to a deeper reload instead of splicing two histories.
+func (a *App) loadMoreLog() {
+	if a.repo == nil || a.busy.Peek() || !a.logHasMore.Peek() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+	defer cancel()
+	page, err := a.repo.LogPage(ctx, len(a.rawCommits), logPageSize)
+	if err != nil {
+		a.errMsg.Set(err.Error())
+		return
+	}
+	seen := make(map[string]bool, len(a.rawCommits))
+	for _, c := range a.rawCommits {
+		seen[c.Hash] = true
+	}
+	for _, c := range page.Commits {
+		if seen[c.Hash] {
+			// Force load() to reload at the deeper limit.
+			a.rawCommits = make([]git.Commit, len(a.rawCommits)+logPageSize)
+			a.load()
+			return
+		}
+	}
+	a.rawCommits = append(a.rawCommits, page.Commits...)
+	a.logTotal.Set(page.Total)
+	a.logHasMore.Set(page.HasMore)
+	commits := git.SpliceStashes(a.rawCommits, a.stashRows)
+	a.graphLayout = graph.Compute(commits, a.repo.Head)
+	a.tableLayout.Set(ui.TableLayout{Widths: map[string]float32{
+		"Graph": graphColumnWidth(a.graphLayout.Lanes),
+	}})
+	a.commits.Set(commits)
 }
 
 // loadSync refreshes the upstream label: "origin/main ↑1 ↓0", or
@@ -762,9 +850,16 @@ func (a *App) sorted() []git.Commit {
 }
 
 // current is the selected commit, or the zero Commit when none is.
+// Full-history search results count: a match older than the loaded
+// page is selectable and its details must show.
 func (a *App) current() git.Commit {
 	hash := a.selected.Get()
 	for _, c := range a.commits.Get() {
+		if c.Hash == hash {
+			return c
+		}
+	}
+	for _, c := range a.filterResults.Get() {
 		if c.Hash == hash {
 			return c
 		}
@@ -946,6 +1041,11 @@ func (a *App) View() {
 			}
 		}
 	})
+	// Log filter edits search the full history (debounced).
+	ui.Watch(func() string {
+		return a.logQuery.Get() + "\x00" + a.logBranch.Get() + "\x00" +
+			a.logAuthor.Get() + "\x00" + a.logDate.Get()
+	}, func(_, _ string) { a.scheduleFilterSearch() })
 	// Editing the Push dialog's target recomputes what would be sent.
 	ui.Watch(func() string {
 		return a.pushRemote.Get() + "\x00" + a.pushBranch.Get()
@@ -1242,10 +1342,14 @@ func (a *App) logPanel() {
 			ui.Box().Style(s.Grow(1))
 			ui.Text(func() string {
 				if a.logFilterActive() {
-					return fmt.Sprintf("%d of %d commits",
-						len(a.filtered()), len(a.commits.Get()))
+					return fmt.Sprintf("%d matches in full history",
+						len(a.filtered()))
 				}
-				return fmt.Sprintf("%d commits", len(a.commits.Get()))
+				if a.logHasMore.Get() {
+					return fmt.Sprintf("%d of %d commits loaded",
+						len(a.rawCommits), a.logTotal.Get())
+				}
+				return fmt.Sprintf("%d commits", a.logTotal.Get())
 			}).Style(s.FontSize(12), muted)
 			ui.Button("↻").Key("log-refresh").Label("Refresh log").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
@@ -1291,6 +1395,22 @@ func (a *App) logPanel() {
 			Columns(a.tableLayout).
 			RowLabel(func(r logRow) string { return r.commit.Subject }).
 			Label("Commit log").Style(s.Grow(1), s.Width(s.Fill))
+		// MyGo's Table exposes no scroll position, so paging is an
+		// explicit control (IntelliJ loads progressively on scroll;
+		// the button is the honest equivalent here).
+		ui.Show(func() bool {
+			return a.logHasMore.Get() && !a.logFilterActive()
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Align(s.Center),
+				s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Button(func() string {
+					return fmt.Sprintf("Load more commits (%d of %d loaded)",
+						len(a.rawCommits), a.logTotal.Get())
+				}).Key("log-load-more").Label("Load more commits").
+					Disabled(func() bool { return a.busy.Get() }).
+					OnClick(a.loadMoreLog)
+			})
+		})
 	})
 }
 
@@ -1464,6 +1584,9 @@ func (a *App) statusBar() {
 			}).Style(s.FontSize(11), muted, oneLine)
 		})
 		ui.Text(a.syncLabel).Style(s.FontSize(11), muted, oneLine)
+		ui.Show(func() bool { return a.watchNote.Get() != "" }, func() {
+			ui.Text(a.watchNote).Style(s.FontSize(11), muted, oneLine)
+		})
 		ui.Text(a.opStatus).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), oneLine)
 		ui.Box().Style(s.Grow(1))
 		ui.Text(func() string {

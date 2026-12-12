@@ -90,7 +90,7 @@ func TestLogToolbarFiltersRealRepo(t *testing.T) {
 	if got := subjects(a.filtered()); !slices.Equal(got, []string{"feature commit"}) {
 		t.Fatalf("text filter = %v", got)
 	}
-	if !tt.HasText("1 of 3 commits") && total == 3 {
+	if !tt.HasText("1 matches in full history") && total == 3 {
 		t.Errorf("result count missing; texts=%q", tt.Texts())
 	}
 	for _, row := range a.displayRows() {

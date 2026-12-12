@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `a4baa1e`，Go + MyGo v1.0.0-beta.11，约 9,227 行非测试 Go + 6,883 行测试（163 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：文件监听+Log 分页里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `13fbc78` + 文件监听/分页里程碑，Go + MyGo v1.0.0-beta.11，约 9,227 行非测试 Go + 6,883 行测试（163 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 6 项后分母为 111 项：有* 33 项（30%）、浅 16 项（14%）、没有 62 项（56%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 34 项（30%）、浅 18 项（16%）、没有 60 项（54%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -25,7 +25,7 @@
 | 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型 | IntelliJ 多 root 同步操作全无 |
 | Shallow clone / Unshallow | 有 | 没有 | 无 clone | 浅克隆仓库打开后行为未测 |
 | .gitignore 管理（忽略文件） | 有 | 没有 | 无 ignore 代码 | Unversioned 只能 add，不能 ignore |
-| 文件监听自动刷新 | 有 | 没有 | 无 fsnotify；手动 ↻ | 外部改动/commit 后界面是旧的 |
+| 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
 | 项目文件树+状态徽标 | 有 | 浅 | mainpage.go buildTree/projectTree | 选中文件无动作：不能打开/编辑/重命名/删除 |
 
 ### Commit 面板
@@ -72,7 +72,7 @@
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| 全分支 Log+Graph lane | 有 | 有* | git.go Log topo-order；internal/graph Compute | 未分页：全量加载，大仓库未测 |
+| 全分支 Log+Graph lane | 有 | 有* | git.go LogPage 分页（首屏 500，Load more 追加，lane 按累计重算）；internal/graph Compute | MyGo Table 无滚动位置，分页为显式按钮而非滚动渐进 |
 | 分支/tag 标签、HEAD 高亮 | 有 | 有* | decorations 解析；graph.go |  |
 | 过滤：Branch/User/Date/文本搜索 | 有 | 有* | ui/logfilter.go | 过滤时 graph 只画节点 |
 | 正则/大小写/range 过滤、Go to Hash | 有 | 没有 | 文本搜索为子串 |  |
@@ -80,7 +80,7 @@
 | IntelliSort/引用紧凑显示等呈现设置 | 有 | 没有 | 无 |  |
 | Graph 键盘导航（父/子跳转） | 有 | 没有 | 仅上下选行 |  |
 | Show Repository at Revision | 有 | 没有 | 无 |  |
-| Log 索引加速过滤/历史 | 有 | 没有 | 内存过滤全量 log | 大仓库性能未知 |
+| Log 索引加速过滤/历史 | 有 | 浅 | SearchLog 全历史 git 查询（文本/作者/分支/日期/hash 前缀），无索引 | 每次过滤走 git 全历史 walk（50k 提交约 0.3–0.8s）；作者下拉只列已加载页作者 |
 | Stash 条目进 Log | 有 | 有* | insertStashes；Apply/Pop/Drop 右键 | stash untracked 文件不在 Log diff |
 
 ### Branches 与 Tags
@@ -190,7 +190,7 @@
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 未核实 | Log 全量加载无分页 | 只测过数百提交仓库探针 |
+| 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 浅 | 分页首屏 500；50k 提交/20 分支/2000 文件探针（probe_test.go，HEADLANE_PROBE=1）：首屏 610ms、深页 615ms、全历史搜索 0.34–0.77s、graph 50k 全量 37ms、Status 46ms | 10 万+未测；无 commit-graph/索引，深页与首屏同价（topo walk）；monorepo 文件树未测 |
 | 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 没有 | 仅 settings.json 两项 |  |
 | 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 没有 | go run 运行；PNG 图标未进仓库 | 无 .app、无签名、无更新通道 |
 | 跨平台验证（Win/Linux） | 有 | 没有 | 仅 darwin/arm64 交叉编译 | Windows/Linux 从未运行验证 |
@@ -201,14 +201,13 @@
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
 2. **部分暂存（hunk/行）没有** — IntelliJ 提交流的核心，Headlane 只能整文件。
-3. **文件监听自动刷新没有** — 外部 commit/改文件后界面陈旧，靠手动刷新。
 4. **Blame/Annotate 没有** — 查一行代码来历要回终端/网页。
 5. **文件历史没有** — 单文件演进无法看。
 6. **Rollback/Discard 没有** — 丢弃改动只能去终端。
 7. **Commit 面板内看单文件 diff 没有** — 提交前审查改动路径断裂。
 8. **Clone/打开/最近项目没有** — 只能命令行启动单仓库。
 9. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
-10. **大仓库性能未核实** — Log 全量加载无分页，10 万提交仓库未知。
+10. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
 11. **快捷键/Git 菜单没有** — 只有 Cmd/Ctrl+F，操作全靠鼠标找按钮。
 12. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
 13. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
@@ -219,8 +218,8 @@
 
 | 维度 | Rebased/IntelliJ | Headlane 现状 |
 |---|---|---|
-| 大仓库性能 | 索引、分页、平台级优化、多年调优 | 全量加载，无分页，未测大仓库 |
-| 文件监听 | VFS + 自动刷新 | 无，手动刷新 |
+| 大仓库性能 | 索引、分页、平台级优化、多年调优 | 分页首屏 500，50k 探针首屏 610ms；无索引，深页同价 |
+| 文件监听 | VFS + 自动刷新 | fsnotify 自动刷新（防抖/排队/忽略跳过/4096 上限），Mac 未验 |
 | 崩溃恢复 | 平台级状态持久化 | 仅 settings 两项 |
 | 打包签名更新 | dmg/Homebrew/winget/AppImage，Windows 签名 | 无打包，go run |
 | 跨平台 | macOS/Windows/Linux 发行 | 仅 darwin 交叉编译，未运行验证 |
@@ -230,7 +229,7 @@
 ## 建议的后续里程碑顺序
 
 1. **Mac 真机验证与手感修复**（先证明现有界面站得住，再加功能）。
-2. 文件监听自动刷新 + Log 分页/大仓库性能探针。
+2. ~~文件监听自动刷新 + Log 分页/大仓库性能探针~~（2026-12-12 完成，见上）。
 3. Commit 面板单文件 diff + Rollback/Discard + 部分暂存（hunk）。
 4. Blame + 文件历史。
 5. Clone/打开/最近项目 + Git 菜单 + 快捷键。

@@ -1,6 +1,7 @@
 package mainpage
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,8 +15,9 @@ import (
 // The Log toolbar filters, IntelliJ/Rebased shape: a Branch filter
 // (commits reachable from that branch), a User filter, a Date
 // filter, and text search over subject, body, author and hash.
-// Filtering is a view over the loaded Log — it never re-reads git —
-// and while any filter is active the Graph column draws nodes only:
+// Filtering searches the full history through git (SearchLog), not
+// just the loaded Log page — a match older than the page is found,
+// as in IntelliJ. While any filter is active the Graph column draws nodes only:
 // lanes computed over the full history would connect rows that are
 // no longer adjacent, and lanes recomputed over the filtered subset
 // would pretend hidden commits do not exist. That is the same
@@ -50,6 +52,101 @@ func (a *App) clearLogFilter() {
 	a.logBranch.Set(allBranches)
 	a.logAuthor.Set(allUsers)
 	a.logDate.Set(allDates)
+	a.filterGen++
+	a.filterResults.Set(nil)
+}
+
+// scheduleFilterSearch debounces filter edits (typing) into one
+// full-history git query; runFilterSearch is the immediate form
+// (load refresh, tests). A generation counter drops stale results
+// when edits outrun a slow query.
+func (a *App) scheduleFilterSearch() {
+	if a.filterTimer != nil {
+		a.filterTimer.Stop()
+	}
+	if !a.logFilterActive() {
+		a.filterGen++
+		a.filterResults.Set(nil)
+		return
+	}
+	if a.post == nil {
+		a.runFilterSearch()
+		return
+	}
+	a.filterTimer = time.AfterFunc(250*time.Millisecond, func() {
+		a.post(a.runFilterSearch)
+	})
+}
+
+func (a *App) runFilterSearch() {
+	if a.repo == nil || !a.logFilterActive() {
+		return
+	}
+	a.filterGen++
+	gen := a.filterGen
+	query := git.LogQuery{
+		Text:  strings.TrimSpace(a.logQuery.Peek()),
+		Limit: 1000,
+	}
+	if b := a.logBranch.Peek(); b != allBranches {
+		query.Branch = b
+	}
+	if u := a.logAuthor.Peek(); u != allUsers {
+		query.Author = u
+	}
+	switch a.logDate.Peek() {
+	case "Last 7 days":
+		query.Since = time.Now().AddDate(0, 0, -7)
+	case "Last 30 days":
+		query.Since = time.Now().AddDate(0, 0, -30)
+	case "Last 90 days":
+		query.Since = time.Now().AddDate(0, 0, -90)
+	case "Last year":
+		query.Since = time.Now().AddDate(-1, 0, 0)
+	}
+	repo := a.repo
+	stashRows := a.stashRows
+	apply := func(results []git.Commit, err error) {
+		if gen != a.filterGen {
+			return // a newer edit superseded this query
+		}
+		if err != nil {
+			a.errMsg.Set(err.Error())
+			return
+		}
+		// Stash entries match in memory (they are not on any
+		// branch for git log to find): text/author/date only.
+		var stashes []git.Commit
+		for _, row := range stashRows {
+			if query.Author != "" && row.Author != query.Author {
+				continue
+			}
+			if !query.Since.IsZero() && row.Date.Before(query.Since) {
+				continue
+			}
+			if query.Text != "" &&
+				!commitMatches(row, strings.ToLower(query.Text)) {
+				continue
+			}
+			stashes = append(stashes, row)
+		}
+		a.filterResults.Set(git.SpliceStashes(results, stashes))
+	}
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+		defer cancel()
+		results, err := repo.SearchLog(ctx, query)
+		if a.post != nil {
+			a.post(func() { apply(results, err) })
+		} else {
+			apply(results, err)
+		}
+	}
+	if a.post != nil {
+		go run()
+	} else {
+		run()
+	}
 }
 
 // focusLogSearch is the top-bar Search button and Cmd/Ctrl+F: the
@@ -75,7 +172,10 @@ func (a *App) branchFilterOptions() []string {
 	return options
 }
 
-// authorFilterOptions is All users plus every author in the Log.
+// authorFilterOptions is All users plus every author in the loaded
+// Log page (full-history author enumeration is a whole-history scan
+// IntelliJ does from its index; Headlane has no index yet — the
+// search itself is full-history once an author is chosen).
 func (a *App) authorFilterOptions() []string {
 	seen := map[string]bool{}
 	options := []string{allUsers}
@@ -84,6 +184,9 @@ func (a *App) authorFilterOptions() []string {
 			seen[c.Author] = true
 			options = append(options, c.Author)
 		}
+	}
+	if cur := a.logAuthor.Peek(); cur != allUsers && !seen[cur] {
+		options = append(options, cur)
 	}
 	slices.Sort(options[1:])
 	return options
@@ -99,6 +202,12 @@ func (a *App) filtered() []git.Commit {
 	if !a.logFilterActive() {
 		return commits
 	}
+	if results := a.filterResults.Get(); results != nil {
+		return results
+	}
+	// Query still in flight (or headless without a run yet): the
+	// loaded page filtered in memory is the interim view, replaced
+	// by full-history results when they land.
 	return filterCommits(commits, a.branchList.Peek(), logFilter{
 		query:  strings.TrimSpace(a.logQuery.Peek()),
 		branch: a.logBranch.Peek(),
@@ -216,8 +325,8 @@ func (a *App) logToolbar() {
 			Style(s.Width(220))
 		ui.Show(a.logFilterActive, func() {
 			ui.Text(func() string {
-				return fmt.Sprintf("%d of %d commits",
-					len(a.filtered()), len(a.commits.Get()))
+				return fmt.Sprintf("%d matches in full history",
+					len(a.filtered()))
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent), oneLine)
 			ui.Button("Clear filters").Key("log-clear-filters").
 				Label("Clear filters").OnClick(a.clearLogFilter)
