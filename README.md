@@ -28,20 +28,24 @@ the product definition, not a reference.
 
 ## Status
 
-Early scaffold. What exists today:
+Early, read-only. What exists today:
 
-- `cmd/headlane` — app entry point.
-- `internal/ui` — the main page, migrated from a one-screen spike
-  (10,000-row virtualized Log table, project tree, Changes outline,
-  diff, draggable splits). It still runs on fake data.
+- `cmd/headlane` — app entry point: `headlane [repository-path]`,
+  current directory by default.
+- `internal/ui` — the main page wired to a real repository: Log with
+  branch labels, Commit panel with real Changes/Unversioned lists,
+  project tree with status badges, and the selected commit's files
+  and diff in the inspector. Opening a non-repository or an empty
+  repository shows that state plainly; there is no placeholder data.
+  Commit/stage/push controls are present but disabled until those
+  operations are wired.
 - `internal/git` — read-only engine: open a repository, read Log,
-  status and branches through the system git CLI, with tests against
-  a real repository.
+  status, branches, a commit's files and file contents through the
+  system git CLI, with tests against real repositories.
 - `resources/` — app icons, light and dark.
 
-Next: wire the main page to `internal/git` so it opens a real
-repository, then work through the Rebased operation list
-(commit/stash, branch operations, merge tool, interactive rebase).
+Next: work through the Rebased operation list (commit/stash, branch
+operations, merge tool, interactive rebase).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look. That check comes before any release claim.
@@ -51,7 +55,8 @@ look. That check comes before any release claim.
 Needs Go 1.27.3+ and `git` on PATH.
 
 ```sh
-go run ./cmd/headlane   # run the app (fake data for now)
+go run ./cmd/headlane ~/src/your-repo   # open a real repository
+go run ./cmd/headlane                   # or the current directory
 go test ./...           # headless tests, no window
 go vet ./...
 ```

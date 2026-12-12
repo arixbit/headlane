@@ -86,14 +86,20 @@ type Commit struct {
 	Hash    string
 	Short   string
 	Subject string
-	Author  string
-	Date    time.Time
+	// Body is the commit message body, "" when there is none.
+	Body   string
+	Author string
+	Date   time.Time
+	// Parents are full hashes, first parent first; empty for a root commit.
 	Parents []string
+	// Refs is git's decoration ("HEAD -> main, tag: v1"), "" when undecorated.
+	Refs string
 }
 
 // logFormat uses NUL between fields and RS between records so subjects
-// containing any printable separator still parse.
-const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x1e"
+// and bodies containing any printable separator still parse. Body goes
+// last because it is the only multi-line field.
+const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%D%x00%b%x1e"
 
 // Log returns up to limit commits reachable from HEAD, newest first.
 // A limit <= 0 means no limit. An empty repository returns no commits.
@@ -121,7 +127,7 @@ func ParseLog(out []byte) ([]Commit, error) {
 			continue
 		}
 		fields := strings.Split(record, "\x00")
-		if len(fields) != 6 {
+		if len(fields) != 8 {
 			return nil, fmt.Errorf("git log: malformed record %q", record)
 		}
 		date, err := time.Parse(time.RFC3339, fields[4])
@@ -134,7 +140,8 @@ func ParseLog(out []byte) ([]Commit, error) {
 		}
 		commits = append(commits, Commit{
 			Hash: fields[0], Short: fields[1], Subject: fields[2],
-			Author: fields[3], Date: date, Parents: parents,
+			Body:   strings.TrimRight(fields[7], "\n"),
+			Author: fields[3], Date: date, Parents: parents, Refs: fields[6],
 		})
 	}
 	return commits, nil
@@ -153,6 +160,20 @@ type Change struct {
 
 // Untracked reports whether the file is not tracked by Git.
 func (c Change) Untracked() bool { return c.Index == '?' && c.Worktree == '?' }
+
+// Staged reports whether the change has a staged (index) part.
+func (c Change) Staged() bool {
+	return c.Index != ' ' && c.Index != '?' && c.Index != 0
+}
+
+// Code is the one-letter badge for the change: the worktree code when
+// there is one, else the index code ('?' for untracked).
+func (c Change) Code() byte {
+	if c.Worktree != ' ' && c.Worktree != 0 {
+		return c.Worktree
+	}
+	return c.Index
+}
 
 // Status returns the working tree changes, in git's own order.
 func (r *Repo) Status(ctx context.Context) ([]Change, error) {

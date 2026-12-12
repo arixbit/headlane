@@ -10,8 +10,8 @@ import (
 )
 
 func TestParseLog(t *testing.T) {
-	out := []byte("abc123\x00abc\x00feat: a subject | with separators\x00alice\x002026-12-12T10:00:00+08:00\x00def456 789aaa\x1e\n" +
-		"def456\x00def\x00root commit\x00bob\x002026-12-11T09:00:00+08:00\x00\x1e\n")
+	out := []byte("abc123\x00abc\x00feat: a subject | with separators\x00alice\x002026-12-12T10:00:00+08:00\x00def456 789aaa\x00HEAD -> main, tag: v1\x00body line\nsecond line\n\x1e\n" +
+		"def456\x00def\x00root commit\x00bob\x002026-12-11T09:00:00+08:00\x00\x00\x00\x1e\n")
 	commits, err := ParseLog(out)
 	if err != nil {
 		t.Fatal(err)
@@ -21,6 +21,9 @@ func TestParseLog(t *testing.T) {
 	}
 	if commits[0].Subject != "feat: a subject | with separators" || len(commits[0].Parents) != 2 {
 		t.Fatalf("first commit parsed wrong: %+v", commits[0])
+	}
+	if commits[0].Refs != "HEAD -> main, tag: v1" || commits[0].Body != "body line\nsecond line" {
+		t.Fatalf("refs/body parsed wrong: %+v", commits[0])
 	}
 	if len(commits[1].Parents) != 0 {
 		t.Fatalf("root commit should have no parents: %+v", commits[1])
