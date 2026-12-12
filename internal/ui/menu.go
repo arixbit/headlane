@@ -1,0 +1,336 @@
+package mainpage
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+
+	"github.com/arixbit/headlane/internal/git"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// The native menu bar and keyboard shortcuts, Rebased/IntelliJ
+// shape: File (Open…/Clone…/Open Recent/Settings…), Edit, Git
+// (the operations that used to be scattered across panel
+// buttons), View, Window, Help. MyGo beta.11 has a real menu bar
+// (App.SetMenu, menu bar on macOS, window menu elsewhere) with
+// accelerators and SetEnabled, and ui.Shortcut for in-window
+// keys — both are used: accelerators label the menu items, and
+// the same bindings register in the window so they work whether
+// or not the platform routes menu accelerators first. Every
+// action guards itself the way its button does, so a shortcut
+// can never do what a disabled button would not.
+//
+// Shortcut source: JetBrains IntelliJ Git documentation,
+// "Main version control shortcuts" and the commit page
+// (2026-12-12): Commit Ctrl+K, Commit and Push Ctrl+Alt+K,
+// Update Project Ctrl+T, Push Ctrl+Shift+K, Rollback
+// Ctrl+Alt+Z, VCS Operations Popup Alt+`, Show Version Control
+// Alt+9, Show Commit Alt+0, Settings Ctrl+Alt+S (⌘, on macOS
+// keymap). Ctrl here is CmdOrCtrl: ⌘ on macOS, Ctrl elsewhere,
+// matching the macOS keymap's ⌘K/⌘T/⌘⇧K. Open… ⌘O/Ctrl+O is
+// the platform File convention IntelliJ also uses on macOS.
+
+// notifyMenu asks main to rebuild the native menu when
+// enablement or recents actually changed — load() runs on every
+// watcher refresh, and reinstalling the menu bar each time
+// would flicker it on macOS. Nil callback in headless tests.
+func (a *App) notifyMenu() {
+	if a.OnMenuChanged == nil {
+		return
+	}
+	commitOK, _ := a.commitState()
+	state := fmt.Sprintf("%v|%v|%v|%v|%v|%d|%d|%d|%s",
+		a.opened.Peek(), a.busy.Peek(), a.cloneBusy.Peek(), commitOK,
+		a.opState.Peek(), a.conflictCount(),
+		len(a.tracked.Peek())+len(a.untracked.Peek()),
+		len(a.rollbackTargetsForMenu()), a.recentsFingerprint())
+	if state == a.menuState {
+		return
+	}
+	a.menuState = state
+	a.OnMenuChanged()
+}
+
+func (a *App) recentsFingerprint() string {
+	var b strings.Builder
+	for _, r := range a.settings.RecentProjects {
+		b.WriteString(r.Path)
+		b.WriteByte(0)
+	}
+	return b.String()
+}
+
+// menuItem builds one native menu item wired to action.
+func menuItem(id, label, accelerator string, enabled bool, action func()) *mygo.MenuItem {
+	item := &mygo.MenuItem{
+		ID: id, Label: label, Accelerator: accelerator, Disabled: !enabled,
+	}
+	if action != nil {
+		item.Click = func(*mygo.MenuItem, *mygo.Window) { action() }
+	}
+	return item
+}
+
+// Menu builds the application menu bar from current state. Main
+// installs it with App.SetMenu and rebuilds it on OnMenuChanged.
+func (a *App) Menu() *mygo.Menu {
+	opened := a.opened.Peek()
+	idle := opened && !a.busy.Peek() && !a.cloneBusy.Peek()
+	commitOK, _ := a.commitState()
+	settingsAccel := "CmdOrCtrl+Alt+S"
+	if runtime.GOOS == "darwin" {
+		settingsAccel = "CmdOrCtrl+,"
+	}
+
+	recentItems := []*mygo.MenuItem{}
+	for _, r := range a.settings.RecentProjects {
+		r := r
+		recentItems = append(recentItems, menuItem(
+			"recent:"+r.Path, r.Name+" — "+r.Path, "",
+			!a.busy.Peek() && !recentMissing(r),
+			func() { a.openProjectPath(r.Path) }))
+	}
+	if len(recentItems) == 0 {
+		recentItems = append(recentItems,
+			menuItem("recent:none", "No Recent Projects", "", false, nil))
+	} else {
+		recentItems = append(recentItems, mygo.Separator(),
+			menuItem("recent:clear", "Clear Recent Projects", "", true,
+				func() {
+					a.settings.RecentProjects = nil
+					a.recents.Set(nil)
+					a.recordedRoot = ""
+					if file := settingsFile(); file != "" {
+						_ = a.settings.SaveTo(file)
+					}
+					a.notifyMenu()
+				}))
+	}
+
+	conflicts := a.conflictCount() > 0 || a.opState.Peek() != ""
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu},
+		{Label: "File", Submenu: []*mygo.MenuItem{
+			menuItem("file:open", "Open…", "CmdOrCtrl+O",
+				!a.busy.Peek() && !a.cloneBusy.Peek(), a.openOpenDialog),
+			menuItem("file:clone", "Clone…", "",
+				!a.busy.Peek() && !a.cloneBusy.Peek(), a.openCloneDialog),
+			{Label: "Open Recent", Submenu: recentItems},
+			mygo.Separator(),
+			menuItem("file:settings", "Settings…", settingsAccel, true,
+				a.openSettings),
+			mygo.Separator(),
+			{Role: mygo.RoleClose},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Label: "Git", Submenu: []*mygo.MenuItem{
+			menuItem("git:commit", "Commit…", "CmdOrCtrl+K",
+				opened, a.focusCommitMessage),
+			menuItem("git:commit-push", "Commit and Push…", "CmdOrCtrl+Alt+K",
+				commitOK, a.doCommitAndPush),
+			mygo.Separator(),
+			menuItem("git:update", "Update Project…", "CmdOrCtrl+T",
+				idle, a.openUpdate),
+			menuItem("git:push", "Push…", "CmdOrCtrl+Shift+K",
+				idle, a.openPush),
+			menuItem("git:fetch", "Fetch", "", idle, a.doFetch),
+			mygo.Separator(),
+			menuItem("git:branches", "Branches…", "", idle,
+				func() { a.branchesOpen.Set(true) }),
+			menuItem("git:new-branch", "New Branch…", "", idle,
+				func() { a.openNewBranch("") }),
+			mygo.Separator(),
+			menuItem("git:stash", "Stash Changes…", "",
+				idle && a.opState.Peek() == "" && a.conflictCount() == 0 &&
+					len(a.tracked.Peek())+len(a.untracked.Peek()) > 0,
+				a.openStash),
+			menuItem("git:unstash", "Unstash Changes…", "", idle,
+				a.openUnstash),
+			mygo.Separator(),
+			menuItem("git:rollback", "Rollback…", "CmdOrCtrl+Alt+Z",
+				idle && len(a.rollbackTargetsForMenu()) > 0,
+				a.rollbackFromMenu),
+			menuItem("git:resolve", "Resolve Conflicts…", "",
+				idle && conflicts, a.openConflicts),
+			mygo.Separator(),
+			menuItem("git:remote", "Define Remote…", "", idle,
+				func() { a.openDefineRemote(false) }),
+			mygo.Separator(),
+			menuItem("git:ops", "Git Operations Popup…", "Alt+`",
+				true, func() { a.opsOpen.Set(true) }),
+		}},
+		{Label: "View", Submenu: []*mygo.MenuItem{
+			menuItem("view:search", "Search Commits", "CmdOrCtrl+F",
+				opened, a.focusLogSearch),
+			menuItem("view:log", "Show Log", "Alt+9", opened,
+				a.focusLogSearch),
+			menuItem("view:commit", "Show Commit Window", "Alt+0",
+				opened, a.focusCommitMessage),
+			mygo.Separator(),
+			menuItem("view:refresh", "Refresh", "", idle, a.load),
+		}},
+		{Role: mygo.RoleWindowMenu},
+		{Label: "Help", Submenu: []*mygo.MenuItem{
+			menuItem("help:shortcuts", "Keyboard Shortcuts…", "", true,
+				func() { a.shortcutsOpen.Set(true) }),
+		}},
+	})
+}
+
+// focusCommitMessage is Commit… (Ctrl/⌘K) and Show Commit
+// Window (Alt+0): the Commit panel is always visible in
+// Headlane's layout, so invoking Commit focuses its message
+// field — IntelliJ opens/selects the commit tool window the
+// same way; it does not commit blind.
+func (a *App) focusCommitMessage() {
+	if a.msgEl != nil {
+		a.msgEl.Focus()
+	}
+}
+
+// rollbackTargetsForMenu is what Rollback… acts on from the
+// menu/shortcut: the Changes multi-selection, else the selected
+// changed file, else nothing.
+func (a *App) rollbackTargetsForMenu() []git.Change {
+	paths := a.wdMany.PeekKeys()
+	if len(paths) == 0 && a.wdSelected.Peek() != "" {
+		paths = []string{a.wdSelected.Peek()}
+	}
+	var targets []git.Change
+	for _, path := range paths {
+		if c, ok := a.changeFor(path); ok {
+			targets = append(targets, c)
+		}
+	}
+	return targets
+}
+
+func (a *App) rollbackFromMenu() {
+	if targets := a.rollbackTargetsForMenu(); len(targets) > 0 &&
+		a.opened.Peek() && !a.busy.Peek() {
+		a.openRollback(targets)
+	}
+}
+
+// registerShortcuts binds the IntelliJ VCS shortcuts in-window.
+// Menu accelerators carry the same bindings for the menu bar;
+// actions guard themselves, so double delivery is harmless
+// (dialogs open once, operations check busy/commit state).
+func (a *App) registerShortcuts() {
+	ui.Shortcut(ui.Cmd, ui.KeyF, a.focusLogSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyK, a.focusCommitMessage)
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyK, func() {
+		if ok, _ := a.commitState(); ok {
+			a.doCommitAndPush()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyT, func() {
+		if a.opened.Peek() && !a.busy.Peek() {
+			a.openUpdate()
+		}
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyK, func() {
+		if a.opened.Peek() && !a.busy.Peek() {
+			a.openPush()
+		}
+	})
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyZ, a.rollbackFromMenu)
+	ui.Shortcut(ui.Alt, ui.KeyBackquote, func() { a.opsOpen.Set(true) })
+	ui.Shortcut(ui.Alt, ui.Key9, a.focusLogSearch)
+	ui.Shortcut(ui.Alt, ui.Key0, a.focusCommitMessage)
+	ui.Shortcut(ui.Cmd, ui.KeyO, a.openOpenDialog)
+	if runtime.GOOS == "darwin" {
+		ui.Shortcut(ui.Cmd, ui.KeyComma, a.openSettings)
+	} else {
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyS, a.openSettings)
+	}
+}
+
+// shortcutHelp is the Help > Keyboard Shortcuts list: action,
+// binding as IntelliJ documents it (Ctrl = ⌘ on macOS).
+var shortcutHelp = [][2]string{
+	{"Git Operations Popup…", "Alt+`"},
+	{"Commit…", "Ctrl/⌘+K"},
+	{"Commit and Push…", "Ctrl/⌘+Alt+K"},
+	{"Update Project…", "Ctrl/⌘+T"},
+	{"Push…", "Ctrl/⌘+Shift+K"},
+	{"Rollback…", "Ctrl/⌘+Alt+Z"},
+	{"Show Log", "Alt+9"},
+	{"Show Commit Window", "Alt+0"},
+	{"Search Commits", "Ctrl/⌘+F"},
+	{"Open…", "Ctrl/⌘+O"},
+	{"Settings…", "Ctrl+Alt+S (⌘, on macOS)"},
+}
+
+// menuDialogs hosts the Git Operations popup and shortcut help.
+func (a *App) menuDialogs() {
+	ui.Dialog(a.opsOpen, func(panel ui.Element) {
+		panel.Style(s.Width(420))
+		ui.Text("Git Operations").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		opened := func() bool { return a.opened.Get() && !a.busy.Get() }
+		ops := []struct {
+			label   string
+			enabled func() bool
+			run     func()
+		}{
+			{"Commit…", func() bool { return a.opened.Get() }, a.focusCommitMessage},
+			{"Commit and Push…", func() bool {
+				ok, _ := a.commitState()
+				return ok
+			}, a.doCommitAndPush},
+			{"Update Project…", opened, a.openUpdate},
+			{"Push…", opened, a.openPush},
+			{"Fetch", opened, a.doFetch},
+			{"Branches…", opened, func() { a.branchesOpen.Set(true) }},
+			{"New Branch…", opened, func() { a.openNewBranch("") }},
+			{"Stash Changes…", opened, a.openStash},
+			{"Unstash Changes…", opened, a.openUnstash},
+			{"Rollback…", func() bool {
+				return opened() && len(a.rollbackTargetsForMenu()) > 0
+			}, a.rollbackFromMenu},
+			{"Resolve Conflicts…", func() bool {
+				return opened() &&
+					(a.conflictCount() > 0 || a.opState.Get() != "")
+			}, a.openConflicts},
+			{"Define Remote…", opened, func() { a.openDefineRemote(false) }},
+			{"Open…", func() bool { return !a.busy.Get() }, a.openOpenDialog},
+			{"Clone…", func() bool { return !a.busy.Get() }, a.openCloneDialog},
+		}
+		for _, op := range ops {
+			op := op
+			ui.Button(op.label).Key("ops-" + op.label).Label(op.label).
+				Disabled(func() bool { return !op.enabled() }).
+				OnClick(func() {
+					a.opsOpen.Set(false)
+					op.run()
+				})
+		}
+		ui.Row().Style(s.Justify(s.End)).Children(func() {
+			ui.Button("Close").Key("ops-close").
+				OnClick(func() { a.opsOpen.Set(false) })
+		})
+	})
+
+	ui.Dialog(a.shortcutsOpen, func(panel ui.Element) {
+		panel.Style(s.Width(480))
+		ui.Text("Keyboard Shortcuts").
+			Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text("IntelliJ defaults (JetBrains Git documentation). "+
+			"Ctrl is ⌘ on macOS.").
+			Style(s.FontSize(11), muted)
+		for _, row := range shortcutHelp {
+			row := row
+			ui.Row().Style(s.Gap(12)).Children(func() {
+				ui.Text(row[0]).Style(s.FontSize(12), s.Grow(1))
+				ui.Text(row[1]).Style(s.FontSize(12), muted, oneLine)
+			})
+		}
+		ui.Row().Style(s.Justify(s.End)).Children(func() {
+			ui.PrimaryButton("Close").Key("shortcuts-close").
+				OnClick(func() { a.shortcutsOpen.Set(false) })
+		})
+	})
+}

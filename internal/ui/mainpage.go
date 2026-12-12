@@ -263,6 +263,35 @@ type App struct {
 	deleteRemoteOpen   *ui.Signal[bool]
 	deleteRemoteTarget git.RemoteBranch
 
+	// Projects: welcome screen, Open/Clone dialogs, recents
+	// (projects.go) and the native menu + shortcuts (menu.go).
+	recents       *ui.Signal[[]config.RecentProject]
+	recordedRoot  string // root already recorded in recents
+	openOpen      *ui.Signal[bool]
+	openPath      *ui.Signal[string]
+	initOpen      *ui.Signal[bool]
+	initPath      string
+	cloneOpen     *ui.Signal[bool]
+	cloneURL      *ui.Signal[string]
+	cloneDir      *ui.Signal[string]
+	cloneName     *ui.Signal[string]
+	cloneBranch   *ui.Signal[string]
+	cloneShallow  *ui.Signal[bool]
+	cloneDepth    *ui.Signal[string]
+	cloneBusy     *ui.Signal[bool]
+	cloneProgress *ui.Signal[string]
+	cloneCancel   context.CancelFunc
+	shortcutsOpen *ui.Signal[bool]
+	opsOpen       *ui.Signal[bool]
+	msgEl         *ui.TextAreaElement
+	// pickFolder is the native directory picker, injected so
+	// headless tests can drive Browse… without a window.
+	pickFolder func(title string) (string, error)
+	// OnMenuChanged, set by main, rebuilds the native menu bar
+	// when enablement or recents change.
+	OnMenuChanged func()
+	menuState     string // fingerprint of last notified menu state
+
 	diff *editor.DiffState
 
 	// Commit-panel single-file diff, partial staging, Rollback
@@ -314,10 +343,12 @@ type App struct {
 }
 
 // NewApp opens the repository at dir (a working tree or any directory
-// inside one) and loads its data. A failure to open — not a git
-// repository, git missing — is kept as an error message for the view;
-// the app still starts and shows it instead of crashing or falling
-// back to fake data.
+// inside one) and loads its data. An empty dir is the welcome
+// screen — recents, Open…, Clone… — as IntelliJ starts with no
+// project. A failure to open — not a git repository, git missing
+// — is kept as an error message over that same welcome screen;
+// the app still starts instead of crashing or falling back to
+// fake data.
 func NewApp(dir string) *App {
 	a := &App{
 		dir:             dir,
@@ -481,6 +512,22 @@ func NewApp(dir string) *App {
 		rollbackDeleteUntracked: ui.NewSignal(false),
 		rollbackList:            ui.NewSignalFunc[[]git.Change](nil, nil),
 		discardHunkOpen:         ui.NewSignal(false),
+		recents:                 ui.NewSignalFunc[[]config.RecentProject](nil, nil),
+		openOpen:                ui.NewSignal(false),
+		openPath:                ui.NewSignal(""),
+		initOpen:                ui.NewSignal(false),
+		cloneOpen:               ui.NewSignal(false),
+		cloneURL:                ui.NewSignal(""),
+		cloneDir:                ui.NewSignal(""),
+		cloneName:               ui.NewSignal(""),
+		cloneBranch:             ui.NewSignal(""),
+		cloneShallow:            ui.NewSignal(false),
+		cloneDepth:              ui.NewSignal("1"),
+		cloneBusy:               ui.NewSignal(false),
+		cloneProgress:           ui.NewSignal(""),
+		shortcutsOpen:           ui.NewSignal(false),
+		opsOpen:                 ui.NewSignal(false),
+		pickFolder:              nativePickFolder,
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -502,7 +549,17 @@ func NewApp(dir string) *App {
 		},
 	}
 	a.loadSettings()
-	a.load()
+	a.recents.Set(a.settings.RecentProjects)
+	if dir != "" {
+		a.load()
+		if !a.opened.Peek() {
+			a.offerInit(dir)
+		}
+	} else {
+		a.project.Set("Headlane")
+		a.rootPath.Set("")
+		a.branchLabel.Set("")
+	}
 	return a
 }
 
@@ -643,6 +700,8 @@ func (a *App) load() {
 		a.runFilterSearch()
 	}
 	a.startWatcher()
+	a.recordRecent(repo.Root)
+	a.notifyMenu()
 }
 
 // loadMoreLog appends the next page of branch history. Lanes are
@@ -800,8 +859,10 @@ func (a *App) runOp(name string, timeout time.Duration,
 	}
 	a.busy.Set(true)
 	a.opStatus.Set(name + "…")
+	a.notifyMenu()
 	finish := func(result opResult, err error) {
 		a.busy.Set(false)
+		defer a.notifyMenu()
 		if result.statusOnly {
 			a.refreshStatus()
 		} else {
@@ -1148,7 +1209,7 @@ func (a *App) View() {
 	// Write operations finish on goroutines; Post is how their
 	// completion (reload, banner, re-enable) returns to this thread.
 	a.post = ui.Current().Post
-	ui.Shortcut(ui.Cmd, ui.KeyF, a.focusLogSearch)
+	a.registerShortcuts()
 	a.writeClipboard = ui.Current().WriteClipboardThen
 	ui.Current().SetTheme(ui.DarkTheme())
 	// Selection drives the inspector: commit -> its files, file -> diff.
@@ -1224,13 +1285,21 @@ func (a *App) View() {
 		a.remoteDialogs()
 		a.changesDialogs()
 		a.fileViewDialogs()
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-			a.activityRail()
-			ui.Split(a.leftW, a.leftColumn, func() {
-				ui.SplitPercent(a.rightPct, a.logPanel, a.inspector).
-					Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 300}).Style(fill)
-			}).Limits(ui.SplitLimits{FirstMin: 300, FirstMax: 640}).
-				Style(s.Grow(1), s.Height(s.Fill))
+		a.projectDialogs()
+		a.menuDialogs()
+		// No repository open is the welcome screen (recents,
+		// Open…, Clone…), not an empty main page behind an
+		// error banner.
+		ui.Show(func() bool { return !a.opened.Get() }, a.welcomePanel)
+		ui.Show(a.opened.Get, func() {
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+				a.activityRail()
+				ui.Split(a.leftW, a.leftColumn, func() {
+					ui.SplitPercent(a.rightPct, a.logPanel, a.inspector).
+						Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 300}).Style(fill)
+				}).Limits(ui.SplitLimits{FirstMin: 300, FirstMax: 640}).
+					Style(s.Grow(1), s.Height(s.Fill))
+			})
 		})
 		a.statusBar()
 	})
@@ -1256,7 +1325,8 @@ func (a *App) topBar() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Button(func() string { return a.project.Get() + " ▾" }).Key("project").
-			Label(func() string { return "Project " + a.project.Get() })
+			Label(func() string { return "Project " + a.project.Get() }).
+			PopoverMenuButton(a.projectMenu, ui.PopoverMenuButtonOptions{})
 		ui.Button("↙").Key("update").Label("Update Project").
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
 		ui.Button("↗").Key("push").Label("Push").
@@ -1400,7 +1470,8 @@ func (a *App) commitPanel() {
 				})
 			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
 			Label("Unversioned files").Style(s.Height(72), s.Width(s.Fill))
-		ui.TextArea(a.msg).Placeholder("Commit message").Label("Commit message").
+		a.msgEl = ui.TextArea(a.msg)
+		a.msgEl.Placeholder("Commit message").Label("Commit message").
 			Style(s.Height(72), s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.PrimaryButton("Commit").Key("commit").

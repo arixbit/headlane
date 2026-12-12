@@ -27,23 +27,42 @@ const (
 	UpdateRebase = "rebase"
 )
 
+// RecentProject is one entry of the recent-projects list the
+// welcome screen and File > Open Recent show, IntelliJ shape:
+// display name, repository root path, and when it was last
+// opened (Unix seconds). A path that no longer exists stays in
+// the list, marked missing by the UI, until the user removes it —
+// IntelliJ greys such entries rather than silently forgetting a
+// project on an unmounted volume.
+type RecentProject struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	LastOpened int64  `json:"lastOpened"`
+}
+
+// MaxRecents bounds the recent-projects list.
+const MaxRecents = 12
+
 // Settings is the persisted configuration. UpdateMethod is
 // UpdateMerge or UpdateRebase. ProtectedBranches names branches
 // that destructive operations (force push, delete, reset, rebase
 // of the branch itself) must refuse or confirm extra hard, as in
 // IntelliJ: each entry is an exact branch name or a glob pattern
-// containing * or ? (see IsProtected).
+// containing * or ? (see IsProtected). RecentProjects is most
+// recent first.
 type Settings struct {
-	UpdateMethod      string   `json:"updateMethod"`
-	ProtectedBranches []string `json:"protectedBranches"`
+	UpdateMethod      string          `json:"updateMethod"`
+	ProtectedBranches []string        `json:"protectedBranches"`
+	RecentProjects    []RecentProject `json:"recentProjects"`
 }
 
 // Default is the settings a fresh install starts with: update by
-// merge (IntelliJ's default), no protected branches.
+// merge (IntelliJ's default), no protected branches, no recents.
 func Default() Settings {
 	return Settings{
 		UpdateMethod:      UpdateMerge,
 		ProtectedBranches: []string{},
+		RecentProjects:    []RecentProject{},
 	}
 }
 
@@ -169,7 +188,63 @@ func (s Settings) Normalized() Settings {
 		seen[branch] = true
 		protected = append(protected, branch)
 	}
-	return Settings{UpdateMethod: method, ProtectedBranches: protected}
+	recents := make([]RecentProject, 0, len(s.RecentProjects))
+	seenPath := make(map[string]bool, len(s.RecentProjects))
+	for _, r := range s.RecentProjects {
+		r.Path = strings.TrimSpace(r.Path)
+		r.Name = strings.TrimSpace(r.Name)
+		if r.Path == "" || seenPath[r.Path] {
+			continue
+		}
+		if r.Name == "" {
+			r.Name = filepath.Base(r.Path)
+		}
+		seenPath[r.Path] = true
+		recents = append(recents, r)
+		if len(recents) == MaxRecents {
+			break
+		}
+	}
+	return Settings{
+		UpdateMethod: method, ProtectedBranches: protected,
+		RecentProjects: recents,
+	}
+}
+
+// TouchRecent records path as the most recently opened project,
+// moving an existing entry to the front instead of duplicating
+// it, and trims the list to MaxRecents. now is Unix seconds.
+func (s *Settings) TouchRecent(path, name string, now int64) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		name = filepath.Base(path)
+	}
+	kept := s.RecentProjects[:0]
+	for _, r := range s.RecentProjects {
+		if r.Path != path {
+			kept = append(kept, r)
+		}
+	}
+	s.RecentProjects = append(
+		[]RecentProject{{Name: name, Path: path, LastOpened: now}}, kept...)
+	*s = s.Normalized()
+}
+
+// RemoveRecent drops path from the recent-projects list (the
+// welcome screen's remove action and File > Open Recent's
+// per-entry removal). Removing an absent path is a no-op.
+func (s *Settings) RemoveRecent(path string) {
+	kept := s.RecentProjects[:0]
+	for _, r := range s.RecentProjects {
+		if r.Path != path {
+			kept = append(kept, r)
+		}
+	}
+	s.RecentProjects = kept
+	*s = s.Normalized()
 }
 
 // IsProtected reports whether branch is protected: an exact match

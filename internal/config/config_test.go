@@ -38,6 +38,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	want := Settings{
 		UpdateMethod:      UpdateRebase,
 		ProtectedBranches: []string{"main", "release/*"},
+		RecentProjects:    []RecentProject{},
 	}
 	if err := want.SaveTo(path); err != nil {
 		t.Fatal(err)
@@ -94,7 +95,7 @@ func TestLoadInvalidValuesNormalized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main", "dev"}}
+	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main", "dev"}, RecentProjects: []RecentProject{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("invalid values = %+v, want %+v", got, want)
 	}
@@ -132,7 +133,7 @@ func TestSaveCreatesDirsAndIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main"}}
+	want := Settings{UpdateMethod: UpdateMerge, ProtectedBranches: []string{"main"}, RecentProjects: []RecentProject{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("saved = %+v, want %+v", got, want)
 	}
@@ -180,5 +181,59 @@ func TestIsProtected(t *testing.T) {
 	}
 	if Default().IsProtected("main") {
 		t.Error("defaults protect nothing")
+	}
+}
+
+func TestRecentsTouchRemoveAndCap(t *testing.T) {
+	s := Default()
+	s.TouchRecent("/tmp/a", "a", 100)
+	s.TouchRecent("/tmp/b", "", 200)
+	s.TouchRecent("/tmp/a", "a2", 300) // moves to front, no duplicate
+	if len(s.RecentProjects) != 2 ||
+		s.RecentProjects[0].Path != "/tmp/a" ||
+		s.RecentProjects[0].Name != "a2" ||
+		s.RecentProjects[0].LastOpened != 300 ||
+		s.RecentProjects[1].Name != "b" {
+		t.Fatalf("recents = %+v", s.RecentProjects)
+	}
+	s.RemoveRecent("/tmp/a")
+	s.RemoveRecent("/tmp/absent")
+	if len(s.RecentProjects) != 1 || s.RecentProjects[0].Path != "/tmp/b" {
+		t.Fatalf("after remove = %+v", s.RecentProjects)
+	}
+	for i := 0; i < MaxRecents+5; i++ {
+		s.TouchRecent("/tmp/p"+strings.Repeat("x", i+1), "", int64(i))
+	}
+	if len(s.RecentProjects) != MaxRecents {
+		t.Fatalf("cap: %d recents, want %d", len(s.RecentProjects), MaxRecents)
+	}
+}
+
+func TestRecentsRoundTripAndNormalize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	want := Default()
+	want.TouchRecent("/tmp/repo", "repo", 12345)
+	if err := want.SaveTo(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.RecentProjects, want.RecentProjects) {
+		t.Fatalf("round trip recents = %+v, want %+v",
+			got.RecentProjects, want.RecentProjects)
+	}
+	// Hand-edited junk normalizes: empties and duplicates drop,
+	// a missing name derives from the path.
+	junk := Settings{RecentProjects: []RecentProject{
+		{Path: "  "}, {Path: "/tmp/x"}, {Path: "/tmp/x", Name: "dup"},
+	}}
+	n := junk.Normalized()
+	if len(n.RecentProjects) != 1 || n.RecentProjects[0].Name != "x" {
+		t.Fatalf("normalized = %+v", n.RecentProjects)
+	}
+	if Default().RecentProjects == nil {
+		t.Fatal("Default recents nil; JSON would be null")
 	}
 }

@@ -30,8 +30,12 @@ the product definition, not a reference.
 
 Early. What exists today:
 
-- `cmd/headlane` — app entry point: `headlane [repository-path]`,
-  current directory by default.
+- `cmd/headlane` — app entry point: `headlane [repository-path]`;
+  no argument shows the welcome screen (recent projects, Open…,
+  Clone…). The native menu bar (File/Edit/Git/View/Window/Help)
+  and IntelliJ VCS shortcuts (⌘/Ctrl+K commit, +T update,
+  +Shift+K push, Alt+` operations popup, …) are wired in
+  `internal/ui/menu.go`.
 - `internal/ui` — the main page wired to a real repository: Log with
   branch labels, Commit panel with real Changes/Unversioned lists,
   project tree with status badges, and the selected commit's files
@@ -163,7 +167,8 @@ Early. What exists today:
   repositories and a
   bare remote.
 - `internal/config` — persisted settings (update-method default,
-  protected branches) as JSON in the OS config directory; missing
+  protected branches, recent projects) as JSON in the OS config
+  directory; missing
   or corrupt means defaults, saving is atomic.
 - `resources/` — app icons, light and dark (SVG in the repo; the
   PNGs are not pushed yet).
@@ -171,10 +176,10 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-40 are implemented (headless-tested, Mac-unverified), 22 are shallow
-(line-level staging, blame options and editable diff among
-them), and 50 are missing — including changelists/shelve and
-clone/open/recent projects.
+44 are implemented (headless-tested, Mac-unverified), 24 are shallow
+(line-level staging, blame options, shallow clone and the
+shortcut set among them), and 44 are missing — including
+changelists/shelve.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -186,7 +191,8 @@ Settings/Define Remote/Delete Remote Branch dialog feel, watcher
 behavior on macOS (kqueue), Load-more paging feel, local-changes
 diff panel and hunk buttons, gutter line-selection drag, Rollback
 dialog and row context menus, file viewer/annotate/history
-panels and annotation clicks. That
+panels and annotation clicks, welcome screen, Open/Clone dialogs
+and folder picker, menu bar and shortcut feel. That
 check comes before any release claim.
 
 ## Build and run
@@ -195,7 +201,7 @@ Needs Go 1.27.3+ and `git` on PATH.
 
 ```sh
 go run ./cmd/headlane ~/src/your-repo   # open a real repository
-go run ./cmd/headlane                   # or the current directory
+go run ./cmd/headlane                   # welcome: recents, Open…, Clone…
 go test ./...           # headless tests, no window
 go vet ./...
 ```

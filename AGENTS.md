@@ -80,7 +80,7 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   merge/rebase remembered for the session, dirty trees are warned
   about and refused by git verbatim — never silently stashed.
   Push-rejected auto-update is not done.) (Stash/Unstash are done: Commit-panel header entry points
-  — no Git menu exists yet — Stash Changes… with message / Keep
+  Stash Changes… with message / Keep
   index / Include untracked, Unstash Changes… with stack list,
   files preview, Pop / Reinstate index / As new branch /
   Drop… / Clear… confirms; conflicting pop keeps the entry and
@@ -141,4 +141,24 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   refreshes worktree views. MyGo beta.11 editor gutter has no text
   column, so annotate is a line list (no syntax highlighting,
   long lines truncate) — the plain viewer keeps the editor.
+- Clone/Open/Recent + Git menu + shortcuts are done: no-arg launch
+  is the welcome screen (recents persisted in settings.json, cap
+  12, missing entries greyed with remove, File > Open Recent,
+  top-bar project menu); Open… dialog (path + native folder
+  picker via MyGo Dialog.Open Directory, injectable for tests)
+  with Create Git Repository offer for plain folders; Clone…
+  dialog (URL/parent/name/branch/shallow+depth, streamed
+  progress, cancel cleans the partial destination, URL flag
+  injection refused, non-empty destination refused, credentials
+  via system helper/SSH with GIT_TERMINAL_PROMPT=0). Switching
+  projects resets all per-repo state (selection/draft/filters/
+  compare/file views/watcher/dialogs). Native menu bar
+  File/Edit/Git/View/Window/Help via MyGo App.SetMenu, rebuilt
+  on state fingerprint change; IntelliJ VCS shortcuts
+  (CmdOrCtrl+K/+Alt+K/+T/+Shift+K/+Alt+Z, Alt+`, Alt+9/0, +F,
+  +O, Settings) registered in-window too; Commit… focuses the
+  message field (panel is always visible), Git Operations
+  popup is a dialog list. No keymap customization, no
+  Next/Previous Change, no unshallow, no hosting-account
+  browsing — audit marks shortcuts/shallow 浅.
 - Keep changes small and scoped to what was asked.

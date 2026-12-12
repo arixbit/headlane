@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：Blame/Annotate + 文件历史里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `3044b95` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：Clone/Open/Recent + Git 菜单 + 快捷键里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `0bdb08c` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 40 项（36%）、浅 22 项（20%）、没有 50 项（45%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 44 项（39%）、浅 24 项（21%）、没有 44 项（39%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -18,12 +18,12 @@
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| Clone 仓库（URL/托管服务） | 有 | 没有 | cmd/headlane/main.go 只有路径参数 | 只能命令行传路径或 cwd 打开已有仓库 |
-| Init 新仓库 | 有 | 没有 | 代码无 init（仅测试） |  |
-| 打开已有仓库（子目录解析到根） | 有 | 有* | internal/git/git.go Open；mainpage load | 无打开对话框/最近项目 |
-| 最近项目/项目切换 | 有 | 没有 | main.go 单窗口单仓库 |  |
+| Clone 仓库（URL/托管服务） | 有 | 有* | git/clone.go Clone（流式进度、取消清理、URL 防 flag 注入、非空目标拒绝）；ui/projects.go Clone 对话框（URL/目录/名称/分支） | 无托管服务账号浏览（GitHub/GitLab 列表）；凭据靠系统 helper/SSH，失败原文显示 |
+| Init 新仓库 | 有 | 有* | git/clone.go Init；打开普通文件夹弹 Create Git Repository |  |
+| 打开已有仓库（子目录解析到根） | 有 | 有* | git.go Open；ui/projects.go Open 对话框（路径+原生目录选择器）、welcome 屏 | 单窗口切换项目，非 IntelliJ 多窗口 |
+| 最近项目/项目切换 | 有 | 有* | config RecentProjects（上限 12、持久化）；welcome 列表（缺失标记+移除）、File>Open Recent、顶栏项目菜单；切换全量重置每仓库状态 | 无多窗口；缺失条目不自动清理（手动移除，同 IntelliJ 灰显） |
 | 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型 | IntelliJ 多 root 同步操作全无 |
-| Shallow clone / Unshallow | 有 | 没有 | 无 clone | 浅克隆仓库打开后行为未测 |
+| Shallow clone / Unshallow | 有 | 浅 | Clone 对话框 Shallow+Depth（--depth，file:// 实测浅克隆） | 无 Unshallow 入口；本地路径 clone 时 git 忽略 depth（原文警告） |
 | .gitignore 管理（忽略文件） | 有 | 没有 | 无 ignore 代码 | Unversioned 只能 add，不能 ignore |
 | 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
 | 项目文件树+状态徽标 | 有 | 浅 | mainpage.go buildTree/projectTree；双击打开只读查看，右键 Open/Annotate/File History | 不能编辑/重命名/删除文件 |
@@ -181,8 +181,8 @@
 |---|---|---|---|---|
 | 凭据管理（Keychain/helper/SSH） | 有 | 浅 | 系统 git helper 被动；GIT_TERMINAL_PROMPT=0 | 无凭据 UI；HTTPS 密码场景未测 |
 | Settings（Git 路径/选项全集） | 有 | 浅 | config 仅 update 方法+protected | IntelliJ 设置页几十项，Headlane 两项 |
-| 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 没有 | 仅 Cmd/Ctrl+F | 无 Git 菜单、无 VCS popup |
-| 菜单结构（Git 主菜单等） | 有 | 没有 | AGENTS.md：no Git menu yet | 入口散在面板按钮 |
+| 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 浅 | ui/menu.go registerShortcuts：⌘/Ctrl+K、+Alt+K、+T、+Shift+K、+Alt+Z、Alt+`、Alt+9/0、+F、+O、Settings（JetBrains VCS 快捷键表） | 无 keymap 自定义；Next/Previous Change 未绑；Commit… 聚焦消息框非弹窗 |
+| 菜单结构（Git 主菜单等） | 有 | 有* | ui/menu.go 原生菜单栏 File/Edit/Git/View/Window/Help（MyGo App.SetMenu，禁用态随状态重建）；Git Operations popup 对话框 | 菜单栏真机观感 Mac 未验 |
 | 主题（深/浅） | 有 | 浅 | 仅 DarkTheme | 无浅色、无自定义 |
 | i18n/无障碍 | 有（平台级） | 没有 | 英文硬编码；无障碍未做 | 未核实 Rebased 具体程度 |
 
@@ -200,16 +200,14 @@
 ## 日常影响最大的差距（按程序员日常使用排序）
 
 1. **Mac 真机从未验证** — 所有界面结论都是无头测试；手感/布局可能整体不对。
-2. **Clone/打开/最近项目没有** — 只能命令行启动单仓库。
-3. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
-4. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
-5. **快捷键/Git 菜单没有** — 只有 Cmd/Ctrl+F，操作全靠鼠标找按钮。
-6. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
-7. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
-8. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
-9. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
+2. **Changelists + Shelve 没有** — IntelliJ 组织未提交改动的整套方式缺失。
+3. **大仓库性能浅** — 已分页+50k 探针（首屏 610ms），但无索引/commit-graph，10 万+与 monorepo 未测。
+4. **Smart Checkout 没有** — 脏树切分支直接被拒，无 shelve 选项。
+5. **Amend 改动/author/sign-off/GPG 没有** — commit 选项面几乎空白（齿轮按钮是禁用的占位）。
+6. **Diff 深度浅** — 无 side-by-side、无可编辑本地侧、无空白选项、无图片 diff（hunk 回滚/暂存已有）。
+7. **打包/签名/更新/跨平台没有** — 还是 `go run` 阶段，PNG 图标都没进仓库。
 
-（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史已于 2026-12-12 完成并从上表移除；按行暂存与 Blame 选项仍为浅，见矩阵。）
+（部分暂存、Rollback、Commit 面板 diff、Blame、文件历史、Clone/Open/Recent、Git 菜单、快捷键已于 2026-12-12 完成并从上表移除；按行暂存、Blame 选项、Shallow、快捷键体系仍为浅，见矩阵。）
 
 ## 「工业级/企业级」还差什么
 
@@ -229,7 +227,7 @@
 2. ~~文件监听自动刷新 + Log 分页/大仓库性能探针~~（2026-12-12 完成，见上）。
 3. ~~Commit 面板单文件 diff + Rollback/Discard + 部分暂存（hunk/行）~~（2026-12-12 完成，见上；按行/Clean/可编辑 diff 仍浅）。
 4. ~~Blame + 文件历史~~（2026-12-12 完成，见上；标注为行列表非编辑器 gutter）。
-5. Clone/打开/最近项目 + Git 菜单 + 快捷键。
+5. ~~Clone/打开/最近项目 + Git 菜单 + 快捷键~~（2026-12-12 完成，见上；快捷键/Shallow 仍浅）。
 6. Changelists/Shelve（或明确决定不做并记录与 Rebased 的偏离）。
 7. Smart Checkout、commit 选项（amend/author/sign-off/GPG）。
 8. 打包签名更新 + Windows/Linux 真机验证。
