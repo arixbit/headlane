@@ -163,6 +163,25 @@ func (a *App) logMenu(m *ui.Menu, item logRow, _ int) {
 		Disabled(dis).Tooltip(tip).
 		OnClick(func() { a.openInteractiveRebase(c, false) })
 
+	// Create Patch… (single or range) and Start Bisect from here:
+	// read-only / banner-owned respectively, so only a stash in
+	// the selection or a running bisect blocks them.
+	dis, tip = blocked("")
+	if hasStash {
+		dis, tip = true, "Selection includes a stash entry"
+	}
+	m.Item("Create Patch…").ID("log-create-patch").Disabled(dis).Tooltip(tip).
+		OnClick(func() { a.openCreatePatchFromCommits(targets) })
+	bisectDis, bisectTip := blocked(singleOnly)
+	if a.bisectState.Peek().Active {
+		bisectDis, bisectTip = true,
+			"A bisect is in progress — mark it in the banner, or Reset Bisect first"
+	}
+	m.Item("Start Bisect (this commit good)…").ID("log-bisect").
+		Disabled(bisectDis).Tooltip(bisectTip).
+		OnClick(func() { a.openBisectStart(c.Hash) })
+	m.Separator()
+
 	copyLabel := "Copy Revision Number"
 	if !single {
 		copyLabel = fmt.Sprintf("Copy %d Revision Numbers", len(targets))

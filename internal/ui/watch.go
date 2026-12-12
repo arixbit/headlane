@@ -90,7 +90,17 @@ func (a *App) refreshBlocked() bool {
 		a.openOpen.Peek() || a.initOpen.Peek() || a.cloneOpen.Peek() ||
 		a.shortcutsOpen.Peek() || a.opsOpen.Peek() || a.aboutOpen.Peek() ||
 		a.smartOpen.Peek() || a.smartForceOpen.Peek() ||
-		a.commitOptsOpen.Peek()
+		a.commitOptsOpen.Peek() ||
+		a.clNewOpen.Peek() || a.clRenameOpen.Peek() ||
+		a.clDeleteOpen.Peek() || a.shelveOpen.Peek() ||
+		a.unshelveOpen.Peek() || a.deleteShelfOpen.Peek() ||
+		a.subOpen.Peek() || a.subAddOpen.Peek() ||
+		a.subRemoveOpen.Peek() ||
+		a.wtOpen.Peek() || a.wtAddOpen.Peek() ||
+		a.wtRemoveOpen.Peek() || a.wtLockOpen.Peek() ||
+		a.lfsOpen.Peek() || a.bisectOpen.Peek() ||
+		a.reflogOpen.Peek() ||
+		a.patchCreateOpen.Peek() || a.patchApplyOpen.Peek()
 }
 
 // queueRefresh is the watcher callback on the UI thread.

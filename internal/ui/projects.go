@@ -190,9 +190,14 @@ func (a *App) resetRepoState() {
 		a.unshelveOpen, a.deleteShelfOpen,
 		a.restoreOpen, a.openOpen, a.initOpen, a.opsOpen,
 		a.smartOpen, a.smartForceOpen, a.commitOptsOpen,
+		a.subOpen, a.subAddOpen, a.subRemoveOpen,
+		a.wtOpen, a.wtAddOpen, a.wtRemoveOpen, a.wtLockOpen,
+		a.lfsOpen, a.bisectOpen, a.reflogOpen,
+		a.patchCreateOpen, a.patchApplyOpen,
 	} {
 		open.Set(false)
 	}
+	a.clearAdvancedState()
 	a.pushCommitted = ""
 	a.afterCommitLanded()
 	a.notifyMenu()

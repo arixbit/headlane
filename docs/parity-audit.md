@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：打包/更新检查/跨平台里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `729760a` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 12,411 行非测试 Go + 9,182 行测试（213 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：子模块/worktree/LFS/bisect/reflog/patch 里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `3322b93` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 23,137 行非测试 Go + 13,765 行测试（312 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 5 项后分母为 112 项：有* 52 项（46%）、浅 28 项（25%）、没有 32 项（29%）。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 57 项（49%）、浅 29 项（25%）、没有 30 项（26%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -167,13 +167,13 @@
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| 子模块管理（init/update/状态） | 部分（clone 递归+注册 root 已核实，日常管理未核实） | 没有 | 仅 merge 选边提及 gitlink | 打开含子模块仓库行为未测 |
-| Worktree 管理 | 当前 IntelliJ 有；1.1.13 平台版本未核实 | 未核实 | 无 git worktree 命令 |  |
-| Git LFS 管理 UI | 未核实（JetBrains 文档无） | 未核实 | 仅系统 git 被动 | LFS 文件 diff/指针行为未测 |
-| Sparse/partial clone | 未核实 | 未核实 | 无 clone |  |
-| Bisect UI | 未核实（无官方文档） | 未核实 | 无 | 两边大概率都没有 |
-| Reflog 浏览/恢复 | 未核实（无官方文档） | 未核实 | 仅 Recent 分支用 reflog | 误删分支/commit 恢复无入口 |
-| Patch 创建/应用/剪贴板 | 有 | 没有 | 无 patch 代码 |  |
+| 子模块管理（init/update/状态） | 部分（clone 递归+注册 root 已核实，日常管理未核实） | 有* | git/submodule.go（.gitmodules+index gitlink+status 前缀合并状态、init/update/sync/add/remove、递归、流式进度）；ui/advanced.go Submodules 对话框、状态栏计数、Commit 面板标记、Open as Project；打开仓库绝不 auto-init，生产代码不设 protocol.file.allow | 无 update --remote 跟踪远端分支、无 foreach；gitlink 冲突并入 dirty 标签；项目树无子模块徽标 |
+| Worktree 管理 | 当前 IntelliJ 有；1.1.13 平台版本未核实 | 有* | git/worktree.go（list --porcelain -z、add 既有/新分支/detached、remove 引擎拒绝 main/current、locked 双 --force、lock/unlock、prune dry-run 预览）；ui/advanced.go Worktrees 对话框、Open 切换全量重置、dirty 删需显式 Force 勾选；changelist/shelve 的 .git/headlane per-worktree 隔离有测试 | 无 repair/move；切换为单窗口换项目，非多窗口 |
+| Git LFS 管理 UI | 未核实（JetBrains 文档无） | 浅 | git/lfs.go（git lfs version 探测、.gitattributes patterns、check-attr+文件头有界扫描 pointer 文件、pull/fetch/prune dry-run）；ui/advanced.go Git LFS 对话框（缺工具明示+安装提示、动作禁用）、状态栏标记；WorkingDiff 标 LFSPointer、hunk 操作与可编辑侧拒绝 pointer | 无 track/untrack UI、无 LFS lock、无 pointer 与真实内容对照 diff；pattern 匹配为近似，check-attr 为准 |
+| Sparse/partial clone | 未核实 | 未核实 | clone 有 shallow/depth（见 Shallow 行），无 sparse-checkout/partial clone filter |  |
+| Bisect UI | 未核实（无官方文档） | 有* | git/bisect.go（start 拒 dirty/操作进行中、good/bad/skip、候选数与步数、first bad 判定、reset 回原分支）；ui/advanced.go Start Bisect 对话框、Log 右键预填 good、bisect 横幅 Good/Bad/Skip/Reset | 无 bisect run（GUI 里执行任意命令，刻意不做）；skip 致多候选时无法点名单一 first bad（同 git） |
+| Reflog 浏览/恢复 | 未核实（无官方文档） | 有* | git/reflog.go（HEAD/分支 reflog、selector/action/subject/date、gc 过期配置行）；ui/advanced.go Reflog 对话框：Checkout Revision/Reset to Here/Cherry-Pick/Copy Hash 复用既有流程 | 列表上限 200 条（明示）；无 reflog expire 手动清理 |
+| Patch 创建/应用/剪贴板 | 有 | 有* | git/patch.go（format-patch 单提交/范围含根提交、工作区 patch 含 untracked/binary、apply --check/--numstat、--3way/--index 经 stdin）；ui/advanced_patch.go Create/Apply 对话框（预览、复制剪贴板、存文件、从文件/剪贴板/粘贴、check 后 apply、3way 冲突进 merge tool）、Log/Changes 右键入口 | 多选范围含中间提交（明示）；无 patch 逐文件勾选应用 |
 
 ### 凭据/设置/快捷键
 
@@ -228,6 +228,7 @@
 7. ~~Smart Checkout、commit 选项（amend/author/sign-off/GPG）~~（2026-12-12 完成；GPG 仍浅：无选 key/Log 签名状态）。
 8. ~~Diff 深度（side-by-side/空白/图片/可编辑本地侧/F7）~~（2026-12-12 完成；可编辑/apply chunk 仍浅，见矩阵）。
 9. ~~打包签名更新 + 跨平台编译验证~~（2026-12-12 完成：ad-hoc/未签名为刻意决定；剩 Mac 上打 dmg、Windows 上打 NSIS 并真机验证，PNG 图标进仓库）。
+10. ~~子模块/worktree/LFS/bisect/reflog/patch~~（2026-12-12 完成；LFS 仍浅：无 track/lock UI；sparse/partial clone 仍未核实未做）。
 
 ## 来源
 
@@ -237,7 +238,7 @@
 
 ## 未能核实
 
-- Rebased 1.1.13 是否含 worktree 管理、子模块日常管理、LFS UI、sparse UI、bisect/reflog UI（JetBrains 文档无或为更新平台版本）——表中标未核实，不计入分母。
+- Rebased 1.1.13 是否含 worktree 管理、子模块日常管理、LFS UI、bisect/reflog UI（JetBrains 文档无或为更新平台版本）——Headlane 已实现并计入分母（见结论口径说明），Rebased 一侧仍未核实；sparse UI 两侧均未核实，不计入分母。
 - Rebased 的 GitHub/GitLab PR 集成是否随附（可能依赖已剥离组件）。
-- Headlane 在大仓库、含子模块/LFS 仓库、HTTPS 凭据场景、Windows/Linux 上的实际行为——从未运行验证。
+- Headlane 在大仓库、HTTPS 凭据场景、Windows/Linux 上的实际行为——从未运行验证；含子模块/LFS 仓库仅无头真仓库测试，Mac 真机未验。
 

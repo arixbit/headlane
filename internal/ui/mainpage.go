@@ -399,6 +399,83 @@ type App struct {
 	optDraftBefore string // message draft before Amend prefilled it
 	optDraftSaved  bool
 
+	// Advanced Git surfaces (advanced.go, advanced_patch.go):
+	// submodules, worktrees, LFS, bisect, reflog, patches.
+	subOpen        *ui.Signal[bool]
+	subList        *ui.Signal[[]git.Submodule]
+	subSelected    *ui.Signal[string] // submodule path
+	subRecursive   *ui.Signal[bool]
+	subProgress    *ui.Signal[string]
+	subAddOpen     *ui.Signal[bool]
+	subAddURL      *ui.Signal[string]
+	subAddPath     *ui.Signal[string]
+	subRemoveOpen  *ui.Signal[bool]
+	subRemovePath  string
+	subSummary     *ui.Signal[string]       // status-bar counts, "" when none
+	submodulePaths map[string]git.Submodule // commit-panel marker
+
+	wtOpen         *ui.Signal[bool]
+	wtList         *ui.Signal[[]git.Worktree]
+	wtSelected     *ui.Signal[string] // worktree path
+	wtAddOpen      *ui.Signal[bool]
+	wtAddPath      *ui.Signal[string]
+	wtAddMode      *ui.Signal[string] // existing, new, detached
+	wtAddBranch    *ui.Signal[string]
+	wtAddStart     *ui.Signal[string]
+	wtRemoveOpen   *ui.Signal[bool]
+	wtRemoveForce  *ui.Signal[bool]
+	wtRemoveNote   *ui.Signal[string]
+	wtRemoveTarget git.Worktree
+	wtLockOpen     *ui.Signal[bool]
+	wtLockReason   *ui.Signal[string]
+	wtPruneReport  *ui.Signal[string]
+	wtProgress     *ui.Signal[string]
+	wtPruneReady   *ui.Signal[bool] // dry-run preview shown; Prune may run
+
+	lfsOpen        *ui.Signal[bool]
+	lfsInstalled   *ui.Signal[bool]
+	lfsVersion     *ui.Signal[string]
+	lfsPatterns    *ui.Signal[[]string]
+	lfsPointers    *ui.Signal[[]string]
+	lfsProgress    *ui.Signal[string]
+	lfsPruneReport *ui.Signal[string]
+	lfsPruneReady  *ui.Signal[bool]
+	lfsSummary     *ui.Signal[string] // status-bar marker, "" when no LFS
+
+	bisectState *ui.Signal[git.BisectState]
+	bisectOpen  *ui.Signal[bool]
+	bisectBad   *ui.Signal[string]
+	bisectGood  *ui.Signal[string]
+
+	reflogOpen     *ui.Signal[bool]
+	reflogRef      *ui.Signal[string]
+	reflogList     *ui.Signal[[]git.ReflogEntry]
+	reflogSelected *ui.Signal[string] // selector + hash key
+	reflogExpiry   *ui.Signal[string]
+
+	patchCreateOpen *ui.Signal[bool]
+	patchSource     *ui.Signal[string] // commit, working
+	patchText       *ui.Signal[string] // full patch; preview truncates
+	patchNote       *ui.Signal[string]
+	patchCommits    []git.Commit // commit source targets, newest first
+	patchPaths      []string     // working source paths, nil = all
+
+	patchApplyOpen  *ui.Signal[bool]
+	patchApplyText  *ui.Signal[string]
+	patchCheckNote  *ui.Signal[string]
+	patchCheckFiles *ui.Signal[[]string]
+	patchChecked    *ui.Signal[bool]
+	patchApplies    *ui.Signal[bool]
+	patchThreeWay   *ui.Signal[bool]
+	patchStage      *ui.Signal[bool]
+
+	// pickFile/saveFile/readClipboard are the native file pickers
+	// and clipboard read, injected so headless tests can drive
+	// patch save/apply without a window (like pickFolder).
+	pickFile      func(title string) (string, error)
+	saveFile      func(title, defaultName string) (string, error)
+	readClipboard func() string
+
 	rollbackOpen            *ui.Signal[bool]
 	rollbackDeleteUntracked *ui.Signal[bool]
 	rollbackList            *ui.Signal[[]git.Change]
@@ -636,7 +713,66 @@ func NewApp(dir string) *App {
 		cloneProgress:           ui.NewSignal(""),
 		shortcutsOpen:           ui.NewSignal(false),
 		opsOpen:                 ui.NewSignal(false),
-		pickFolder:              nativePickFolder,
+
+		subOpen:         ui.NewSignal(false),
+		subList:         ui.NewSignalFunc[[]git.Submodule](nil, nil),
+		subSelected:     ui.NewSignal(""),
+		subRecursive:    ui.NewSignal(false),
+		subProgress:     ui.NewSignal(""),
+		subAddOpen:      ui.NewSignal(false),
+		subAddURL:       ui.NewSignal(""),
+		subAddPath:      ui.NewSignal(""),
+		subRemoveOpen:   ui.NewSignal(false),
+		subSummary:      ui.NewSignal(""),
+		wtOpen:          ui.NewSignal(false),
+		wtList:          ui.NewSignalFunc[[]git.Worktree](nil, nil),
+		wtSelected:      ui.NewSignal(""),
+		wtAddOpen:       ui.NewSignal(false),
+		wtAddPath:       ui.NewSignal(""),
+		wtAddMode:       ui.NewSignal("new"),
+		wtAddBranch:     ui.NewSignal(""),
+		wtAddStart:      ui.NewSignal(""),
+		wtRemoveOpen:    ui.NewSignal(false),
+		wtRemoveForce:   ui.NewSignal(false),
+		wtRemoveNote:    ui.NewSignal(""),
+		wtLockOpen:      ui.NewSignal(false),
+		wtLockReason:    ui.NewSignal(""),
+		wtPruneReport:   ui.NewSignal(""),
+		wtProgress:      ui.NewSignal(""),
+		wtPruneReady:    ui.NewSignal(false),
+		lfsOpen:         ui.NewSignal(false),
+		lfsInstalled:    ui.NewSignal(false),
+		lfsVersion:      ui.NewSignal(""),
+		lfsPatterns:     ui.NewSignalFunc[[]string](nil, nil),
+		lfsPointers:     ui.NewSignalFunc[[]string](nil, nil),
+		lfsProgress:     ui.NewSignal(""),
+		lfsPruneReport:  ui.NewSignal(""),
+		lfsPruneReady:   ui.NewSignal(false),
+		lfsSummary:      ui.NewSignal(""),
+		bisectState:     ui.NewSignalFunc(git.BisectState{}, nil),
+		bisectOpen:      ui.NewSignal(false),
+		bisectBad:       ui.NewSignal("HEAD"),
+		bisectGood:      ui.NewSignal(""),
+		reflogOpen:      ui.NewSignal(false),
+		reflogRef:       ui.NewSignal("HEAD"),
+		reflogList:      ui.NewSignalFunc[[]git.ReflogEntry](nil, nil),
+		reflogSelected:  ui.NewSignal(""),
+		reflogExpiry:    ui.NewSignal(""),
+		patchCreateOpen: ui.NewSignal(false),
+		patchSource:     ui.NewSignal("commit"),
+		patchText:       ui.NewSignal(""),
+		patchNote:       ui.NewSignal(""),
+		patchApplyOpen:  ui.NewSignal(false),
+		patchApplyText:  ui.NewSignal(""),
+		patchCheckNote:  ui.NewSignal(""),
+		patchCheckFiles: ui.NewSignalFunc[[]string](nil, nil),
+		patchChecked:    ui.NewSignal(false),
+		patchApplies:    ui.NewSignal(false),
+		patchThreeWay:   ui.NewSignal(false),
+		patchStage:      ui.NewSignal(false),
+		pickFile:        nativePickFile,
+		saveFile:        nativeSaveFile,
+		pickFolder:      nativePickFolder,
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -737,6 +873,7 @@ func (a *App) load() {
 	}})
 	a.commits.Set(commits)
 	a.loadSync(ctx, repo)
+	a.loadAdvanced(ctx, repo)
 	if err := a.loadStatus(ctx, repo); err != nil {
 		a.errMsg.Set(err.Error())
 		return
@@ -1336,6 +1473,10 @@ func (a *App) View() {
 	a.post = ui.Current().Post
 	a.registerShortcuts()
 	a.writeClipboard = ui.Current().WriteClipboardThen
+	if a.readClipboard == nil {
+		clipboard := ui.Current().Clipboard()
+		a.readClipboard = clipboard.Text
+	}
 	ui.Current().SetTheme(ui.DarkTheme())
 	// Selection drives the inspector: commit -> its files, file -> diff.
 	ui.Watch(func() string { return a.selected.Get() },
@@ -1385,6 +1526,12 @@ func (a *App) View() {
 			}
 		}
 	})
+	// Changing the reflog ref reloads its entries.
+	ui.Watch(a.reflogRef.Get, func(ref, prev string) {
+		if ref != prev && a.reflogOpen.Peek() {
+			a.refreshReflog()
+		}
+	})
 	// Log filter edits search the full history (debounced).
 	ui.Watch(func() string {
 		return a.logQuery.Get() + "\x00" + a.logBranch.Get() + "\x00" +
@@ -1409,6 +1556,8 @@ func (a *App) View() {
 		a.topBar()
 		a.errorBanner()
 		a.operationBanner()
+		a.bisectBanner()
+		a.advancedDialogs()
 		a.branchDialogs()
 		a.syncDialogs()
 		a.stashDialogs()
@@ -1603,10 +1752,14 @@ func (a *App) commitPanel() {
 						}).
 						OnClick(func() { a.toggleStage(c) })
 					ui.Text(func() string {
-						if c.PartiallyStaged() {
-							return c.Path + "  ◐"
+						label := c.Path
+						if sub, ok := a.submodulePaths[c.Path]; ok {
+							label += " (submodule, " + submoduleState(sub) + ")"
 						}
-						return c.Path
+						if c.PartiallyStaged() {
+							label += "  ◐"
+						}
+						return label
 					}).Style(s.FontSize(12), oneLine, s.Grow(1))
 					if c.Conflicted() {
 						ui.Button("Resolve…").Key("resolve-" + c.Path).
@@ -2021,6 +2174,12 @@ func (a *App) statusBar() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d stash(es)", a.stashCount.Get())
 			}).Style(s.FontSize(11), muted, oneLine)
+		})
+		ui.Show(func() bool { return a.subSummary.Get() != "" }, func() {
+			ui.Text(a.subSummary).Style(s.FontSize(11), muted, oneLine)
+		})
+		ui.Show(func() bool { return a.lfsSummary.Get() != "" }, func() {
+			ui.Text(a.lfsSummary).Style(s.FontSize(11), muted, oneLine)
 		})
 		ui.Text(a.syncLabel).Style(s.FontSize(11), muted, oneLine)
 		ui.Show(func() bool { return a.watchNote.Get() != "" }, func() {

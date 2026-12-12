@@ -41,6 +41,14 @@ import (
 // inspector already applies to commit diffs.
 const maxDiffBytes = 4 << 20
 
+// An LFS pointer side makes a working diff whole-file only: the
+// lines are pointer plumbing (oid, size), and staging some of
+// them would write a pointer that names no real object.
+const (
+	lfsPointerWholeOnly = "Git LFS pointer — stage or unstage the whole file"
+	lfsPointerNote      = "Git LFS pointer — the real content is stored by Git LFS, not shown in this diff."
+)
+
 // PartiallyStaged reports whether the change has both a staged and
 // an unstaged part — some of it is in the index, more edits are in
 // the worktree. The Commit panel shows this as a mixed checkbox.
@@ -94,7 +102,11 @@ type WorkingDiff struct {
 	// Binary or TooLarge: no text diff, no hunks; Note says why.
 	Binary   bool
 	TooLarge bool
-	Note     string
+	// LFSPointer: either side is a Git LFS pointer, so the text
+	// shown is the pointer, not the real content. Whole-file
+	// only (WholeOnly says so); the pointer text stays visible.
+	LFSPointer bool
+	Note       string
 	// WholeOnly is why hunk/line operations are unavailable
 	// ("" when they are available).
 	WholeOnly string
@@ -426,9 +438,17 @@ func (r *Repo) WorkingDiff(ctx context.Context, c Change, kind WorkingKind) (Wor
 		return wd, nil
 	}
 	wd.OldText, wd.NewText = oldSide.text, newSide.text
+	// An LFS pointer diff is pointer plumbing, not content:
+	// staging half of it would corrupt the pointer, so it is
+	// whole-file only — but the pointer text itself stays
+	// visible, labelled, never hidden behind a placeholder.
+	wd.LFSPointer = IsLFSPointer(oldSide.text) || IsLFSPointer(newSide.text)
 	if c.Untracked() {
 		wd.WholeOnly = "untracked file — stage the whole file"
-		if isBinaryText(wd.NewText) {
+		if wd.LFSPointer {
+			wd.WholeOnly = lfsPointerWholeOnly
+			wd.Note = lfsPointerNote
+		} else if isBinaryText(wd.NewText) {
 			wd.Binary = true
 			wd.Note = "Binary file — no text diff."
 			// Raw side stays for image diff.
@@ -442,6 +462,10 @@ func (r *Repo) WorkingDiff(ctx context.Context, c Change, kind WorkingKind) (Wor
 	wd.Hunks = patch.hunks
 	wd.Fingerprint = fingerprint(patch.raw)
 	wd.WholeOnly = wholeOnlyReason(c, patch.header)
+	if wd.LFSPointer {
+		wd.WholeOnly = lfsPointerWholeOnly
+		wd.Note = lfsPointerNote
+	}
 	if isBinaryText(wd.OldText) || isBinaryText(wd.NewText) ||
 		strings.Contains(patch.raw, "Binary files ") {
 		wd.Binary = true
@@ -512,6 +536,40 @@ func (r *Repo) applyPatch(ctx context.Context, patch string, flags ...string) er
 
 var ErrDiffChanged = errors.New("the file changed since this diff was loaded — refresh and review again")
 
+// refuseLFSPointer guards the hunk/line operations the way
+// WorkingDiff labels them: if either side of the diff is an LFS
+// pointer, partial staging refuses instead of applying a patch
+// to pointer lines. Re-read at operation time, like the
+// fingerprint check, so a file that became a pointer since the
+// diff was loaded is still refused.
+func (r *Repo) refuseLFSPointer(ctx context.Context, c Change, kind WorkingKind) error {
+	var oldSide, newSide blobSide
+	var err error
+	if kind == WorkingStaged {
+		oldPath := c.Path
+		if c.OrigPath != "" {
+			oldPath = c.OrigPath
+		}
+		if oldSide, err = r.headSide(ctx, oldPath); err != nil {
+			return err
+		}
+		if newSide, err = r.indexSide(ctx, c.Path); err != nil {
+			return err
+		}
+	} else {
+		if oldSide, err = r.indexSide(ctx, c.Path); err != nil {
+			return err
+		}
+		if newSide, err = r.worktreeSide(c.Path); err != nil {
+			return err
+		}
+	}
+	if IsLFSPointer(oldSide.text) || IsLFSPointer(newSide.text) {
+		return fmt.Errorf("cannot partially stage %s: %s", c.Path, lfsPointerWholeOnly)
+	}
+	return nil
+}
+
 // freshHunk re-reads the diff and returns the hunk the user saw,
 // refusing when it is gone or different.
 func (r *Repo) freshHunk(ctx context.Context, c Change, kind WorkingKind, index int, fp string) (rawPatch, Hunk, error) {
@@ -524,6 +582,9 @@ func (r *Repo) freshHunk(ctx context.Context, c Change, kind WorkingKind, index 
 	}
 	if reason := wholeOnlyReason(c, patch.header); reason != "" {
 		return rawPatch{}, Hunk{}, fmt.Errorf("cannot partially stage %s: %s", c.Path, reason)
+	}
+	if err := r.refuseLFSPointer(ctx, c, kind); err != nil {
+		return rawPatch{}, Hunk{}, err
 	}
 	if index < 0 || index >= len(patch.hunks) || patch.hunks[index].Fingerprint != fp {
 		return rawPatch{}, Hunk{}, ErrDiffChanged
@@ -730,6 +791,9 @@ func (r *Repo) freshPatch(ctx context.Context, c Change, kind WorkingKind, fp st
 	}
 	if reason := wholeOnlyReason(c, patch.header); reason != "" {
 		return rawPatch{}, fmt.Errorf("cannot partially stage %s: %s", c.Path, reason)
+	}
+	if err := r.refuseLFSPointer(ctx, c, kind); err != nil {
+		return rawPatch{}, err
 	}
 	if fingerprint(patch.raw) != fp {
 		return rawPatch{}, ErrDiffChanged

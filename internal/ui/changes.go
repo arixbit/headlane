@@ -326,6 +326,12 @@ func (a *App) changeMenu(clicked git.Change) func(m *ui.Menu) {
 			silentItem.OnClick(func() { a.shelveSilently(targets) })
 		}
 		m.Separator()
+		patchLabel := "Create Patch…"
+		if len(targets) > 1 {
+			patchLabel = fmt.Sprintf("Create Patch from %d Files…", len(targets))
+		}
+		m.Item(patchLabel).ID("change-create-patch").Disabled(busy).
+			OnClick(func() { a.openCreatePatchFromChanges(targets) })
 		if len(targets) == 1 && !clicked.Conflicted() {
 			if clicked.Staged() && !clicked.PartiallyStaged() {
 				m.Item("Unstage").Disabled(busy).

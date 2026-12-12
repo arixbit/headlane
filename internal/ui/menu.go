@@ -43,11 +43,12 @@ func (a *App) notifyMenu() {
 		return
 	}
 	commitOK, _ := a.commitState()
-	state := fmt.Sprintf("%v|%v|%v|%v|%v|%d|%d|%d|%s",
+	state := fmt.Sprintf("%v|%v|%v|%v|%v|%d|%d|%d|%v|%s|%s",
 		a.opened.Peek(), a.busy.Peek(), a.cloneBusy.Peek(), commitOK,
 		a.opState.Peek(), a.conflictCount(),
 		len(a.tracked.Peek())+len(a.untracked.Peek()),
-		len(a.rollbackTargetsForMenu()), a.recentsFingerprint())
+		len(a.rollbackTargetsForMenu()), a.bisectState.Peek().Active,
+		a.subSummary.Peek(), a.recentsFingerprint())
 	if state == a.menuState {
 		return
 	}
@@ -169,6 +170,20 @@ func (a *App) Menu() *mygo.Menu {
 			mygo.Separator(),
 			menuItem("git:remote", "Define Remote…", "", idle,
 				func() { a.openDefineRemote(false) }),
+			mygo.Separator(),
+			menuItem("git:submodules", "Submodules…", "", idle, a.openSubmodules),
+			menuItem("git:worktrees", "Worktrees…", "", idle, a.openWorktrees),
+			menuItem("git:lfs", "Git LFS…", "", idle, a.openLFS),
+			mygo.Separator(),
+			menuItem("git:bisect", "Start Bisect…", "",
+				idle && !a.bisectState.Peek().Active,
+				func() { a.openBisectStart("") }),
+			menuItem("git:reflog", "Reflog…", "", idle, a.openReflog),
+			mygo.Separator(),
+			menuItem("git:create-patch", "Create Patch…", "", idle,
+				a.openCreatePatch),
+			menuItem("git:apply-patch", "Apply Patch…", "", idle,
+				a.openApplyPatch),
 			mygo.Separator(),
 			menuItem("git:ops", "Git Operations Popup…", "Alt+`",
 				true, func() { a.opsOpen.Set(true) }),
@@ -321,6 +336,15 @@ func (a *App) menuDialogs() {
 					(a.conflictCount() > 0 || a.opState.Get() != "")
 			}, a.openConflicts},
 			{"Define Remote…", opened, func() { a.openDefineRemote(false) }},
+			{"Submodules…", opened, a.openSubmodules},
+			{"Worktrees…", opened, a.openWorktrees},
+			{"Git LFS…", opened, a.openLFS},
+			{"Start Bisect…", func() bool {
+				return opened() && !a.bisectState.Get().Active
+			}, func() { a.openBisectStart("") }},
+			{"Reflog…", opened, a.openReflog},
+			{"Create Patch…", opened, a.openCreatePatch},
+			{"Apply Patch…", opened, a.openApplyPatch},
 			{"Open…", func() bool { return !a.busy.Get() }, a.openOpenDialog},
 			{"Clone…", func() bool { return !a.busy.Get() }, a.openCloneDialog},
 		}

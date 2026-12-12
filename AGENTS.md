@@ -228,3 +228,36 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   release builds fail early with that reason until YiYi
   pushes it. No CI workflow file in repo (connector cannot
   push workflows either).
+- Submodules + Worktrees + LFS + Bisect + Reflog + Patch are done
+  (audit: submodule/worktree/bisect/reflog/patch 有*, LFS 浅;
+  denominator 112→116 because those four were previously excluded
+  as Rebased-side-unverified and are now counted against current
+  IntelliJ/standard git behavior, Rebased side still noted
+  unverified; sparse/partial clone remains 未核实/undone):
+  git/submodule.go (status merge of .gitmodules + index gitlink +
+  submodule-status prefix, init/update/sync/add/remove, recursive;
+  opening a repo never auto-inits, production never sets
+  protocol.file.allow; remove = deinit + git rm, .git/modules
+  retained, staged), git/worktree.go (porcelain -z list,
+  add existing/new/detached, remove refuses main/current in the
+  engine, locked+force = double --force, lock/unlock, prune
+  dry-run; changelist/shelve .git/headlane per-worktree isolation
+  is test-verified), git/lfs.go (git-lfs detection, .gitattributes
+  patterns, bounded pointer scan, pull/fetch/prune; missing tool
+  is an honest disabled state with install hint; WorkingDiff
+  LFSPointer makes hunk ops and the editable side refuse pointer
+  files), git/bisect.go (start refuses dirty tree/op-in-progress,
+  good/bad/skip, first-bad, reset; NO bisect run — no arbitrary
+  command execution from the GUI), git/reflog.go (HEAD/branch,
+  expiry line, recovery via existing checkout/reset/cherry-pick),
+  git/patch.go (format-patch single/range incl. root, working
+  patch incl. untracked/binary, check, apply --3way/--index via
+  stdin, clipboard + file). UI in ui/advanced.go +
+  advanced_patch.go: Git menu + ops popup entries, dialogs stay
+  open across ops with refreshed lists and streamed progress,
+  bisect banner beside the operation banner, status-bar
+  submodule/LFS summaries, commit-panel submodule markers.
+  Engine gotchas found by tests: `git submodule init` has no
+  --recursive (recursive init walks checked-out submodules,
+  depth-capped); `format-patch <root>^!` patches the wrong commit
+  (use parent..hash / --root).

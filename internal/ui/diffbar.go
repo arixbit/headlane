@@ -153,6 +153,7 @@ func (a *App) wdEditableNow() bool {
 		git.WorkingKind(a.wdKind.Peek()) == git.WorkingUnstaged &&
 		a.wsMode() == git.WhitespaceNone &&
 		!a.wdCurrent.Binary && !a.wdCurrent.TooLarge &&
+		!a.wdCurrent.LFSPointer &&
 		a.wdContent.image == nil
 }
 
@@ -275,8 +276,14 @@ func (a *App) activeDiffSurface() diffSurface {
 func (a *App) saveWorkingEdit() {
 	if !a.wdEditableNow() || a.repo == nil {
 		if a.wdEditor.New.Modified() {
-			a.errMsg.Set("This side is not editable now (whitespace ignored, staged side, or symlink) — " +
-				"show whitespace on the unstaged diff to save your edit.")
+			if a.wdCurrent.LFSPointer {
+				a.errMsg.Set("This file is a Git LFS pointer — its real " +
+					"content is not downloaded, so the pointer text is not " +
+					"editable. Pull it from Git > Git LFS… first.")
+			} else {
+				a.errMsg.Set("This side is not editable now (whitespace ignored, staged side, or symlink) — " +
+					"show whitespace on the unstaged diff to save your edit.")
+			}
 		}
 		return
 	}

@@ -177,8 +177,17 @@ Early. What exists today:
   no-trailing-newline preserved), rollback/discard, blame/annotate and file history
 (rename-following, get-version restore), and the merge tool's
   engine (conflict stages, marker parsing incl. diff3/CRLF,
-  atomic apply-and-stage, accept-side), with tests against real
-  repositories and a
+  atomic apply-and-stage, accept-side), submodules
+  (status/init/update/sync/add/remove, never auto-init on open),
+  worktrees (add/open/remove with main/current protection,
+  lock/unlock, prune preview), Git LFS awareness (installed
+  check, patterns, pointer files, pull/fetch/prune; pointer
+  diffs are whole-file only and not editable), bisect
+  (start/good/bad/skip/reset with a banner; no `bisect run`),
+  reflog browsing with checkout/reset/cherry-pick recovery, and
+  patches (create from commits or working changes incl.
+  untracked, check, apply plain or three-way, clipboard and
+  file), with tests against real repositories and a
   bare remote.
 - `internal/config` — persisted settings (update-method default,
   protected branches, recent projects) as JSON in the OS config
@@ -194,11 +203,15 @@ Early. What exists today:
 
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
-[docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-52 are implemented (headless-tested, Mac-unverified), 28 are shallow
+[docs/parity-audit.md](docs/parity-audit.md): of 116 applicable items,
+57 are implemented (headless-tested, Mac-unverified), 29 are shallow
 (line-level staging, blame options, shallow clone, the
-shortcut set, changelists, shelve, GPG, packaging and cross-platform
-among them), and 32 are missing.
+shortcut set, changelists, shelve, GPG, LFS, packaging and
+cross-platform among them), and 30 are missing. (The denominator
+grew from 112: worktree/LFS/bisect/reflog were previously excluded
+as unverified on the Rebased side; they are implemented now and
+counted against current IntelliJ/standard git behavior, with the
+Rebased side still noted unverified in the audit.)
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -212,7 +225,9 @@ behavior on macOS (kqueue), Load-more paging feel, local-changes
 diff panel and hunk buttons, diff options bar (side-by-side, whitespace modes, image diff swipe/onion, editable local side), gutter line-selection drag, Rollback
 dialog and row context menus, file viewer/annotate/history
 panels and annotation clicks, welcome screen, Open/Clone dialogs
-and folder picker, menu bar and shortcut feel. That
+and folder picker, menu bar and shortcut feel, submodule/worktree/
+LFS/bisect/reflog/patch dialogs and banner, native save/open
+file pickers and clipboard read. That
 check comes before any release claim.
 
 ## Build and run
