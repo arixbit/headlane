@@ -280,8 +280,8 @@ func TestCommitFlow(t *testing.T) {
 	}
 }
 
-func TestCommitAndPushFailureKeepsCommit(t *testing.T) {
-	a := NewApp(makeRepo(t)) // no remote: push must fail, commit must land
+func TestCommitAndPushNoRemoteCancelKeepsCommit(t *testing.T) {
+	a := NewApp(makeRepo(t)) // no remote: dialog opens, push impossible
 	tt := ui.NewTester(a.View, 1642, 1015)
 	if err := tt.Click("Stage README.md"); err != nil {
 		t.Fatal(err)
@@ -293,21 +293,34 @@ func TestCommitAndPushFailureKeepsCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, tt, a)
-	if !strings.Contains(a.errMsg.Peek(), "push failed") {
-		t.Fatalf("errMsg = %q, want it to say the push failed", a.errMsg.Peek())
+	// The commit landed and the Push dialog says there is nowhere
+	// to push it; cancelling must say the commit is local only.
+	if !a.pushOpen.Peek() {
+		t.Fatal("push dialog should open after commit")
+	}
+	tt.Frame()
+	if !tt.HasText("No remotes defined") {
+		t.Errorf("dialog should say no remotes; texts=%q", tt.Texts())
 	}
 	if len(a.commits.Peek()) != 3 {
 		t.Errorf("commits = %+v, want the commit to have landed", a.commits.Peek())
 	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(a.errMsg.Peek(), "push was cancelled") {
+		t.Fatalf("errMsg = %q, want committed-but-cancelled honesty", a.errMsg.Peek())
+	}
 	if a.msg.Peek() != "" {
-		t.Error("message should clear: the commit landed even though push failed")
+		t.Error("message should clear: the commit landed even though push did not")
 	}
 	if !tt.HasText("Retry") {
 		t.Error("error banner should be visible")
 	}
 }
 
-func TestPushAndUpdateWithoutUpstreamShowGitError(t *testing.T) {
+func TestPushAndUpdateDialogsWithoutUpstream(t *testing.T) {
 	a := NewApp(makeRepo(t))
 	tt := ui.NewTester(a.View, 1642, 1015)
 	if !tt.HasText("no upstream") {
@@ -316,15 +329,24 @@ func TestPushAndUpdateWithoutUpstreamShowGitError(t *testing.T) {
 	if err := tt.Click("Push"); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, tt, a)
-	if a.errMsg.Peek() == "" || !strings.Contains(a.errMsg.Peek(), "push") {
-		t.Fatalf("push errMsg = %q, want git's push error", a.errMsg.Peek())
+	tt.Frame()
+	if !tt.HasText("Push Commits") || !tt.HasText("No remotes defined") {
+		t.Errorf("push dialog should explain; texts=%q", tt.Texts())
+	}
+	if a.pushTargetValid() {
+		t.Error("push confirm should be disabled with no remotes")
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tt.Click("Update Project"); err != nil {
 		t.Fatal(err)
 	}
-	waitIdle(t, tt, a)
-	if !strings.Contains(a.errMsg.Peek(), "no tracking information") {
-		t.Fatalf("update errMsg = %q, want git's no-upstream error", a.errMsg.Peek())
+	tt.Frame()
+	if !tt.HasText("has no upstream") {
+		t.Errorf("update dialog should explain; texts=%q", tt.Texts())
+	}
+	if a.updateSync.HasUpstream() {
+		t.Error("update confirm should be disabled with no upstream")
 	}
 }

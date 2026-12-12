@@ -7,8 +7,9 @@
 // working-tree changes, project files, and the selected commit's
 // files and diff. The write operations are wired the way Rebased
 // does them: a Changes checkbox stages/unstages that file, Commit
-// commits exactly the checked (staged) files, Commit and Push…,
-// Push and Update run real git against the branch's upstream.
+// commits exactly the checked (staged) files, Commit and Push…
+// routes through the Push… dialog, Update Project… offers merge or
+// rebase, and Fetch refreshes remote-tracking refs (sync.go).
 // The Log's Graph column draws real branch lanes (internal/graph).
 // The top-bar branch button opens the Branches popup (branches.go):
 // recent/local/remote branches with checkout, new, rename, delete,
@@ -111,6 +112,26 @@ type App struct {
 	deleteName    string
 	deleteForce   bool // confirm is the unmerged force-delete ask
 
+	// Push… / Update Project… dialogs and Fetch (sync.go).
+	pushOpen            *ui.Signal[bool]
+	forceOpen           *ui.Signal[bool]
+	pushRemote          *ui.Signal[string]
+	pushRemoteNames     *ui.Signal[[]string]
+	pushBranch          *ui.Signal[string]
+	pushSetUpstream     *ui.Signal[bool]
+	pushUpstreamTouched bool // user set the checkbox; stop defaulting it
+	pushTags            *ui.Signal[string]
+	pushCommits         *ui.Signal[[]git.Commit]
+	pushNote            *ui.Signal[string]
+	pushInfo            git.PushInfo
+	pushPreview         git.PushPreview
+	pushPreviewErr      bool   // preview failed; Push stays disabled
+	pushCommitted       string // commit waiting on the dialog, "" for plain Push…
+	updateOpen          *ui.Signal[bool]
+	updateMethod        *ui.Signal[string] // remembered for the session
+	updateNote          *ui.Signal[string]
+	updateSync          git.SyncState
+
 	diff *editor.DiffState
 }
 
@@ -121,46 +142,58 @@ type App struct {
 // back to fake data.
 func NewApp(dir string) *App {
 	a := &App{
-		dir:           dir,
-		errMsg:        ui.NewSignal(""),
-		project:       ui.NewSignal(projectName(dir)),
-		branchLabel:   ui.NewSignal(""),
-		headShort:     ui.NewSignal(""),
-		rootPath:      ui.NewSignal(dir),
-		syncLabel:     ui.NewSignal(""),
-		opened:        ui.NewSignal(false),
-		busy:          ui.NewSignal(false),
-		opStatus:      ui.NewSignal(""),
-		commits:       ui.NewSignalFunc[[]git.Commit](nil, nil),
-		tracked:       ui.NewSignalFunc[[]git.Change](nil, nil),
-		untracked:     ui.NewSignalFunc[[]git.Change](nil, nil),
-		treeRoots:     ui.NewSignalFunc[[]treeNode](nil, nil),
-		outline:       ui.NewSignalFunc[[]outlineNode](nil, nil),
-		outlineOpen:   ui.NewSet[string](),
-		detailLine:    ui.NewSignal(""),
-		display:       map[string]logRow{},
-		tableLayout:   ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		badges:        map[string]string{},
-		checked:       map[string]*ui.Signal[bool]{},
-		sort:          ui.NewSignal(ui.SortOrder{}),
-		selected:      ui.NewSignal(""),
-		selectedFile:  ui.NewSignal(""),
-		leftW:         ui.NewSignal[float32](430),
-		leftSplit:     ui.NewSignal[float32](54),
-		rightPct:      ui.NewSignal[float32](60),
-		detailPct:     ui.NewSignal[float32](70),
-		msg:           ui.NewSignal(""),
-		leaf:          ui.NewSignal(""),
-		branchList:    ui.NewSignalFunc(git.BranchList{}, nil),
-		branchQuery:   ui.NewSignal(""),
-		branchesOpen:  ui.NewSignal(false),
-		opState:       ui.NewSignal(""),
-		newBranchOpen: ui.NewSignal(false),
-		newBranchName: ui.NewSignal(""),
-		newBranchOut:  ui.NewSignal(true),
-		renameOpen:    ui.NewSignal(false),
-		renameName:    ui.NewSignal(""),
-		deleteOpen:    ui.NewSignal(false),
+		dir:             dir,
+		errMsg:          ui.NewSignal(""),
+		project:         ui.NewSignal(projectName(dir)),
+		branchLabel:     ui.NewSignal(""),
+		headShort:       ui.NewSignal(""),
+		rootPath:        ui.NewSignal(dir),
+		syncLabel:       ui.NewSignal(""),
+		opened:          ui.NewSignal(false),
+		busy:            ui.NewSignal(false),
+		opStatus:        ui.NewSignal(""),
+		commits:         ui.NewSignalFunc[[]git.Commit](nil, nil),
+		tracked:         ui.NewSignalFunc[[]git.Change](nil, nil),
+		untracked:       ui.NewSignalFunc[[]git.Change](nil, nil),
+		treeRoots:       ui.NewSignalFunc[[]treeNode](nil, nil),
+		outline:         ui.NewSignalFunc[[]outlineNode](nil, nil),
+		outlineOpen:     ui.NewSet[string](),
+		detailLine:      ui.NewSignal(""),
+		display:         map[string]logRow{},
+		tableLayout:     ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		badges:          map[string]string{},
+		checked:         map[string]*ui.Signal[bool]{},
+		sort:            ui.NewSignal(ui.SortOrder{}),
+		selected:        ui.NewSignal(""),
+		selectedFile:    ui.NewSignal(""),
+		leftW:           ui.NewSignal[float32](430),
+		leftSplit:       ui.NewSignal[float32](54),
+		rightPct:        ui.NewSignal[float32](60),
+		detailPct:       ui.NewSignal[float32](70),
+		msg:             ui.NewSignal(""),
+		leaf:            ui.NewSignal(""),
+		branchList:      ui.NewSignalFunc(git.BranchList{}, nil),
+		branchQuery:     ui.NewSignal(""),
+		branchesOpen:    ui.NewSignal(false),
+		opState:         ui.NewSignal(""),
+		newBranchOpen:   ui.NewSignal(false),
+		newBranchName:   ui.NewSignal(""),
+		newBranchOut:    ui.NewSignal(true),
+		renameOpen:      ui.NewSignal(false),
+		renameName:      ui.NewSignal(""),
+		deleteOpen:      ui.NewSignal(false),
+		pushOpen:        ui.NewSignal(false),
+		forceOpen:       ui.NewSignal(false),
+		pushRemote:      ui.NewSignal(""),
+		pushRemoteNames: ui.NewSignalFunc[[]string](nil, nil),
+		pushBranch:      ui.NewSignal(""),
+		pushSetUpstream: ui.NewSignal(false),
+		pushTags:        ui.NewSignal(string(git.PushTagsNone)),
+		pushCommits:     ui.NewSignalFunc[[]git.Commit](nil, nil),
+		pushNote:        ui.NewSignal(""),
+		updateOpen:      ui.NewSignal(false),
+		updateMethod:    ui.NewSignal(string(git.UpdateMerge)),
+		updateNote:      ui.NewSignal(""),
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
@@ -327,6 +360,7 @@ type opResult struct {
 	clearMsg   bool   // a commit landed; the message is spent
 	selectHead bool   // select the new HEAD in the Log
 	statusOnly bool   // reload status only, not the whole repository
+	committed  string // hash of a commit this operation landed
 	// after runs on the UI thread after the reload; returning true
 	// means it handled the error (e.g. opened the force-delete
 	// confirm), so the banner stays clear.
@@ -472,49 +506,6 @@ func (a *App) doCommit() {
 		return opResult{
 			status: "Committed " + shortHash(hash), clearMsg: true, selectHead: true,
 		}, nil
-	})
-}
-
-// doCommitAndPush commits, then pushes. If the push fails the commit
-// has still landed, and the error says so first — the user must
-// never be left thinking nothing happened, or commit twice.
-func (a *App) doCommitAndPush() {
-	if ok, _ := a.commitState(); !ok {
-		return
-	}
-	repo, message := a.repo, a.msg.Peek()
-	a.runOp("Committing", remoteTimeout, func(ctx context.Context) (opResult, error) {
-		hash, err := repo.Commit(ctx, message)
-		if err != nil {
-			return opResult{}, err
-		}
-		result := opResult{clearMsg: true, selectHead: true}
-		if err := repo.Push(ctx); err != nil {
-			return result, fmt.Errorf("committed %s, but push failed: %w",
-				shortHash(hash), err)
-		}
-		result.status = "Committed " + shortHash(hash) + " and pushed"
-		return result, nil
-	})
-}
-
-func (a *App) doPush() {
-	repo := a.repo
-	a.runOp("Pushing", remoteTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.Push(ctx); err != nil {
-			return opResult{}, err
-		}
-		return opResult{status: "Pushed"}, nil
-	})
-}
-
-func (a *App) doUpdate() {
-	repo := a.repo
-	a.runOp("Updating", remoteTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.Pull(ctx); err != nil {
-			return opResult{}, err
-		}
-		return opResult{status: "Updated"}, nil
 	})
 }
 
@@ -706,11 +697,20 @@ func (a *App) View() {
 			a.branchQuery.Set("")
 		}
 	})
+	// Editing the Push dialog's target recomputes what would be sent.
+	ui.Watch(func() string {
+		return a.pushRemote.Get() + "\x00" + a.pushBranch.Get()
+	}, func(_, _ string) {
+		if a.pushOpen.Peek() {
+			a.refreshPushPreview()
+		}
+	})
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		a.topBar()
 		a.errorBanner()
 		a.operationBanner()
 		a.branchDialogs()
+		a.syncDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -745,9 +745,11 @@ func (a *App) topBar() {
 		ui.Button(func() string { return a.project.Get() + " ▾" }).Key("project").
 			Label(func() string { return "Project " + a.project.Get() })
 		ui.Button("↙").Key("update").Label("Update Project").
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doUpdate)
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
 		ui.Button("↗").Key("push").Label("Push").
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doPush)
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openPush)
+		ui.Button("Fetch").Key("fetch").Label("Fetch").
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doFetch)
 		// The branch button is the Branches popup entry point, as in
 		// Rebased/IntelliJ: click opens recent/local/remote branches,
 		// each with its operations submenu.

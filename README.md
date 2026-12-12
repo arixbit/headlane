@@ -39,10 +39,22 @@ Early. What exists today:
   repository shows that state plainly; there is no placeholder data.
   The write operations work the Rebased way: a Changes checkbox
   stages/unstages that file (unversioned files included), Commit
-  commits exactly the checked files, and Commit and Push…, Push and
-  Update run real git against the branch's upstream, off the UI
-  thread. A rejected push, a pull conflict, or a missing upstream
-  shows git's own error; nothing is forced or discarded. The Log
+  commits exactly the checked files. Push… opens the Push Commits
+  dialog: current branch, editable remote and target branch, the
+  commits that would be sent, a visible set-upstream checkbox (on
+  by default exactly when there is no upstream or the target
+  differs), Push Tags (none / all / current branch), and Force
+  Push… behind its own warning confirm — `--force-with-lease`
+  only, never the default. Commit and Push… commits, then routes
+  through that same dialog; cancelling or a rejected push says the
+  commit landed and is local only. Update Project… offers merge or
+  rebase (merge by default, last choice remembered for the
+  session), shows upstream and ahead/behind, and warns about local
+  changes without stashing or discarding them. Fetch refreshes
+  remote-tracking refs only. All of it runs off the UI thread; a
+  rejected push, an update conflict, or a dirty tree git refuses
+  shows git's own error, and conflicts stay under the
+  Continue/Abort banner. The Log
   spans all branches and its Graph column draws real branch lanes:
   nodes, pass-through lanes, merge curves, a color per branch, HEAD
   ringed in the leftmost lane, column width fitted to the lane
@@ -65,18 +77,21 @@ Early. What exists today:
   per load, with unit tests and a real multi-branch repository test.
 - `internal/git` — engine over the system git CLI: open a
   repository, read Log/status/branches/a commit's files, and stage,
-  unstage, commit, push, pull and branch operations (checkout,
+  unstage, commit, push to a chosen target (upstream/tags/
+  force-with-lease), pull by merge or rebase, fetch, and branch
+  operations (checkout,
   tracking checkout, new/rename/delete, merge, rebase, abort and
   continue), with tests against real repositories and a bare
   remote.
 - `resources/` — app icons, light and dark.
 
-Next: work through the Rebased operation list (stash, Push/Update
-dialogs, merge tool, interactive rebase, search, settings, branch
-compare-with-current).
+Next: work through the Rebased operation list (stash, merge tool,
+interactive rebase, search, settings, branch compare-with-current,
+delete remote branch, branch from a Log commit).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
-look, graph lane rendering, Branches popup and submenu feel. That check comes before any release
+look, graph lane rendering, Branches popup and submenu feel,
+Push/Update dialog feel. That check comes before any release
 claim.
 
 ## Build and run

@@ -54,7 +54,17 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   PopoverMenuButton with search field, Recent/Local/Remote sections,
   per-branch submenu; merge/rebase conflicts leave a Continue/Abort
   banner, Mark as Resolved on the conflicted checkbox. Branch
-  compare-with-current and delete-remote-branch are not done.) (Branch graph lanes are done: internal/graph assigns
+  compare-with-current and delete-remote-branch are not done.)
+  (Push…/Update Project… dialogs and Fetch are done: editable
+  remote/target, ahead-commit list, explicit set-upstream checkbox,
+  Push Tags none/all/current, Force Push… = --force-with-lease
+  behind a warning confirm, Commit and Push… routes through the
+  Push dialog with committed-but-not-pushed honesty, Update offers
+  merge/rebase remembered for the session, dirty trees are warned
+  about and refused by git verbatim — never silently stashed.
+  Define-remote, protected branches, push-rejected auto-update and
+  persisted update method are not done; settings does not exist
+  yet.) (Branch graph lanes are done: internal/graph assigns
   lanes, internal/ui/graph.go paints them with Box().Draw +
   Painter paths; Log loads all branches/remotes/tags + HEAD in
   --topo-order, HEAD lane reserved leftmost, edges hidden when a
