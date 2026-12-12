@@ -412,6 +412,7 @@ func (a *App) copyRevisions(targets []git.Commit) {
 
 // enterCompare is Compare with Local for commit c.
 func (a *App) enterCompare(c git.Commit) {
+	a.closeWorkingDiff()
 	a.compareKind = "local"
 	a.compareRef, a.compareName, a.compareCurrent = "", "", ""
 	a.compareTitle.Set("Changes vs Local")
@@ -434,6 +435,7 @@ func (a *App) enterBranchCompare(ref, name string, workingTree bool) {
 	if a.repo == nil {
 		return
 	}
+	a.closeWorkingDiff()
 	a.compareKind = "branch"
 	if workingTree {
 		a.compareKind = "branch-worktree"

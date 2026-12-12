@@ -1,0 +1,273 @@
+package mainpage
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/arixbit/headlane/internal/git"
+	"github.com/arixbit/headlane/internal/watch"
+	"github.com/egoist/mygo/ui"
+)
+
+// makeChangesRepo: a 20-line tracked file with two unstaged hunks
+// and one untracked file, on top of one commit.
+func makeChangesRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	runGit(t, dir, "config", "user.name", "alice")
+	runGit(t, dir, "config", "user.email", "alice@example.com")
+	var b strings.Builder
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(&b, "line %d\n", i)
+	}
+	writeFile(t, dir, "a.txt", b.String())
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "first commit")
+	content := strings.Replace(b.String(), "line 2\n", "changed 2\n", 1)
+	content = strings.Replace(content, "line 18\n", "changed 18\n", 1)
+	writeFile(t, dir, "a.txt", content)
+	writeFile(t, dir, "loose.txt", "loose\n")
+	return dir
+}
+
+func TestWorkingDiffPanelAndStageHunk(t *testing.T) {
+	a := NewApp(makeChangesRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openWorkingDiff("a.txt")
+	tt.Frame()
+	for _, want := range []string{
+		"a.txt", "Index → Working Tree", "2 hunk(s)",
+		"Stage hunk", "Discard hunk…", "Drag line numbers to select lines",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if got := a.wdEditor.New.String(); !strings.Contains(got, "changed 18") {
+		t.Errorf("diff new side missing change: %q", got)
+	}
+
+	// Stage the first hunk: mixed checkbox, one hunk left, and the
+	// note says partially staged.
+	if err := tt.Click("Stage hunk"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("stage hunk error: %s", a.errMsg.Peek())
+	}
+	if got := a.checkedSignal("a.txt").Peek(); got != ui.CheckMixed {
+		t.Errorf("checkbox = %v, want mixed (partially staged)", got)
+	}
+	if len(a.wdHunks.Peek()) != 1 {
+		t.Errorf("unstaged hunks left = %d, want 1", len(a.wdHunks.Peek()))
+	}
+	if !strings.Contains(a.wdNote.Peek(), "partially staged") {
+		t.Errorf("wdNote = %q, want partially staged", a.wdNote.Peek())
+	}
+	tt.Frame()
+	if !tt.HasText("a.txt  ◐") {
+		t.Errorf("partial indicator missing; texts=%q", tt.Texts())
+	}
+
+	// The Staged side is labelled HEAD → Index and unstages hunks.
+	if err := tt.Click("Staged diff, HEAD to Index"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(a.wdNote.Peek(), "HEAD → Index") {
+		t.Errorf("wdNote = %q, want HEAD → Index", a.wdNote.Peek())
+	}
+	if !tt.HasText("Unstage hunk") {
+		t.Errorf("unstage hunk action missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Unstage hunk"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if got := a.checkedSignal("a.txt").Peek(); got != ui.CheckOff {
+		t.Errorf("checkbox = %v, want off after unstaging the only staged hunk", got)
+	}
+	// Nothing staged left: the panel flips back to Unstaged.
+	if a.wdKind.Peek() != int(git.WorkingUnstaged) || len(a.wdHunks.Peek()) != 2 {
+		t.Errorf("kind = %d hunks = %d, want unstaged with 2 hunks",
+			a.wdKind.Peek(), len(a.wdHunks.Peek()))
+	}
+
+	// ✕ returns the inspector to the commit.
+	if err := tt.Click("✕"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.wdSelected.Peek() != "" || !tt.HasText("Commit Details") {
+		t.Errorf("inspector did not return to commit; wdSelected=%q", a.wdSelected.Peek())
+	}
+}
+
+func TestStageSelectedLinesFromPanel(t *testing.T) {
+	a := NewApp(makeChangesRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openWorkingDiff("a.txt")
+	tt.Frame()
+	// Gutter drag is a real-device gesture; headless, drive the
+	// selection state the drag would set: new-side line 2
+	// (zero-based 1, "changed 2").
+	a.wdSelSide.Set(1) // editor.DiffNew
+	a.wdSelStart.Set(1)
+	a.wdSelEnd.Set(1)
+	a.wdSelOK.Set(true)
+	tt.Frame()
+	if !tt.HasText("Selected new lines 2–2") {
+		t.Errorf("selection label missing; texts=%q", tt.Texts())
+	}
+	a.stageSelectedLines()
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("stage lines error: %s", a.errMsg.Peek())
+	}
+	if got := a.checkedSignal("a.txt").Peek(); got != ui.CheckMixed {
+		t.Errorf("checkbox = %v, want mixed after staging one line", got)
+	}
+	if a.wdSelOK.Peek() {
+		t.Error("line selection should clear after the diff reloads")
+	}
+}
+
+func TestRollbackDialogKeepsUntrackedUnlessChecked(t *testing.T) {
+	dir := makeChangesRepo(t)
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+
+	targets := a.rollbackTargetsFor(a.tracked.Peek()[0])
+	if len(targets) != 1 {
+		t.Fatalf("single targets = %+v", targets)
+	}
+	a.wdMany.Replace("a.txt", "loose.txt")
+	targets = a.rollbackTargetsFor(a.tracked.Peek()[0])
+	if len(targets) != 2 {
+		t.Fatalf("multi targets = %+v, want tracked + untracked", targets)
+	}
+	a.openRollback(targets)
+	tt.Frame()
+	for _, want := range []string{
+		"Rollback 2 File(s)?", "cannot be undone",
+		"a.txt — staged and unstaged changes discarded",
+		"loose.txt — untracked; deleted only if you check the box below",
+		"Also delete the untracked files listed above",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if a.rollbackDeleteUntracked.Peek() {
+		t.Error("untracked deletion must never be pre-checked")
+	}
+	// Confirm without the checkbox: tracked restored, untracked kept.
+	if err := tt.Click("Rollback"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("rollback error: %s", a.errMsg.Peek())
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "changed") {
+		t.Errorf("a.txt not rolled back: %q", content)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "loose.txt")); err != nil {
+		t.Errorf("loose.txt should be kept: %v", err)
+	}
+	if !strings.Contains(a.opStatus.Peek(), "kept 1 untracked") {
+		t.Errorf("opStatus = %q, want kept-untracked honesty", a.opStatus.Peek())
+	}
+
+	// Untracked alone: confirm stays disabled until the explicit
+	// checkbox, then the file is deleted.
+	a.openRollback(a.untracked.Peek())
+	tt.Frame()
+	if ok, reason := a.rollbackState(); ok || !strings.Contains(reason, "Check the box") {
+		t.Fatalf("rollbackState = %v %q, want disabled pending checkbox", ok, reason)
+	}
+	a.rollbackDeleteUntracked.Set(true)
+	if ok, _ := a.rollbackState(); !ok {
+		t.Fatal("rollback should enable once deletion is explicitly checked")
+	}
+	a.doRollback()
+	waitIdle(t, tt, a)
+	if _, err := os.Stat(filepath.Join(dir, "loose.txt")); !os.IsNotExist(err) {
+		t.Errorf("loose.txt should be deleted, stat err = %v", err)
+	}
+}
+
+func TestRollbackRefusedForConflictedAndMidOperation(t *testing.T) {
+	a := NewApp(makeChangesRepo(t))
+	_ = ui.NewTester(a.View, 1642, 1015)
+	a.rollbackTargets = []git.Change{{Index: 'U', Worktree: 'U', Path: "a.txt"}}
+	if ok, reason := a.rollbackState(); ok || !strings.Contains(reason, "Conflicted") {
+		t.Errorf("rollbackState = %v %q, want conflicted refusal", ok, reason)
+	}
+	a.rollbackTargets = a.tracked.Peek()
+	a.opState.Set("merge")
+	if ok, reason := a.rollbackState(); ok || !strings.Contains(reason, "merge") {
+		t.Errorf("rollbackState = %v %q, want mid-operation refusal", ok, reason)
+	}
+}
+
+func TestWorkingDiffRefreshesOnExternalEditAndClosesWhenClean(t *testing.T) {
+	dir := makeChangesRepo(t)
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openWorkingDiff("a.txt")
+	tt.Frame()
+	if strings.Contains(a.wdCurrent.NewText, "external edit") {
+		t.Fatal("precondition: no external edit yet")
+	}
+	// External edit, delivered the way the watcher delivers it.
+	content, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "a.txt", strings.Replace(string(content),
+		"line 10\n", "external edit\n", 1))
+	a.queueRefresh(watch.Worktree)
+	tt.Frame()
+	if !strings.Contains(a.wdCurrent.NewText, "external edit") {
+		t.Errorf("open diff did not refresh on external edit; new side %q",
+			a.wdCurrent.NewText)
+	}
+	if len(a.wdHunks.Peek()) != 3 {
+		t.Errorf("hunks = %d, want 3 after external edit", len(a.wdHunks.Peek()))
+	}
+	// Rolling the file back (here: restoring it externally) closes
+	// the panel instead of leaving a stale diff.
+	runGit(t, dir, "checkout", "--", "a.txt")
+	a.queueRefresh(watch.Worktree)
+	tt.Frame()
+	if a.wdSelected.Peek() != "" {
+		t.Errorf("wdSelected = %q, want panel closed when file is clean", a.wdSelected.Peek())
+	}
+}
+
+func TestSelectingCommitClosesWorkingDiff(t *testing.T) {
+	dir := makeRepo(t) // two commits
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openWorkingDiff("README.md")
+	tt.Frame()
+	if a.wdSelected.Peek() != "README.md" {
+		t.Fatal("working diff did not open")
+	}
+	commits := a.commits.Peek()
+	a.selected.Set(commits[1].Hash)
+	tt.Frame()
+	if a.wdSelected.Peek() != "" {
+		t.Errorf("wdSelected = %q, want closed after selecting a commit", a.wdSelected.Peek())
+	}
+}

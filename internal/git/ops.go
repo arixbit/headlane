@@ -11,7 +11,8 @@ import (
 // Write operations: stage, unstage, commit, push, pull. These drive
 // the same git CLI a terminal would, so hooks, signing, credential
 // helpers and LFS behave exactly as the user's git is configured.
-// Nothing here forces, resets, or discards: a rejected push, a pull
+// Nothing here forces or resets, and discarding lives only in
+// partial.go's explicit Rollback/DiscardHunk: a rejected push, a pull
 // conflict, or a missing upstream comes back as git's own error for
 // the UI to show, and the working tree is left as git left it.
 

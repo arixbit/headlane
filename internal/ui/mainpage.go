@@ -93,7 +93,7 @@ type App struct {
 	tableLayout *ui.Signal[ui.TableLayout]
 
 	badges      map[string]string // path -> status badge letter
-	checked     map[string]*ui.Signal[bool]
+	checked     map[string]*ui.Signal[ui.CheckState]
 	commitFiles []git.FileChange // files of the selected commit
 
 	sort         *ui.Signal[ui.SortOrder]
@@ -264,6 +264,30 @@ type App struct {
 	deleteRemoteTarget git.RemoteBranch
 
 	diff *editor.DiffState
+
+	// Commit-panel single-file diff, partial staging, Rollback
+	// (changes.go). wdSelected is the changed file whose diff the
+	// inspector hosts ("" = commit inspector); wdMany is the
+	// Changes/Unversioned multi-selection Rollback acts on.
+	wdSelected  *ui.Signal[string]
+	wdMany      *ui.Set[string]
+	wdKind      *ui.Signal[int] // git.WorkingKind
+	wdNote      *ui.Signal[string]
+	wdWholeOnly *ui.Signal[bool]
+	wdHunks     *ui.Signal[[]git.Hunk]
+	wdCurrent   git.WorkingDiff
+	wdEditor    *editor.DiffState
+	wdSelOK     *ui.Signal[bool]
+	wdSelSide   *ui.Signal[int]
+	wdSelStart  *ui.Signal[int]
+	wdSelEnd    *ui.Signal[int]
+
+	rollbackOpen            *ui.Signal[bool]
+	rollbackDeleteUntracked *ui.Signal[bool]
+	rollbackList            *ui.Signal[[]git.Change]
+	rollbackTargets         []git.Change
+	discardHunkOpen         *ui.Signal[bool]
+	discardHunk             git.Hunk
 }
 
 // NewApp opens the repository at dir (a working tree or any directory
@@ -293,7 +317,7 @@ func NewApp(dir string) *App {
 		display:         map[string]logRow{},
 		tableLayout:     ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
 		badges:          map[string]string{},
-		checked:         map[string]*ui.Signal[bool]{},
+		checked:         map[string]*ui.Signal[ui.CheckState]{},
 		sort:            ui.NewSignal(ui.SortOrder{}),
 		selected:        ui.NewSignal(""),
 		selectedFile:    ui.NewSignal(""),
@@ -396,6 +420,39 @@ func NewApp(dir string) *App {
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
+		},
+		wdSelected:              ui.NewSignal(""),
+		wdMany:                  ui.NewSet[string](),
+		wdKind:                  ui.NewSignal(int(git.WorkingUnstaged)),
+		wdNote:                  ui.NewSignal(""),
+		wdWholeOnly:             ui.NewSignal(false),
+		wdHunks:                 ui.NewSignalFunc[[]git.Hunk](nil, nil),
+		wdSelOK:                 ui.NewSignal(false),
+		wdSelSide:               ui.NewSignal(0),
+		wdSelStart:              ui.NewSignal(0),
+		wdSelEnd:                ui.NewSignal(0),
+		rollbackOpen:            ui.NewSignal(false),
+		rollbackDeleteUntracked: ui.NewSignal(false),
+		rollbackList:            ui.NewSignalFunc[[]git.Change](nil, nil),
+		discardHunkOpen:         ui.NewSignal(false),
+	}
+	a.wdEditor = &editor.DiffState{
+		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
+		Layout:        editor.DiffUnified,
+		LineSelection: true,
+		OnLineSelection: func(r editor.DiffLineRange) {
+			if r.Start == 0 && r.End == 0 && r.Side == editor.DiffOld {
+				// The zero range is also line 0 of Old;
+				// SelectedLines tells them apart.
+				if _, ok := a.wdEditor.SelectedLines(); !ok {
+					a.wdSelOK.Set(false)
+					return
+				}
+			}
+			a.wdSelSide.Set(int(r.Side))
+			a.wdSelStart.Set(r.Start)
+			a.wdSelEnd.Set(r.End)
+			a.wdSelOK.Set(true)
 		},
 	}
 	a.loadSettings()
@@ -611,7 +668,7 @@ func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
 	}
 	var tracked, untracked []git.Change
 	a.badges = map[string]string{}
-	checked := map[string]*ui.Signal[bool]{}
+	checked := map[string]*ui.Signal[ui.CheckState]{}
 	for _, c := range changes {
 		a.badges[c.Path] = string(c.Code())
 		if c.Untracked() {
@@ -620,7 +677,17 @@ func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
 			tracked = append(tracked, c)
 		}
 		sig := a.checkedSignal(c.Path)
-		sig.Set(c.Staged() && !c.Conflicted())
+		// Checked = staged, mixed = partially staged (some hunks
+		// in the index, more edits in the worktree), read back
+		// from git every time.
+		switch {
+		case c.PartiallyStaged():
+			sig.Set(ui.CheckMixed)
+		case c.Staged() && !c.Conflicted():
+			sig.Set(ui.CheckOn)
+		default:
+			sig.Set(ui.CheckOff)
+		}
 		checked[c.Path] = sig
 	}
 	// Prune boxes for paths that left the status, so a stale checked
@@ -629,6 +696,17 @@ func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
 	a.tracked.Set(tracked)
 	a.untracked.Set(untracked)
 	a.treeRoots.Set(buildTree(a.project.Peek(), files, untracked))
+	// The multi-selection and the open local diff follow the new
+	// status: vanished paths drop out, the diff reloads from git
+	// (external edits included) or closes when its file is clean.
+	var kept []string
+	for _, path := range a.wdMany.PeekKeys() {
+		if _, ok := checked[path]; ok {
+			kept = append(kept, path)
+		}
+	}
+	a.wdMany.Replace(kept...)
+	a.refreshWorkingDiff()
 	return nil
 }
 
@@ -729,8 +807,14 @@ func (a *App) toggleStage(c git.Change) {
 		(c.Conflicted() && a.opState.Peek() == "") {
 		return
 	}
-	want := !a.checkedSignal(c.Path).Peek()
-	a.checkedSignal(c.Path).Set(want)
+	// Fully staged unchecks to unstage; unchecked or mixed
+	// (partially staged) checks to stage the whole file.
+	want := !(c.Staged() && !c.PartiallyStaged())
+	if want {
+		a.checkedSignal(c.Path).Set(ui.CheckOn)
+	} else {
+		a.checkedSignal(c.Path).Set(ui.CheckOff)
+	}
 	repo := a.repo
 	a.runOp("Staging", writeTimeout, func(ctx context.Context) (opResult, error) {
 		var err error
@@ -813,10 +897,10 @@ func shortHash(hash string) string {
 	return hash
 }
 
-func (a *App) checkedSignal(path string) *ui.Signal[bool] {
+func (a *App) checkedSignal(path string) *ui.Signal[ui.CheckState] {
 	sig, ok := a.checked[path]
 	if !ok {
-		sig = ui.NewSignal(false)
+		sig = ui.NewSignal(ui.CheckOff)
 		a.checked[path] = sig
 	}
 	return sig
@@ -1022,7 +1106,19 @@ func (a *App) View() {
 	ui.Current().SetTheme(ui.DarkTheme())
 	// Selection drives the inspector: commit -> its files, file -> diff.
 	ui.Watch(func() string { return a.selected.Get() },
-		func(hash, _ string) { a.loadCommitFiles(hash) })
+		func(hash, prev string) {
+			if hash != prev && prev != "" {
+				// Selecting a Log commit returns the inspector
+				// to that commit; the local diff closes.
+				a.closeWorkingDiff()
+			}
+			a.loadCommitFiles(hash)
+		})
+	ui.Watch(a.wdSelected.Get, func(path, _ string) {
+		if path != "" {
+			a.loadWorkingDiff()
+		}
+	})
 	ui.Watch(func() string { return a.selected.Get() + "\x00" + a.selectedFile.Get() },
 		func(_, _ string) { a.loadDiff() })
 	// The Branches popup opens with an empty search, as IntelliJ's does.
@@ -1073,6 +1169,7 @@ func (a *App) View() {
 		a.mergeDialogs()
 		a.settingsDialogs()
 		a.remoteDialogs()
+		a.changesDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -1190,24 +1287,37 @@ func (a *App) commitPanel() {
 			}).Style(s.FontSize(11), muted)
 		})
 		ui.List(a.tracked, func(c git.Change) string { return c.Path },
-			func(c git.Change, _ ui.ListRow) {
+			func(c git.Change, row ui.ListRow) {
+				// Selecting the row opens its diff in the
+				// inspector; right-click carries Show Diff,
+				// Stage/Unstage and Rollback… (changes.go).
+				row.Element().ContextMenu(a.changeMenu(c))
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-					// Checked = staged. A conflicted path's box is
+					// Checked = staged, mixed = partially
+					// staged. A conflicted path's box is
 					// disabled outside a merge/rebase: staging it
 					// would mark the conflict resolved, which is a
 					// merge decision. During one, it is Mark as
 					// Resolved for a hand-resolved file.
 					label := "Stage " + c.Path
+					if c.PartiallyStaged() {
+						label = "Partially staged " + c.Path + " — check to stage the rest"
+					}
 					if c.Conflicted() {
 						label = "Mark resolved " + c.Path
 					}
-					ui.Checkbox(a.checkedSignal(c.Path), "").Label(label).
+					ui.CheckboxState(a.checkedSignal(c.Path), "").Label(label).
 						Disabled(func() bool {
 							return a.busy.Get() ||
 								(c.Conflicted() && a.opState.Get() == "")
 						}).
 						OnClick(func() { a.toggleStage(c) })
-					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
+					ui.Text(func() string {
+						if c.PartiallyStaged() {
+							return c.Path + "  ◐"
+						}
+						return c.Path
+					}).Style(s.FontSize(12), oneLine, s.Grow(1))
 					if c.Conflicted() {
 						ui.Button("Resolve…").Key("resolve-" + c.Path).
 							Label("Resolve conflict " + c.Path).
@@ -1217,22 +1327,25 @@ func (a *App) commitPanel() {
 					ui.Text(string(c.Code())).Style(s.FontSize(11), s.FontWeight(s.Bold),
 						s.TextColor(s.Palette.Accent))
 				})
-			}).RowHeight(24).Label("Changed files").Style(s.Height(150), s.Width(s.Fill))
+			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
+			Label("Changed files").Style(s.Height(150), s.Width(s.Fill))
 		ui.Text(func() string {
 			return fmt.Sprintf("Unversioned Files  %d", len(a.untracked.Get()))
 		}).Style(s.FontSize(12), muted, s.Padding(0, 8))
 		ui.List(a.untracked, func(c git.Change) string { return c.Path },
-			func(c git.Change, _ ui.ListRow) {
+			func(c git.Change, row ui.ListRow) {
+				row.Element().ContextMenu(a.changeMenu(c))
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 					// Checking an unversioned file adds it; it then
 					// moves up into Changes as a staged addition.
-					ui.Checkbox(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).
+					ui.CheckboxState(a.checkedSignal(c.Path), "").Label("Stage " + c.Path).
 						Disabled(func() bool { return a.busy.Get() }).
 						OnClick(func() { a.toggleStage(c) })
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text("?").Style(s.FontSize(11), s.FontWeight(s.Bold), muted)
 				})
-			}).RowHeight(24).Label("Unversioned files").Style(s.Height(72), s.Width(s.Fill))
+			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
+			Label("Unversioned files").Style(s.Height(72), s.Width(s.Fill))
 		ui.TextArea(a.msg).Placeholder("Commit message").Label("Commit message").
 			Style(s.Height(72), s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -1465,7 +1578,12 @@ func buildOutline(files []git.FileChange) []outlineNode {
 }
 
 func (a *App) inspector() {
-	ui.SplitVerticalPercent(a.detailPct, a.changesOutline, a.detailsAndDiff).Style(fill)
+	// A selected local change hosts its diff here, full height;
+	// otherwise the commit Changes outline over details/diff.
+	ui.Show(func() bool { return a.wdSelected.Get() != "" }, a.workingDiffPanel)
+	ui.Show(func() bool { return a.wdSelected.Get() == "" }, func() {
+		ui.SplitVerticalPercent(a.detailPct, a.changesOutline, a.detailsAndDiff).Style(fill)
+	})
 }
 
 func (a *App) changesOutline() {

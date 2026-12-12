@@ -205,7 +205,7 @@ func TestCheckboxStagesAndUnstages(t *testing.T) {
 	if a.errMsg.Peek() != "" {
 		t.Fatalf("stage error: %s", a.errMsg.Peek())
 	}
-	if !a.checkedSignal("README.md").Peek() {
+	if a.checkedSignal("README.md").Peek() != ui.CheckOn {
 		t.Error("README.md box should be checked after staging")
 	}
 	if got := a.stagedCount(); got != 1 {
@@ -218,7 +218,7 @@ func TestCheckboxStagesAndUnstages(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, tt, a)
-	if a.checkedSignal("README.md").Peek() || a.stagedCount() != 0 {
+	if a.checkedSignal("README.md").Peek() != ui.CheckOff || a.stagedCount() != 0 {
 		t.Error("README.md should be unstaged after second click")
 	}
 }

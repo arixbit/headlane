@@ -113,4 +113,19 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   dropdown lists loaded-page authors only. 50k-commit probe in
   internal/git/probe_test.go behind HEADLANE_PROBE=1: first page
   ~610ms on the Linux VM, no commit-graph/index.)
+- Commit-panel diff + Rollback + partial staging are done:
+  selecting a Changes/Unversioned row hosts its diff in the
+  inspector (Unstaged Index→Working Tree / Staged HEAD→Index,
+  labelled, ✕ or selecting a Log commit returns); hunk
+  stage/unstage/discard and gutter line-selection stage/unstage
+  via generated patches + git apply --cached/--reverse with
+  diff fingerprints (stale diff refuses), mixed checkbox =
+  partially staged; whole-file only for new/deleted/rename/mode/
+  binary/>4MiB/untracked/conflicted, reason shown; line-level is
+  one side at a time, no line discard, no-trailing-newline hunks
+  refuse line edits. Rollback… on row context menu (multi-select)
+  confirms with per-file list, irreversible, no safety stash;
+  untracked deletion only via its own unchecked-by-default box;
+  conflicted and mid-operation rollback refuse. Watcher refresh
+  reloads the open diff or closes it when the file goes clean.
 - Keep changes small and scoped to what was asked.

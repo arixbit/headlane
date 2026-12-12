@@ -1,0 +1,531 @@
+package mainpage
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/arixbit/headlane/internal/git"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+)
+
+// The Commit panel's single-file diff, partial staging and
+// Rollback — IntelliJ's local-changes review loop. Selecting a
+// changed or unversioned file hosts its diff in the inspector
+// (where Compare with Local already lives; ✕ or selecting a Log
+// commit returns to the commit inspector). A partially staged file
+// has two diffs and the panel says which one is showing: Unstaged
+// is Index → Working Tree, Staged is HEAD → Index. Hunks stage,
+// unstage and discard individually; gutter line selection stages
+// or unstages the selected lines. A mixed checkbox in Changes
+// means partially staged.
+//
+// Rollback… is on the row context menu, acting on the
+// multi-selection when the clicked row is part of one. Its dialog
+// lists every file and what happens to it, says the discard is
+// irreversible (there is no safety stash), and deletes untracked
+// files only behind their own explicit checkbox — never bundled
+// silently with tracked rollback. Conflicted files refuse, with
+// the reason, and rollback is unavailable mid-merge/rebase.
+//
+// The watcher keeps the open diff honest: an external edit
+// refreshes status, which reloads the diff from git (selection of
+// lines clears rather than pointing at moved lines); our own
+// operations reload the same way and write nothing on refresh, so
+// there is no loop. If the file leaves the status (committed,
+// rolled back) the panel closes instead of showing a stale diff.
+
+// changeFor finds a change by path in the current lists.
+func (a *App) changeFor(path string) (git.Change, bool) {
+	for _, c := range a.tracked.Peek() {
+		if c.Path == path {
+			return c, true
+		}
+	}
+	for _, c := range a.untracked.Peek() {
+		if c.Path == path {
+			return c, true
+		}
+	}
+	return git.Change{}, false
+}
+
+func hasUnstaged(c git.Change) bool {
+	return c.Untracked() || (c.Worktree != ' ' && c.Worktree != 0)
+}
+
+func hasStaged(c git.Change) bool { return c.Staged() && !c.Conflicted() }
+
+// openWorkingDiff selects path for the inspector diff, defaulting
+// to the unstaged side when there is one (what review before
+// staging wants), else the staged side.
+func (a *App) openWorkingDiff(path string) {
+	c, ok := a.changeFor(path)
+	if !ok || a.repo == nil {
+		return
+	}
+	if hasUnstaged(c) || !hasStaged(c) {
+		a.wdKind.Set(int(git.WorkingUnstaged))
+	} else {
+		a.wdKind.Set(int(git.WorkingStaged))
+	}
+	if a.wdSelected.Peek() != path {
+		a.wdSelected.Set(path) // the Watch loads it
+	} else {
+		a.loadWorkingDiff()
+	}
+}
+
+func (a *App) closeWorkingDiff() {
+	a.wdSelected.Set("")
+	a.wdHunks.Set(nil)
+	a.wdNote.Set("")
+	a.wdSelOK.Set(false)
+}
+
+// refreshWorkingDiff reloads the open diff after a status refresh
+// (our own operation, or the watcher seeing an external edit), or
+// closes it when the file is no longer changed.
+func (a *App) refreshWorkingDiff() {
+	path := a.wdSelected.Peek()
+	if path == "" {
+		return
+	}
+	c, ok := a.changeFor(path)
+	if !ok {
+		a.closeWorkingDiff()
+		return
+	}
+	// Keep the side the user is reviewing while it still exists;
+	// staging the last unstaged hunk flips to the staged side
+	// instead of showing an empty diff.
+	if git.WorkingKind(a.wdKind.Peek()) == git.WorkingUnstaged && !hasUnstaged(c) && hasStaged(c) {
+		a.wdKind.Set(int(git.WorkingStaged))
+	}
+	if git.WorkingKind(a.wdKind.Peek()) == git.WorkingStaged && !hasStaged(c) && hasUnstaged(c) {
+		a.wdKind.Set(int(git.WorkingUnstaged))
+	}
+	a.loadWorkingDiff()
+}
+
+func (a *App) loadWorkingDiff() {
+	path := a.wdSelected.Peek()
+	if path == "" || a.repo == nil {
+		return
+	}
+	c, ok := a.changeFor(path)
+	if !ok {
+		a.closeWorkingDiff()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+	defer cancel()
+	wd, err := a.repo.WorkingDiff(ctx, c, git.WorkingKind(a.wdKind.Peek()))
+	if err != nil {
+		a.errMsg.Set(err.Error())
+		return
+	}
+	a.wdCurrent = wd
+	a.wdWholeOnly.Set(wd.WholeOnly != "")
+	a.wdHunks.Set(wd.Hunks)
+	a.wdSelOK.Set(false)
+	a.wdEditor.SetSelectedLines(editor.DiffLineRange{}, false)
+	if wd.Binary || wd.TooLarge {
+		a.wdEditor.Old.Reset("")
+		a.wdEditor.New.Reset(wd.Note + "\n")
+	} else {
+		a.wdEditor.Old.Reset(wd.OldText)
+		a.wdEditor.New.Reset(wd.NewText)
+		if lang := editor.LanguageForText(wd.Path, wd.NewText); lang != nil {
+			a.wdEditor.Old.SetLanguage(lang)
+			a.wdEditor.New.SetLanguage(lang)
+		}
+	}
+	note := fmt.Sprintf("%s → %s", wd.OldLabel, wd.NewLabel)
+	if c.PartiallyStaged() {
+		note += "  ·  partially staged"
+	}
+	if wd.WholeOnly != "" {
+		note += "  ·  " + wd.WholeOnly
+	} else if len(wd.Hunks) > 0 {
+		note += fmt.Sprintf("  ·  %d hunk(s)", len(wd.Hunks))
+	}
+	a.wdNote.Set(note)
+}
+
+func (a *App) setWorkingKind(kind git.WorkingKind) {
+	if a.wdKind.Peek() == int(kind) {
+		return
+	}
+	a.wdKind.Set(int(kind))
+	a.loadWorkingDiff()
+}
+
+// hunkAction runs one hunk operation through runOp; the status
+// reload afterwards refreshes the diff from git's truth.
+func (a *App) hunkAction(name string, op func(ctx context.Context, repo *git.Repo, c git.Change) error) {
+	c, ok := a.changeFor(a.wdSelected.Peek())
+	if !ok || a.repo == nil || a.busy.Peek() {
+		return
+	}
+	repo := a.repo
+	a.runOp(name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		return opResult{statusOnly: true, status: name + " done"}, op(ctx, repo, c)
+	})
+}
+
+func (a *App) stageHunk(h git.Hunk) {
+	a.hunkAction("Staging hunk", func(ctx context.Context, repo *git.Repo, c git.Change) error {
+		return repo.StageHunk(ctx, c, h.Index, h.Fingerprint)
+	})
+}
+
+func (a *App) unstageHunk(h git.Hunk) {
+	a.hunkAction("Unstaging hunk", func(ctx context.Context, repo *git.Repo, c git.Change) error {
+		return repo.UnstageHunk(ctx, c, h.Index, h.Fingerprint)
+	})
+}
+
+// askDiscardHunk confirms before the irreversible discard.
+func (a *App) askDiscardHunk(h git.Hunk) {
+	a.discardHunk = h
+	a.discardHunkOpen.Set(true)
+}
+
+func (a *App) doDiscardHunk() {
+	h := a.discardHunk
+	a.hunkAction("Discarding hunk", func(ctx context.Context, repo *git.Repo, c git.Change) error {
+		return repo.DiscardHunk(ctx, c, h.Index, h.Fingerprint)
+	})
+}
+
+// lineSelection is the gutter selection as engine arguments.
+func (a *App) lineSelection() (git.LineSide, int, int, bool) {
+	if !a.wdSelOK.Peek() {
+		return git.LineNew, 0, 0, false
+	}
+	side := git.LineNew
+	if a.wdSelSide.Peek() == int(editor.DiffOld) {
+		side = git.LineOld
+	}
+	return side, a.wdSelStart.Peek(), a.wdSelEnd.Peek(), true
+}
+
+func (a *App) stageSelectedLines() {
+	side, start, end, ok := a.lineSelection()
+	if !ok {
+		return
+	}
+	fp := a.wdCurrent.Fingerprint
+	a.hunkAction("Staging lines", func(ctx context.Context, repo *git.Repo, c git.Change) error {
+		return repo.StageLines(ctx, c, side, start, end, fp)
+	})
+}
+
+func (a *App) unstageSelectedLines() {
+	side, start, end, ok := a.lineSelection()
+	if !ok {
+		return
+	}
+	fp := a.wdCurrent.Fingerprint
+	a.hunkAction("Unstaging lines", func(ctx context.Context, repo *git.Repo, c git.Change) error {
+		return repo.UnstageLines(ctx, c, side, start, end, fp)
+	})
+}
+
+// rollbackTargetsFor is what a row menu acts on: the
+// multi-selection when the clicked row is part of one (tracked and
+// unversioned together), else the clicked file alone.
+func (a *App) rollbackTargetsFor(clicked git.Change) []git.Change {
+	if a.wdMany.PeekLen() > 1 && a.wdMany.PeekHas(clicked.Path) {
+		var targets []git.Change
+		for _, c := range slices.Concat(a.tracked.Peek(), a.untracked.Peek()) {
+			if a.wdMany.PeekHas(c.Path) {
+				targets = append(targets, c)
+			}
+		}
+		if len(targets) > 1 {
+			return targets
+		}
+	}
+	return []git.Change{clicked}
+}
+
+// changeMenu is the Changes/Unversioned row context menu.
+func (a *App) changeMenu(clicked git.Change) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		targets := a.rollbackTargetsFor(clicked)
+		busy := a.busy.Peek()
+		m.Item("Show Diff").Disabled(busy).
+			OnClick(func() { a.openWorkingDiff(clicked.Path) })
+		m.Separator()
+		if len(targets) == 1 && !clicked.Conflicted() {
+			if clicked.Staged() && !clicked.PartiallyStaged() {
+				m.Item("Unstage").Disabled(busy).
+					OnClick(func() { a.toggleStage(clicked) })
+			} else {
+				m.Item("Stage").Disabled(busy).
+					OnClick(func() { a.toggleStage(clicked) })
+			}
+		}
+		label := "Rollback…"
+		if allUntracked(targets) {
+			label = "Delete…"
+		}
+		if len(targets) > 1 {
+			label = fmt.Sprintf("Rollback %d Files…", len(targets))
+			if allUntracked(targets) {
+				label = fmt.Sprintf("Delete %d Files…", len(targets))
+			}
+		}
+		item := m.Item(label).Danger()
+		switch {
+		case busy:
+			item.Disabled(true)
+		case a.opState.Peek() != "":
+			item.Disabled(true).
+				Subtitle("Finish the " + a.opState.Peek() + " first")
+		case slices.ContainsFunc(targets, func(c git.Change) bool { return c.Conflicted() }):
+			item.Disabled(true).Subtitle("Conflicted files cannot be rolled back")
+		default:
+			item.OnClick(func() { a.openRollback(targets) })
+		}
+	}
+}
+
+func allUntracked(changes []git.Change) bool {
+	return len(changes) > 0 && !slices.ContainsFunc(changes,
+		func(c git.Change) bool { return !c.Untracked() })
+}
+
+// rollbackLine says what rollback does to one file, for the dialog.
+func rollbackLine(c git.Change) string {
+	switch {
+	case c.Untracked():
+		return c.Path + " — untracked; deleted only if you check the box below"
+	case c.OrigPath != "":
+		return fmt.Sprintf("%s — restore %s from HEAD, delete %s", c.Path, c.OrigPath, c.Path)
+	case c.Index == 'A':
+		return c.Path + " — staged new file; deleted from index and working tree"
+	case c.Index == 'D' || c.Worktree == 'D':
+		return c.Path + " — deleted file restored from HEAD"
+	default:
+		return c.Path + " — staged and unstaged changes discarded, restored to HEAD"
+	}
+}
+
+func (a *App) openRollback(targets []git.Change) {
+	if a.busy.Peek() || len(targets) == 0 {
+		return
+	}
+	a.rollbackTargets = targets
+	a.rollbackList.Set(targets)
+	// Never pre-checked: deleting untracked files is its own
+	// explicit choice every time.
+	a.rollbackDeleteUntracked.Set(false)
+	a.rollbackOpen.Set(true)
+}
+
+// rollbackState is whether the dialog's confirm can run, and why
+// not when it cannot.
+func (a *App) rollbackState() (bool, string) {
+	switch {
+	case a.busy.Get():
+		return false, a.opStatus.Get()
+	case a.opState.Get() != "":
+		return false, "Finish the " + a.opState.Get() + " with Continue or Abort first"
+	case slices.ContainsFunc(a.rollbackTargets, func(c git.Change) bool { return c.Conflicted() }):
+		return false, "Conflicted files cannot be rolled back — resolve them first"
+	case allUntracked(a.rollbackTargets) && !a.rollbackDeleteUntracked.Get():
+		return false, "Check the box to delete these untracked files"
+	default:
+		return true, ""
+	}
+}
+
+func (a *App) doRollback() {
+	if ok, _ := a.rollbackState(); !ok || a.repo == nil {
+		return
+	}
+	targets := a.rollbackTargets
+	deleteUntracked := a.rollbackDeleteUntracked.Peek()
+	repo := a.repo
+	a.rollbackOpen.Set(false)
+	a.runOp("Rolling back", writeTimeout, func(ctx context.Context) (opResult, error) {
+		result, err := repo.Rollback(ctx, targets, deleteUntracked)
+		if err != nil {
+			return opResult{statusOnly: true}, err
+		}
+		status := fmt.Sprintf("Rolled back %d file(s)", len(result.RolledBack))
+		if len(result.Deleted) > 0 {
+			status += fmt.Sprintf(", deleted %d", len(result.Deleted))
+		}
+		if len(result.LeftUntracked) > 0 {
+			status += fmt.Sprintf(", kept %d untracked", len(result.LeftUntracked))
+		}
+		return opResult{statusOnly: true, status: status}, nil
+	})
+}
+
+// workingDiffPanel is the inspector while a local change is
+// selected: side toggle, hunk actions, line-selection action, and
+// the diff itself.
+func (a *App) workingDiffPanel() {
+	ui.Column().Style(fill, s.Background(s.Palette.Background),
+		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(func() string { return a.wdSelected.Get() }).
+				Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1))
+			ui.Button("Unstaged").Key("wd-unstaged").Label("Unstaged diff, Index to Working Tree").
+				Disabled(func() bool {
+					_ = a.tracked.Get() // re-evaluate as staging changes
+					_ = a.untracked.Get()
+					c, ok := a.changeFor(a.wdSelected.Get())
+					return !ok || !hasUnstaged(c) ||
+						a.wdKind.Get() == int(git.WorkingUnstaged)
+				}).OnClick(func() { a.setWorkingKind(git.WorkingUnstaged) })
+			ui.Button("Staged").Key("wd-staged").Label("Staged diff, HEAD to Index").
+				Disabled(func() bool {
+					_ = a.tracked.Get()
+					_ = a.untracked.Get()
+					c, ok := a.changeFor(a.wdSelected.Get())
+					return !ok || !hasStaged(c) ||
+						a.wdKind.Get() == int(git.WorkingStaged)
+				}).OnClick(func() { a.setWorkingKind(git.WorkingStaged) })
+			ui.Button("✕").Key("wd-exit").Label("Close local changes diff").
+				OnClick(a.closeWorkingDiff)
+		})
+		ui.Text(a.wdNote).Style(s.FontSize(11), muted, oneLine, s.Padding(4, 8))
+		ui.Show(func() bool { return len(a.wdHunks.Get()) > 0 && !a.wdWholeOnly.Get() }, func() {
+			ui.List(a.wdHunks, func(h git.Hunk) string {
+				return fmt.Sprintf("%d-%s", h.Index, h.Fingerprint)
+			}, func(h git.Hunk, _ ui.ListRow) {
+				ui.Row().Style(s.Height(26), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Hunk %d  +%d −%d  %s", h.Index+1,
+							h.Added, h.Deleted, hunkContext(h.Header))
+					}).Style(s.FontSize(11), oneLine, s.Grow(1))
+					ui.Show(func() bool {
+						return a.wdKind.Get() == int(git.WorkingUnstaged)
+					}, func() {
+						ui.Button("Stage hunk").Key(fmt.Sprintf("hunk-stage-%d", h.Index)).
+							Label(fmt.Sprintf("Stage hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
+							Disabled(func() bool { return a.busy.Get() }).
+							OnClick(func() { a.stageHunk(h) })
+						ui.Button("Discard hunk…").Key(fmt.Sprintf("hunk-discard-%d", h.Index)).
+							Label(fmt.Sprintf("Discard hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
+							Disabled(func() bool { return a.busy.Get() }).
+							OnClick(func() { a.askDiscardHunk(h) })
+					})
+					ui.Show(func() bool {
+						return a.wdKind.Get() == int(git.WorkingStaged)
+					}, func() {
+						ui.Button("Unstage hunk").Key(fmt.Sprintf("hunk-unstage-%d", h.Index)).
+							Label(fmt.Sprintf("Unstage hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
+							Disabled(func() bool { return a.busy.Get() }).
+							OnClick(func() { a.unstageHunk(h) })
+					})
+				})
+			}).RowHeight(26).Label("Hunks").Style(s.Height(104), s.Width(s.Fill))
+			ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string {
+					if !a.wdSelOK.Get() {
+						return "Drag line numbers to select lines"
+					}
+					side := "new"
+					if a.wdSelSide.Get() == int(editor.DiffOld) {
+						side = "old"
+					}
+					return fmt.Sprintf("Selected %s lines %d–%d", side,
+						a.wdSelStart.Get()+1, a.wdSelEnd.Get()+1)
+				}).Style(s.FontSize(11), muted, oneLine, s.Grow(1))
+				ui.Show(func() bool {
+					return a.wdKind.Get() == int(git.WorkingUnstaged)
+				}, func() {
+					ui.Button("Stage selected lines").Key("wd-stage-lines").
+						Label("Stage selected lines").
+						Disabled(func() bool { return a.busy.Get() || !a.wdSelOK.Get() }).
+						OnClick(a.stageSelectedLines)
+				})
+				ui.Show(func() bool {
+					return a.wdKind.Get() == int(git.WorkingStaged)
+				}, func() {
+					ui.Button("Unstage selected lines").Key("wd-unstage-lines").
+						Label("Unstage selected lines").
+						Disabled(func() bool { return a.busy.Get() || !a.wdSelOK.Get() }).
+						OnClick(a.unstageSelectedLines)
+				})
+			})
+		})
+		editor.DiffView(a.wdEditor).Label("Local changes diff").
+			Style(s.Grow(1), s.Width(s.Fill))
+	})
+}
+
+// hunkContext is the @@ header's trailing context (the enclosing
+// function git names), "" when there is none.
+func hunkContext(header string) string {
+	parts := strings.SplitN(header, "@@", 3)
+	if len(parts) < 3 {
+		return ""
+	}
+	return strings.TrimSpace(parts[2])
+}
+
+// changesDialogs hosts the Rollback dialog and the discard-hunk
+// confirm.
+func (a *App) changesDialogs() {
+	ui.Dialog(a.rollbackOpen, func(panel ui.Element) {
+		panel.Style(s.Width(560))
+		ui.Text(func() string {
+			if allUntracked(a.rollbackTargets) {
+				return fmt.Sprintf("Delete %d Untracked File(s)?", len(a.rollbackTargets))
+			}
+			return fmt.Sprintf("Rollback %d File(s)?", len(a.rollbackTargets))
+		}).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text("These uncommitted changes will be discarded. This cannot be undone — there is no safety stash.").
+			Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
+		ui.List(a.rollbackList, func(c git.Change) string { return c.Path },
+			func(c git.Change, _ ui.ListRow) {
+				ui.Text(rollbackLine(c)).Style(s.FontSize(12), oneLine)
+			}).RowHeight(22).Label("Files to roll back").
+			Style(s.Height(132), s.Width(s.Fill))
+		ui.Show(func() bool {
+			_ = a.rollbackOpen.Get()
+			return slices.ContainsFunc(a.rollbackTargets,
+				func(c git.Change) bool { return c.Untracked() })
+		}, func() {
+			ui.Checkbox(a.rollbackDeleteUntracked,
+				"Also delete the untracked files listed above").
+				Label("Also delete untracked files")
+		})
+		ui.Text(func() string { _, reason := a.rollbackState(); return reason }).
+			Style(s.FontSize(12), muted)
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").Key("rollback-cancel").
+				OnClick(func() { a.rollbackOpen.Set(false) })
+			ui.PrimaryButton(func() string {
+				if allUntracked(a.rollbackTargets) {
+					return "Delete"
+				}
+				return "Rollback"
+			}).Key("rollback-confirm").Label("Confirm rollback").
+				Disabled(func() bool { ok, _ := a.rollbackState(); return !ok }).
+				OnClick(a.doRollback)
+		})
+	})
+	ui.AlertDialog(a.discardHunkOpen,
+		func() string {
+			return fmt.Sprintf("Discard hunk %d of %s?", a.discardHunk.Index+1, a.wdSelected.Peek())
+		},
+		func() string {
+			return "This hunk's working-tree changes will be discarded. " +
+				"The index is untouched, so staged changes stay staged. This cannot be undone."
+		},
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Discard Hunk", Destructive: true, OnClick: a.doDiscardHunk})
+}

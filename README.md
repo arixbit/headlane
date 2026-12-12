@@ -153,7 +153,10 @@ Early. What exists today:
   the working tree, branch compare with current / with the
   working tree, interactive rebase), remote management
   (define remote, fetch one remote, delete a remote branch,
-  identity read), stash entries in the Log, and the merge tool's
+  identity read), stash entries in the Log, partial staging
+  (hunk/line patches applied with `git apply --cached`, fingerprint
+  checked against the diff the user reviewed, CRLF and
+  no-trailing-newline preserved), rollback/discard, and the merge tool's
   engine (conflict stages, marker parsing incl. diff3/CRLF,
   atomic apply-and-stage, accept-side), with tests against real
   repositories and a
@@ -167,9 +170,10 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 112 applicable items,
-34 are implemented (headless-tested, Mac-unverified), 18 are shallow,
-and 60 are missing — including partial (hunk/line) staging, blame,
-file history, changelists/shelve, and clone/open/recent projects.
+37 are implemented (headless-tested, Mac-unverified), 21 are shallow
+(line-level staging, untracked cleanup and editable diff among
+them), and 54 are missing — including blame, file history,
+changelists/shelve, and clone/open/recent projects.
 The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
@@ -178,7 +182,9 @@ Push/Update/Stash/Unstash dialog feel, Log context menu and its
 dialogs, interactive rebase dialog feel, merge tool three-pane
 look and chunk navigation, Log filter toolbar and search focus,
 Settings/Define Remote/Delete Remote Branch dialog feel, watcher
-behavior on macOS (kqueue), Load-more paging feel. That
+behavior on macOS (kqueue), Load-more paging feel, local-changes
+diff panel and hunk buttons, gutter line-selection drag, Rollback
+dialog and row context menus. That
 check comes before any release claim.
 
 ## Build and run
