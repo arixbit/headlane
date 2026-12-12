@@ -132,6 +132,22 @@ type App struct {
 	updateNote          *ui.Signal[string]
 	updateSync          git.SyncState
 
+	// Stash Changes… / Unstash Changes… dialogs (stash.go).
+	stashOpen       *ui.Signal[bool]
+	stashMsg        *ui.Signal[string]
+	stashKeepIndex  *ui.Signal[bool]
+	stashUntracked  *ui.Signal[bool]
+	unstashOpen     *ui.Signal[bool]
+	stashList       *ui.Signal[[]git.Stash]
+	stashSelected   *ui.Signal[string] // selected stash ref
+	stashFiles      *ui.Signal[[]git.FileChange]
+	stashPop        *ui.Signal[bool]
+	stashReinstate  *ui.Signal[bool]
+	stashBranchName *ui.Signal[string]
+	dropStashOpen   *ui.Signal[bool]
+	clearStashOpen  *ui.Signal[bool]
+	stashCount      *ui.Signal[int]
+
 	diff *editor.DiffState
 }
 
@@ -194,6 +210,20 @@ func NewApp(dir string) *App {
 		updateOpen:      ui.NewSignal(false),
 		updateMethod:    ui.NewSignal(string(git.UpdateMerge)),
 		updateNote:      ui.NewSignal(""),
+		stashOpen:       ui.NewSignal(false),
+		stashMsg:        ui.NewSignal(""),
+		stashKeepIndex:  ui.NewSignal(false),
+		stashUntracked:  ui.NewSignal(false),
+		unstashOpen:     ui.NewSignal(false),
+		stashList:       ui.NewSignalFunc[[]git.Stash](nil, nil),
+		stashSelected:   ui.NewSignal(""),
+		stashFiles:      ui.NewSignalFunc[[]git.FileChange](nil, nil),
+		stashPop:        ui.NewSignal(false),
+		stashReinstate:  ui.NewSignal(false),
+		stashBranchName: ui.NewSignal(""),
+		dropStashOpen:   ui.NewSignal(false),
+		clearStashOpen:  ui.NewSignal(false),
+		stashCount:      ui.NewSignal(0),
 		diff: &editor.DiffState{
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
@@ -266,6 +296,12 @@ func (a *App) load() {
 	}
 	if op, err := repo.OperationState(ctx); err == nil {
 		a.opState.Set(string(op))
+	} else {
+		a.errMsg.Set(err.Error())
+		return
+	}
+	if stashes, err := repo.Stashes(ctx); err == nil {
+		a.stashCount.Set(len(stashes))
 	} else {
 		a.errMsg.Set(err.Error())
 		return
@@ -711,6 +747,7 @@ func (a *App) View() {
 		a.operationBanner()
 		a.branchDialogs()
 		a.syncDialogs()
+		a.stashDialogs()
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityRail()
 			ui.Split(a.leftW, a.leftColumn, func() {
@@ -802,8 +839,18 @@ func (a *App) commitPanel() {
 			ui.Button("◧").Key("Commit-◧").Label("Commit ◧")
 			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
-			ui.Button("+").Key("Commit-+").Label("Commit +")
-			ui.Button("▾").Key("Commit-▾").Label("Commit ▾")
+			ui.Button("Stash…").Key("stash-open").Label("Stash Changes").
+				Disabled(func() bool {
+					ok, _ := a.stashState()
+					// A tree with only untracked files can still
+					// open the dialog and check Include untracked.
+					return a.busy.Get() || !a.opened.Get() ||
+						(!ok && len(a.tracked.Get())+len(a.untracked.Get()) == 0) ||
+						a.opState.Get() != "" || a.conflictCount() > 0
+				}).OnClick(a.openStash)
+			ui.Button("Unstash…").Key("unstash-open").Label("Unstash Changes").
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(a.openUnstash)
 			ui.Button("—").Key("Commit-—").Label("Commit —")
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Height(28), s.Align(s.Center)).Children(func() {
@@ -1124,6 +1171,11 @@ func (a *App) statusBar() {
 			}
 			return fmt.Sprintf("%d commits", len(commits))
 		}).Style(s.FontSize(11), muted)
+		ui.Show(func() bool { return a.stashCount.Get() > 0 }, func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("%d stash(es)", a.stashCount.Get())
+			}).Style(s.FontSize(11), muted, oneLine)
+		})
 		ui.Text(a.syncLabel).Style(s.FontSize(11), muted, oneLine)
 		ui.Text(a.opStatus).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), oneLine)
 		ui.Box().Style(s.Grow(1))

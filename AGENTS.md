@@ -64,7 +64,14 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   about and refused by git verbatim — never silently stashed.
   Define-remote, protected branches, push-rejected auto-update and
   persisted update method are not done; settings does not exist
-  yet.) (Branch graph lanes are done: internal/graph assigns
+  yet.) (Stash/Unstash are done: Commit-panel header entry points
+  — no Git menu exists yet — Stash Changes… with message / Keep
+  index / Include untracked, Unstash Changes… with stack list,
+  files preview, Pop / Reinstate index / As new branch /
+  Drop… / Clear… confirms; conflicting pop keeps the entry and
+  says so; stash/unstash refused mid-merge/rebase; status bar
+  counts stashes. Stash entries in the Log and Stash Silently are
+  not done.) (Branch graph lanes are done: internal/graph assigns
   lanes, internal/ui/graph.go paints them with Box().Draw +
   Painter paths; Log loads all branches/remotes/tags + HEAD in
   --topo-order, HEAD lane reserved leftmost, edges hidden when a

@@ -70,8 +70,14 @@ Early. What exists today:
   A dirty tree that blocks checkout, and a conflicting merge or
   rebase, surface git's own error; conflicts stay visible in
   Changes under a Continue/Abort banner, with Mark as Resolved on
-  the conflicted file's checkbox. Search and settings are still
-  disabled.
+  the conflicted file's checkbox. The Commit panel header carries
+  Stash Changes… (message, Keep index, Include untracked files;
+  tracked changes only by default) and Unstash Changes… (the stash
+  stack with branch and date, the selected stash's files, Pop stash
+  and Reinstate index options, As new branch, Drop…/Clear… behind
+  confirms); a conflicting apply or pop keeps its stash entry and
+  says so, and the status bar counts stashes. Search and settings
+  are still disabled.
 - `internal/graph` — commit-graph lane assignment over parent data
   (merges, octopus, orphan roots, truncated history), precomputed
   per load, with unit tests and a real multi-branch repository test.
@@ -81,17 +87,19 @@ Early. What exists today:
   force-with-lease), pull by merge or rebase, fetch, and branch
   operations (checkout,
   tracking checkout, new/rename/delete, merge, rebase, abort and
-  continue), with tests against real repositories and a bare
-  remote.
+  continue) and stash operations (push with keep-index/untracked,
+  apply/pop with reinstate-index, drop, clear, branch from stash),
+  with tests against real repositories and a bare remote.
 - `resources/` — app icons, light and dark.
 
-Next: work through the Rebased operation list (stash, merge tool,
+Next: work through the Rebased operation list (merge tool,
 interactive rebase, search, settings, branch compare-with-current,
-delete remote branch, branch from a Log commit).
+delete remote branch, branch from a Log commit, stash entries in
+the Log).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup and submenu feel,
-Push/Update dialog feel. That check comes before any release
+Push/Update/Stash/Unstash dialog feel. That check comes before any release
 claim.
 
 ## Build and run
