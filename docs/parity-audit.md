@@ -4,7 +4,7 @@
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 74 项（64%）、浅 39 项（34%）、没有 3 项（3%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 76 项（66%）、浅 37 项（32%）、没有 3 项（3%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -35,16 +35,16 @@
 | Changes/Unversioned 列表+计数 | 有 | 有* | git.go Status/ParseStatus；mainpage commitPanel |  |
 | 整文件暂存/取消暂存（勾选） | 有 | 有* | ops.go Stage/Unstage |  |
 | 部分暂存：按 hunk | 有 | 有* | git/partial.go StageHunk/UnstageHunk/DiscardHunk（生成 patch + git apply --cached/--reverse，指纹防过期）；ui/changes.go hunk 列表；混合勾选框表示部分暂存 | 新建/删除/重命名/模式变更/二进制/>4MiB/未跟踪/冲突整文件 only（明示原因）；Mac 未验 |
-| 部分暂存：按行 | 有 | 浅 | git/partial.go StageLines/UnstageLines（patch 行变换+重算 hunk 头）；diff gutter 拖选行号（editor LineSelection） | 一次只能选一侧（新增行或删除行）；无按行 discard；无尾换行 hunk 拒绝按行（可按 hunk）；gutter 拖选手感 Mac 未验 |
+| 部分暂存：按行 | 有 | 有* | git/partial.go LineSelection（old/new 多 range 混合、全局行号跨 hunk）Stage/Unstage/DiscardLinesSelection，no-newline marker 按两侧末行状态重导（字节级矩阵测试）；ui/changes.go gutter 双侧累积选区+Clear+Discard 确认 | gutter 拖选手感 Mac 未验 |
 | 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 浅 | git/lastgaps.go ThreePaneCompare（HEAD/index/worktree 三侧、缺失/二进制/>4MiB 明示）；ui/lastgaps.go 三栏只读对照 + 整文件 Stage/Unstage All | 栏内无逐 chunk apply（逐 hunk 暂存仍在 Changes diff）；三栏不可编辑 |
-| Changelists（命名分组独立提交） | 有 | 浅 | git/changelist.go（.git/headlane/changelists.json 持久化、active、移动、每 list message 草稿、CommitScoped 临时 index 只提交 active list 已暂存文件）；ui/changelist.go 分组面板 | 建立在 index 模型上：未勾选文件不随 list 提交（IntelliJ 无 staging 时会）、staged/unstaged 两部分不能分属两 list、无拖拽移动（右键菜单）、无按 list 批量勾选 |
-| Shelve/Unshelve | 有 | 浅 | git/shelve.go（patch+untracked 副本存 .git/headlane/shelves、apply --3way、冲突保 shelf、删 shelf 确认）；ui/changelist.go Shelve/Unshelve 对话框+Shelve Silently+unshelve 到指定 changelist | unshelve 经 git apply --3way 会顺带 stage（到达即勾选）；无逐文件部分 unshelve；shelf 绑定本 worktree 的 .git，不跨 clone；patch 预览为文本截断 |
+| Changelists（命名分组独立提交） | 有 | 浅 | git/changelist.go（持久化、active、移动、每 list 草稿、CommitScoped 临时 index）；git/deepen_cl.go Stage/UnstageChanges 批量勾选；ui 头菜单 Check/Uncheck All + Commit Changelist (stage all) 显式动作 | 仍建立在 index 模型上：普通 Commit 只提交已勾选（stage-all 是显式动作非默认语义）、staged/unstaged 两部分不能分属两 list、无拖拽移动（右键菜单多选） |
+| Shelve/Unshelve | 有 | 浅 | git/shelve.go + deepen_cl.go UnshelveWithOptions（逐文件 partial、unstaged 到达：plain apply 优先、HEAD 移动走 --3way 后 unstage 且已暂存目标拒绝、RenameShelf）；ui 逐文件勾选+Arrive unstaged+Rename | shelf 绑定本 worktree 的 .git 不跨 clone；patch 预览为截断文本、无逐文件 shelf diff 视图 |
 | Commit 勾选文件+message 守卫 | 有 | 有* | ops.go Commit；ErrEmptyMessage/ErrNothingStaged |  |
 | Commit and Push… | 有 | 有* | ui/sync.go 经 Push 对话框 |  |
 | Amend（追加改动到已有提交） | 浅 | 有* | commitopts.go CommitOptions.Amend；CommitScopedWithOptions 临时 index 只折入 active list 已暂存（含部分暂存），无暂存时改消息；ui/commitopts.go 齿轮对话框预填 HEAD 消息、已推送警告 | 非 HEAD 靠 rebase reword（同 IntelliJ） |
 | Author 覆盖 | 有 | 有* | CommitOptions.AuthorName/Email（校验、--author）；齿轮对话框，持久化 settings |  |
 | Sign-off trailer | 有 | 有* | CommitOptions.SignOff（-s，committer 署名）；齿轮对话框，持久化 |  |
-| GPG 签名配置与状态显示 | 有 | 浅 | SigningConfig 读 commit.gpgsign/format/key 并在齿轮对话框显示；Sign 复选框 -S/--no-gpg-sign 覆盖，持久化 override（与 config 一致时不存 override） | 无选 key/生成 key、无 Log 签名状态列 |
+| GPG 签名配置与状态显示 | 有 | 有* | git/signing.go SigningKeys（gpg --list-secret-keys 解析/SSH ~/.ssh/*.pub、configured 标记）；CommitOptions.SigningKey -S<key>、TagOptions -u；Commit.Signature/Signer（%G?/%GS 全 log 路径）Log 作者列徽标+详情；齿轮 key 下拉 override 持久化 | 无生成/import key、X.509 不列 key；%G? 每签名提交一次 gpg 子进程、全签名页加载较慢无缓存；SSH 签名无 allowedSignersFile 时 git 报 N |
 | Commit message 历史/模板 | 有 | 有* | RecentCommitMessages（近 20 条去重）+ CommitTemplate（commit.template，剥注释）；齿轮对话框历史下拉+Template 按钮 |  |
 | Git hooks 运行与开关 | 有 | 有* | 系统 git 自动跑 hook；CommitOptions.NoVerify（--no-verify）齿轮 Advanced 区带警告、不持久化、提交后重置 | hook 失败原文错误；无 hook 管理 UI |
 | Before-commit 检查（reformat/检查/跑测试） | IDE 功能，Rebased 已剥离 | 不适用 | Rebased 移除语言插件 | 代码智能类，不属 Git 客户端 |
@@ -59,7 +59,7 @@
 |---|---|---|---|---|
 | 提交文件列表+diff（inspector） | 有 | 有* | files.go CommitFiles/FileAt；DiffView unified |  |
 | Side-by-side / unified 切换 | 有 | 有* | ui/diffbar.go 共享选项条（三表面统一）：editor DiffSplit/DiffUnified+Connectors 同步滚动、选项持久化 | Mac 未验 |
-| 可编辑 diff（改本地侧/回滚 chunk） | 有 | 浅 | unstaged 本地侧可编辑（editor Editable）+Save（磁盘已变拒绝覆盖、未保存编辑不被 watcher 冲掉、symlink 不可编辑）；Discard hunk reverse apply；HunkActions Revert/Keep | 无按行回滚；staged 侧不可编辑（IntelliJ 三栏可）；Mac 未验 |
+| 可编辑 diff（改本地侧/回滚 chunk） | 有 | 浅 | unstaged 本地侧可编辑（editor Editable）+Save（磁盘已变拒绝覆盖、未保存编辑不被 watcher 冲掉、symlink 不可编辑）；Discard hunk reverse apply；HunkActions Revert/Keep | 按行 discard 已有（见按行行）；staged 侧不可编辑（IntelliJ 三栏可）；Mac 未验 |
 | Apply/Append chunk 跨栏 | 有 | 浅 | 可编辑本地侧 HunkActions Revert/Keep；hunk stage/unstage/discard 跨 index/工作区 | 任意两栏（如提交 diff）之间没有 apply；无 Append |
 | 空白/高亮粒度/折叠未改动/同步滚动选项 | 有 | 有* | diffbar 选项条：空白 Show/-w/-b（git/difftext.go LCS 对齐，显示原文；空白忽略时部分暂存禁用明示）、行内高亮 Word/Char/None、Wrap、All context 折叠、F7/Shift+F7 上下 change+计数 | 大文件空白对齐走归一化回退；Mac 未验 |
 | Compare with Local（提交 vs 工作区） | 有 | 有* | logops.go CompareFiles |  |
@@ -169,7 +169,7 @@
 |---|---|---|---|---|
 | 子模块管理（init/update/状态） | 部分（clone 递归+注册 root 已核实，日常管理未核实） | 有* | git/submodule.go（.gitmodules+index gitlink+status 前缀合并状态、init/update/sync/add/remove、递归、流式进度）；ui/advanced.go Submodules 对话框、状态栏计数、Commit 面板标记、Open as Project；打开仓库绝不 auto-init，生产代码不设 protocol.file.allow | 无 update --remote 跟踪远端分支、无 foreach；gitlink 冲突并入 dirty 标签；项目树无子模块徽标 |
 | Worktree 管理 | 当前 IntelliJ 有；1.1.13 平台版本未核实 | 有* | git/worktree.go（list --porcelain -z、add 既有/新分支/detached、remove 引擎拒绝 main/current、locked 双 --force、lock/unlock、prune dry-run 预览）；ui/advanced.go Worktrees 对话框、Open 切换全量重置、dirty 删需显式 Force 勾选；changelist/shelve 的 .git/headlane per-worktree 隔离有测试 | 无 repair/move；切换为单窗口换项目，非多窗口 |
-| Git LFS 管理 UI | 未核实（JetBrains 文档无） | 浅 | git/lfs.go（git lfs version 探测、.gitattributes patterns、check-attr+文件头有界扫描 pointer 文件、pull/fetch/prune dry-run）；ui/advanced.go Git LFS 对话框（缺工具明示+安装提示、动作禁用）、状态栏标记；WorkingDiff 标 LFSPointer、hunk 操作与可编辑侧拒绝 pointer | 无 track/untrack UI、无 LFS lock、无 pointer 与真实内容对照 diff；pattern 匹配为近似，check-attr 为准 |
+| Git LFS 管理 UI | 未核实（JetBrains 文档无） | 浅 | git/lfs.go + lfs_ext.go（track/untrack、locks --json/文本回退、lock/unlock/force、LFSContentDiff pointer vs 工作区真实内容有界）；ui/advanced.go 对话框全套+缺工具禁用；pointer 文件 hunk/编辑拒绝 | 无 migrate（刻意：历史重写）；子目录 .gitattributes pattern untrack 可能不匹配（原文报错）；pointer 对照为双栏对话框非共享 diff 表面；locks 刷新同步、慢服务器拖慢打开 |
 | Sparse/partial clone | 未核实 | 未核实 | clone 有 shallow/depth（见 Shallow 行），无 sparse-checkout/partial clone filter |  |
 | Bisect UI | 未核实（无官方文档） | 有* | git/bisect.go（start 拒 dirty/操作进行中、good/bad/skip、候选数与步数、first bad 判定、reset 回原分支）；ui/advanced.go Start Bisect 对话框、Log 右键预填 good、bisect 横幅 Good/Bad/Skip/Reset | 无 bisect run（GUI 里执行任意命令，刻意不做）；skip 致多候选时无法点名单一 first bad（同 git） |
 | Reflog 浏览/恢复 | 未核实（无官方文档） | 有* | git/reflog.go（HEAD/分支 reflog、selector/action/subject/date、gc 过期配置行）；ui/advanced.go Reflog 对话框：Checkout Revision/Reset to Here/Cherry-Pick/Copy Hash 复用既有流程 | 列表上限 200 条（明示）；无 reflog expire 手动清理 |

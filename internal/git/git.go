@@ -82,6 +82,12 @@ type Repo struct {
 	Head string
 
 	runner Runner
+	// gpgRunner lists secret keys for SigningKeys; nil means the
+	// configured gpg program. Injectable so key listing is
+	// testable without a real keyring.
+	gpgRunner func(ctx context.Context, program string, args ...string) ([]byte, error)
+	// sshDir overrides ~/.ssh for SSH signing-key listing (tests).
+	sshDir string
 }
 
 // Open resolves dir to its repository root and current branch/HEAD.
@@ -122,6 +128,15 @@ type Commit struct {
 	Parents []string
 	// Refs is git's decoration ("HEAD -> main, tag: v1"), "" when undecorated.
 	Refs string
+	// Signature is git's %G? code: G good, B bad, U good but
+	// untrusted key, X good but expired, Y good but made by an
+	// expired key, R good but made by a revoked key, E cannot
+	// be checked (e.g. key missing), N no signature. It is
+	// git's verification verdict at load time, not Headlane's.
+	Signature string
+	// Signer is %GS, the signer's name as git reports it, ""
+	// when unsigned or uncheckable.
+	Signer string
 	// StashRef is the stash selector ("stash@{0}") when this row
 	// is a stash entry shown in the Log, "" for a normal commit.
 	// A stash row's Parents hold only its base commit (see Log).
@@ -131,7 +146,7 @@ type Commit struct {
 // logFormat uses NUL between fields and RS between records so subjects
 // and bodies containing any printable separator still parse. Body goes
 // last because it is the only multi-line field.
-const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P%x00%D%x00%b%x1e"
+const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P%x00%D%x00%G?%x00%GS%x00%b%x1e"
 
 // Log returns up to limit commits reachable from every branch,
 // remote branch and tag, plus HEAD itself for a detached checkout,
@@ -184,7 +199,7 @@ func ParseLog(out []byte) ([]Commit, error) {
 			continue
 		}
 		fields := strings.Split(record, "\x00")
-		if len(fields) != 9 {
+		if len(fields) != 11 {
 			return nil, fmt.Errorf("git log: malformed record %q", record)
 		}
 		date, err := time.Parse(time.RFC3339, fields[5])
@@ -197,7 +212,8 @@ func ParseLog(out []byte) ([]Commit, error) {
 		}
 		commits = append(commits, Commit{
 			Hash: fields[0], Short: fields[1], Subject: fields[2],
-			Body:        strings.TrimRight(fields[8], "\n"),
+			Signature: fields[8], Signer: fields[9],
+			Body:        strings.TrimRight(fields[10], "\n"),
 			Author:      fields[3],
 			AuthorEmail: fields[4],
 			Date:        date, Parents: parents, Refs: fields[7],

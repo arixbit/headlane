@@ -86,6 +86,7 @@ func (a *App) refreshBlocked() bool {
 		a.settingsOpen.Peek() || a.remoteOpen.Peek() ||
 		a.deleteRemoteOpen.Peek() ||
 		a.rollbackOpen.Peek() || a.discardHunkOpen.Peek() ||
+		a.discardLinesOpen.Peek() || a.shelfRenameOpen.Peek() ||
 		a.restoreOpen.Peek() ||
 		a.openOpen.Peek() || a.initOpen.Peek() || a.cloneOpen.Peek() ||
 		a.shortcutsOpen.Peek() || a.opsOpen.Peek() || a.aboutOpen.Peek() ||

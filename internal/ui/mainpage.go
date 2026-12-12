@@ -309,10 +309,19 @@ type App struct {
 	wdHunks     *ui.Signal[[]git.Hunk]
 	wdCurrent   git.WorkingDiff
 	wdEditor    *editor.DiffState
-	wdSelOK     *ui.Signal[bool]
-	wdSelSide   *ui.Signal[int]
-	wdSelStart  *ui.Signal[int]
-	wdSelEnd    *ui.Signal[int]
+	// Line selection accumulates across sides and drags
+	// (changes.go): wdSelCommitted holds finished ranges,
+	// wdSelLatest is the editor's current range, wdSelection is
+	// their normalized total for the label and buttons.
+	wdSelection    *ui.Signal[git.LineSelection]
+	wdSelCommitted git.LineSelection
+	wdSelLatest    editor.DiffLineRange
+	wdSelLatestOK  bool
+	// Discard-selected-lines confirm (changes.go), capturing the
+	// selection and fingerprint it was asked with.
+	discardLinesOpen *ui.Signal[bool]
+	discardLinesSel  git.LineSelection
+	discardLinesFP   string
 
 	// Shared diff viewer options (diffbar.go), applied to the
 	// commit/compare, working-tree and file-history diffs alike
@@ -375,6 +384,10 @@ type App struct {
 	shelfPatch      *ui.Signal[string]
 	shelfRemove     *ui.Signal[bool]
 	shelfTarget     *ui.Signal[string] // changelist name
+	shelfPicked     *ui.Set[string]    // files chosen for partial unshelve
+	shelfUnstaged   *ui.Signal[bool]
+	shelfRenameOpen *ui.Signal[bool]
+	shelfRenameName *ui.Signal[string]
 	deleteShelfOpen *ui.Signal[bool]
 
 	// Smart/Force Checkout (checkout.go) and Commit options
@@ -389,7 +402,11 @@ type App struct {
 	optAuthorEmail *ui.Signal[string]
 	optSignOff     *ui.Signal[bool]
 	optSign        *ui.Signal[bool]
-	optSignTouched bool // user toggled Sign; stop following config
+	optSignTouched bool             // user toggled Sign; stop following config
+	optKeys        []git.SigningKey // picker entries from SigningKeys
+	optKeyPick     *ui.Signal[string]
+	optKeyNote     *ui.Signal[string]
+	optConfigKey   string // user.signingkey at dialog open
 	optNoVerify    *ui.Signal[bool]
 	optNote        *ui.Signal[string]
 	optHistory     *ui.Signal[[]string]
@@ -432,15 +449,26 @@ type App struct {
 	wtProgress     *ui.Signal[string]
 	wtPruneReady   *ui.Signal[bool] // dry-run preview shown; Prune may run
 
-	lfsOpen        *ui.Signal[bool]
-	lfsInstalled   *ui.Signal[bool]
-	lfsVersion     *ui.Signal[string]
-	lfsPatterns    *ui.Signal[[]string]
-	lfsPointers    *ui.Signal[[]string]
-	lfsProgress    *ui.Signal[string]
-	lfsPruneReport *ui.Signal[string]
-	lfsPruneReady  *ui.Signal[bool]
-	lfsSummary     *ui.Signal[string] // status-bar marker, "" when no LFS
+	lfsOpen         *ui.Signal[bool]
+	lfsInstalled    *ui.Signal[bool]
+	lfsVersion      *ui.Signal[string]
+	lfsPatterns     *ui.Signal[[]string]
+	lfsPointers     *ui.Signal[[]string]
+	lfsProgress     *ui.Signal[string]
+	lfsPruneReport  *ui.Signal[string]
+	lfsPruneReady   *ui.Signal[bool]
+	lfsSummary      *ui.Signal[string] // status-bar marker, "" when no LFS
+	lfsTrackPattern *ui.Signal[string]
+	lfsLockPath     *ui.Signal[string]
+	lfsLocks        *ui.Signal[[]git.LFSLockEntry]
+	lfsLocksNote    *ui.Signal[string]
+	lfsUnlockOpen   *ui.Signal[bool] // force-unlock confirm
+	lfsUnlockTarget string
+	lfsContentOpen  *ui.Signal[bool]
+	lfsContentTitle *ui.Signal[string]
+	lfsContentNote  *ui.Signal[string]
+	lfsPointerText  *ui.Signal[string]
+	lfsRealText     *ui.Signal[string]
 
 	bisectState *ui.Signal[git.BisectState]
 	bisectOpen  *ui.Signal[bool]
@@ -781,33 +809,31 @@ func NewApp(dir string) *App {
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
 		},
-		wdSelected:  ui.NewSignal(""),
-		wdMany:      ui.NewSet[string](),
-		wdKind:      ui.NewSignal(int(git.WorkingUnstaged)),
-		wdNote:      ui.NewSignal(""),
-		wdWholeOnly: ui.NewSignal(false),
-		wdHunks:     ui.NewSignalFunc[[]git.Hunk](nil, nil),
-		wdSelOK:     ui.NewSignal(false),
-		wdSelSide:   ui.NewSignal(0),
-		wdSelStart:  ui.NewSignal(0),
-		wdSelEnd:    ui.NewSignal(0),
-		diffSplit:   ui.NewSignal(false),
-		diffInline:  ui.NewSignal("Word"),
-		diffWS:      ui.NewSignal("Show"),
-		diffWrap:    ui.NewSignal(false),
-		diffExpand:  ui.NewSignal(false),
-		diffImgMode: ui.NewSignal("Side by side"),
-		diffBlend:   ui.NewSignal(50.0),
-		diffRev:     ui.NewSignal(0),
-		fvPath:      ui.NewSignal(""),
-		fvRev:       ui.NewSignal(""),
-		fvMode:      ui.NewSignal(fvViewer),
-		fvNote:      ui.NewSignal(""),
-		fvDetail:    ui.NewSignal(""),
-		fvLines:     ui.NewSignalFunc[[]git.BlameLine](nil, nil),
-		fvHistory:   ui.NewSignalFunc[[]git.FileHistoryEntry](nil, nil),
-		fvIgnoreWS:  ui.NewSignal(false),
-		fvLoading:   ui.NewSignal(false),
+		wdSelected:       ui.NewSignal(""),
+		wdMany:           ui.NewSet[string](),
+		wdKind:           ui.NewSignal(int(git.WorkingUnstaged)),
+		wdNote:           ui.NewSignal(""),
+		wdWholeOnly:      ui.NewSignal(false),
+		wdHunks:          ui.NewSignalFunc[[]git.Hunk](nil, nil),
+		wdSelection:      ui.NewSignalFunc[git.LineSelection](git.LineSelection{}, nil),
+		discardLinesOpen: ui.NewSignal(false),
+		diffSplit:        ui.NewSignal(false),
+		diffInline:       ui.NewSignal("Word"),
+		diffWS:           ui.NewSignal("Show"),
+		diffWrap:         ui.NewSignal(false),
+		diffExpand:       ui.NewSignal(false),
+		diffImgMode:      ui.NewSignal("Side by side"),
+		diffBlend:        ui.NewSignal(50.0),
+		diffRev:          ui.NewSignal(0),
+		fvPath:           ui.NewSignal(""),
+		fvRev:            ui.NewSignal(""),
+		fvMode:           ui.NewSignal(fvViewer),
+		fvNote:           ui.NewSignal(""),
+		fvDetail:         ui.NewSignal(""),
+		fvLines:          ui.NewSignalFunc[[]git.BlameLine](nil, nil),
+		fvHistory:        ui.NewSignalFunc[[]git.FileHistoryEntry](nil, nil),
+		fvIgnoreWS:       ui.NewSignal(false),
+		fvLoading:        ui.NewSignal(false),
 		fvEditor: &editor.State{
 			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "File content",
 		},
@@ -840,6 +866,10 @@ func NewApp(dir string) *App {
 		shelfPatch:              ui.NewSignal(""),
 		shelfRemove:             ui.NewSignal(false),
 		shelfTarget:             ui.NewSignal("Default"),
+		shelfPicked:             ui.NewSet[string](),
+		shelfUnstaged:           ui.NewSignal(false),
+		shelfRenameOpen:         ui.NewSignal(false),
+		shelfRenameName:         ui.NewSignal(""),
 		deleteShelfOpen:         ui.NewSignal(false),
 		smartOpen:               ui.NewSignal(false),
 		smartForceOpen:          ui.NewSignal(false),
@@ -850,6 +880,8 @@ func NewApp(dir string) *App {
 		optAuthorEmail:          ui.NewSignal(""),
 		optSignOff:              ui.NewSignal(false),
 		optSign:                 ui.NewSignal(false),
+		optKeyPick:              ui.NewSignal(""),
+		optKeyNote:              ui.NewSignal(""),
 		optNoVerify:             ui.NewSignal(false),
 		optNote:                 ui.NewSignal(""),
 		optHistory:              ui.NewSignalFunc[[]string](nil, nil),
@@ -909,6 +941,16 @@ func NewApp(dir string) *App {
 		lfsPruneReport:  ui.NewSignal(""),
 		lfsPruneReady:   ui.NewSignal(false),
 		lfsSummary:      ui.NewSignal(""),
+		lfsTrackPattern: ui.NewSignal(""),
+		lfsLockPath:     ui.NewSignal(""),
+		lfsLocks:        ui.NewSignalFunc[[]git.LFSLockEntry](nil, nil),
+		lfsLocksNote:    ui.NewSignal(""),
+		lfsUnlockOpen:   ui.NewSignal(false),
+		lfsContentOpen:  ui.NewSignal(false),
+		lfsContentTitle: ui.NewSignal(""),
+		lfsContentNote:  ui.NewSignal(""),
+		lfsPointerText:  ui.NewSignal(""),
+		lfsRealText:     ui.NewSignal(""),
 		bisectState:     ui.NewSignalFunc(git.BisectState{}, nil),
 		bisectOpen:      ui.NewSignal(false),
 		bisectBad:       ui.NewSignal("HEAD"),
@@ -1061,20 +1103,8 @@ func NewApp(dir string) *App {
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 		Layout:        editor.DiffUnified,
 		LineSelection: true,
-		OnLineSelection: func(r editor.DiffLineRange) {
-			if r.Start == 0 && r.End == 0 && r.Side == editor.DiffOld {
-				// The zero range is also line 0 of Old;
-				// SelectedLines tells them apart.
-				if _, ok := a.wdEditor.SelectedLines(); !ok {
-					a.wdSelOK.Set(false)
-					return
-				}
-			}
-			a.wdSelSide.Set(int(r.Side))
-			a.wdSelStart.Set(r.Start)
-			a.wdSelEnd.Set(r.End)
-			a.wdSelOK.Set(true)
-		},
+		// Accumulation across sides/drags lives in changes.go.
+		OnLineSelection: a.onLineSelection,
 	}
 	a.loadSettings()
 	a.applyWindowState()
@@ -2274,8 +2304,12 @@ func (a *App) logPanel() {
 				case 2:
 					ui.Text(func() string {
 						_ = a.presRev.Get()
-						return config.FormatAuthor(c.Author, c.AuthorEmail,
+						author := config.FormatAuthor(c.Author, c.AuthorEmail,
 							a.settings.AuthorDisplay)
+						if badge := c.SignatureBadge(); badge != "" {
+							return badge + " " + author
+						}
+						return author
 					}).Style(s.FontSize(12), oneLine)
 				case 3:
 					ui.Text(func() string {

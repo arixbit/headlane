@@ -40,6 +40,12 @@ type CommitOptions struct {
 	SignOff bool
 	// Signing overrides commit.gpgsign when not SigningDefault.
 	Signing Signing
+	// SigningKey selects the key to sign with (-S<key>): a GPG
+	// key id/fingerprint, or for gpg.format=ssh a public-key
+	// path. "" means user.signingkey from git config decides.
+	// A selected key implies signing unless Signing is
+	// SigningOff, which wins and ignores the key.
+	SigningKey string
 	// NoVerify skips commit hooks (--no-verify). IntelliJ keeps
 	// this in advanced options behind a warning; the UI does
 	// the same and never persists it.
@@ -67,6 +73,9 @@ func (o CommitOptions) Validate() error {
 	default:
 		return fmt.Errorf("unknown signing choice %q", o.Signing)
 	}
+	if err := validSigningKey(o.SigningKey); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -83,11 +92,15 @@ func (o CommitOptions) args(message string) []string {
 	if o.SignOff {
 		args = append(args, "-s")
 	}
-	switch o.Signing {
-	case SigningOn:
-		args = append(args, "-S")
-	case SigningOff:
+	switch {
+	case o.Signing == SigningOff:
 		args = append(args, "--no-gpg-sign")
+	case strings.TrimSpace(o.SigningKey) != "":
+		// Choosing a key is choosing to sign with it, even
+		// when commit.gpgsign is off.
+		args = append(args, "-S"+strings.TrimSpace(o.SigningKey))
+	case o.Signing == SigningOn:
+		args = append(args, "-S")
 	}
 	if name := strings.TrimSpace(o.AuthorName); name != "" {
 		args = append(args, "--author",

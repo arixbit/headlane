@@ -19,9 +19,12 @@ import (
 // commit returns to the commit inspector). A partially staged file
 // has two diffs and the panel says which one is showing: Unstaged
 // is Index → Working Tree, Staged is HEAD → Index. Hunks stage,
-// unstage and discard individually; gutter line selection stages
-// or unstages the selected lines. A mixed checkbox in Changes
-// means partially staged.
+// unstage and discard individually; gutter line selection
+// accumulates ranges on both sides (old-side and new-side drags
+// keep each other, ranges are global line numbers and may span
+// hunks) and stages, unstages or discards them together, with a
+// Clear selection button to start over. A mixed checkbox in
+// Changes means partially staged.
 //
 // Rollback… is on the row context menu, acting on the
 // multi-selection when the clicked row is part of one. Its dialog
@@ -83,7 +86,7 @@ func (a *App) closeWorkingDiff() {
 	a.wdSelected.Set("")
 	a.wdHunks.Set(nil)
 	a.wdNote.Set("")
-	a.wdSelOK.Set(false)
+	a.clearLineSelection()
 }
 
 // refreshWorkingDiff reloads the open diff after a status refresh
@@ -137,8 +140,7 @@ func (a *App) loadWorkingDiff() {
 	a.wdCurrent = wd
 	a.wdWholeOnly.Set(wd.WholeOnly != "")
 	a.wdHunks.Set(wd.Hunks)
-	a.wdSelOK.Set(false)
-	a.wdEditor.SetSelectedLines(editor.DiffLineRange{}, false)
+	a.clearLineSelection()
 	if wd.TooLarge {
 		a.setDiffContent(surfWorking, wd.Path, "", wd.Note+"\n")
 	} else {
@@ -216,37 +218,149 @@ func (a *App) doDiscardHunk() {
 	})
 }
 
-// lineSelection is the gutter selection as engine arguments.
-func (a *App) lineSelection() (git.LineSide, int, int, bool) {
-	if !a.wdSelOK.Peek() {
-		return git.LineNew, 0, 0, false
+// onLineSelection accumulates gutter drags into one mixed
+// selection. The editor reports its current range on every
+// click and drag movement, and holds only that latest range;
+// finished ranges are committed here and painted back through
+// SetExtraSelectedLines, so selecting old lines and then new
+// lines (or a second range on the same side) keeps both. A
+// report that shares an end with the latest range on the same
+// side is that drag extending or shrinking, and replaces it; a
+// report elsewhere commits the latest range and starts a new
+// one. Clicking the single selected line clears the editor's
+// range, which drops just the latest range, keeping the rest.
+func (a *App) onLineSelection(r editor.DiffLineRange) {
+	if _, ok := a.wdEditor.SelectedLines(); !ok {
+		a.wdSelLatestOK = false
+		a.syncLineSelection()
+		return
 	}
-	side := git.LineNew
-	if a.wdSelSide.Peek() == int(editor.DiffOld) {
-		side = git.LineOld
+	latest := a.wdSelLatest
+	sameDrag := a.wdSelLatestOK && r.Side == latest.Side &&
+		(r.Start == latest.Start || r.Start == latest.End ||
+			r.End == latest.Start || r.End == latest.End)
+	if !sameDrag && a.wdSelLatestOK {
+		a.wdSelCommitted = appendRange(a.wdSelCommitted, latest)
 	}
-	return side, a.wdSelStart.Peek(), a.wdSelEnd.Peek(), true
+	a.wdSelLatest, a.wdSelLatestOK = r, true
+	a.syncLineSelection()
+}
+
+func appendRange(sel git.LineSelection, r editor.DiffLineRange) git.LineSelection {
+	if r.Side == editor.DiffOld {
+		sel.Old = append(sel.Old, [2]int{r.Start, r.End})
+	} else {
+		sel.New = append(sel.New, [2]int{r.Start, r.End})
+	}
+	return sel
+}
+
+// syncLineSelection publishes the normalized total (committed
+// ranges plus the latest) and repaints the committed ranges as
+// extra selections beside the editor's own latest range.
+func (a *App) syncLineSelection() {
+	total := a.wdSelCommitted
+	if a.wdSelLatestOK {
+		total = appendRange(total, a.wdSelLatest)
+	}
+	if normalized, err := total.Normalized(); err == nil {
+		total = normalized
+	}
+	a.wdSelection.Set(total)
+	var extras []editor.DiffLineRange
+	for _, r := range a.wdSelCommitted.Old {
+		extras = append(extras, editor.DiffLineRange{
+			Side: editor.DiffOld, Start: r[0], End: r[1]})
+	}
+	for _, r := range a.wdSelCommitted.New {
+		extras = append(extras, editor.DiffLineRange{
+			Side: editor.DiffNew, Start: r[0], End: r[1]})
+	}
+	a.wdEditor.SetExtraSelectedLines(extras)
+}
+
+// clearLineSelection drops every accumulated range, editor
+// painting included. Diff reloads clear it rather than pointing
+// at moved lines.
+func (a *App) clearLineSelection() {
+	a.wdSelCommitted = git.LineSelection{}
+	a.wdSelLatestOK = false
+	a.wdSelection.Set(git.LineSelection{})
+	a.wdEditor.SetSelectedLines(editor.DiffLineRange{}, false)
+	a.wdEditor.SetExtraSelectedLines(nil)
+}
+
+// lineSelection is the accumulated selection as engine
+// arguments; ok is false when nothing is selected.
+func (a *App) lineSelection() (git.LineSelection, bool) {
+	sel := a.wdSelection.Peek()
+	return sel, !sel.Empty()
+}
+
+// selectionSummary names the selected ranges on both sides,
+// 1-based as shown in the gutter.
+func selectionSummary(sel git.LineSelection) string {
+	format := func(side string, ranges [][2]int) string {
+		if len(ranges) == 0 {
+			return ""
+		}
+		parts := make([]string, len(ranges))
+		for i, r := range ranges {
+			parts[i] = fmt.Sprintf("%d–%d", r[0]+1, r[1]+1)
+		}
+		return side + " lines " + strings.Join(parts, ", ")
+	}
+	oldPart, newPart := format("old", sel.Old), format("new", sel.New)
+	switch {
+	case oldPart != "" && newPart != "":
+		return oldPart + " and " + newPart
+	case oldPart != "":
+		return oldPart
+	default:
+		return newPart
+	}
 }
 
 func (a *App) stageSelectedLines() {
-	side, start, end, ok := a.lineSelection()
+	sel, ok := a.lineSelection()
 	if !ok {
 		return
 	}
 	fp := a.wdCurrent.Fingerprint
 	a.hunkAction("Staging lines", func(ctx context.Context, repo *git.Repo, c git.Change) error {
-		return repo.StageLines(ctx, c, side, start, end, fp)
+		return repo.StageLinesSelection(ctx, c, sel, fp)
 	})
 }
 
 func (a *App) unstageSelectedLines() {
-	side, start, end, ok := a.lineSelection()
+	sel, ok := a.lineSelection()
 	if !ok {
 		return
 	}
 	fp := a.wdCurrent.Fingerprint
 	a.hunkAction("Unstaging lines", func(ctx context.Context, repo *git.Repo, c git.Change) error {
-		return repo.UnstageLines(ctx, c, side, start, end, fp)
+		return repo.UnstageLinesSelection(ctx, c, sel, fp)
+	})
+}
+
+// askDiscardSelectedLines confirms before the irreversible
+// line discard, capturing the selection and fingerprint it was
+// asked with so a refresh under the dialog cannot retarget it
+// (a changed diff then refuses on the fingerprint).
+func (a *App) askDiscardSelectedLines() {
+	sel, ok := a.lineSelection()
+	if !ok {
+		return
+	}
+	a.discardLinesSel = sel
+	a.discardLinesFP = a.wdCurrent.Fingerprint
+	a.discardLinesOpen.Set(true)
+}
+
+func (a *App) doDiscardSelectedLines() {
+	sel, fp := a.discardLinesSel, a.discardLinesFP
+	a.hunkAction("Discarding lines", func(ctx context.Context, repo *git.Repo, c git.Change) error {
+		return repo.DiscardLinesSelection(ctx, c, sel, fp)
 	})
 }
 
@@ -520,25 +634,34 @@ func (a *App) workingDiffPanel() {
 			}).RowHeight(26).Label("Hunks").Style(s.Height(104), s.Width(s.Fill))
 			ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
-					if !a.wdSelOK.Get() {
-						return "Drag line numbers to select lines"
+					sel := a.wdSelection.Get()
+					if sel.Empty() {
+						return "Drag line numbers to select lines — old and new accumulate, ranges are global and can span hunks"
 					}
-					side := "new"
-					if a.wdSelSide.Get() == int(editor.DiffOld) {
-						side = "old"
-					}
-					return fmt.Sprintf("Selected %s lines %d–%d", side,
-						a.wdSelStart.Get()+1, a.wdSelEnd.Get()+1)
+					return "Selected " + selectionSummary(sel) +
+						" · global lines, can span hunks"
 				}).Style(s.FontSize(11), muted, oneLine, s.Grow(1))
+				ui.Button("Clear selection").Key("wd-clear-lines").
+					Label("Clear line selection").
+					Disabled(func() bool {
+						return a.busy.Get() || a.wdSelection.Get().Empty()
+					}).
+					OnClick(a.clearLineSelection)
 				ui.Show(func() bool {
 					return a.wdKind.Get() == int(git.WorkingUnstaged)
 				}, func() {
 					ui.Button("Stage selected lines").Key("wd-stage-lines").
 						Label("Stage selected lines").
 						Disabled(func() bool {
-							return a.busy.Get() || !a.wdSelOK.Get() || a.diffWS.Get() != "Show"
+							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
 						}).
 						OnClick(a.stageSelectedLines)
+					ui.Button("Discard selected lines…").Key("wd-discard-lines").
+						Label("Discard selected lines").
+						Disabled(func() bool {
+							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
+						}).
+						OnClick(a.askDiscardSelectedLines)
 				})
 				ui.Show(func() bool {
 					return a.wdKind.Get() == int(git.WorkingStaged)
@@ -546,7 +669,7 @@ func (a *App) workingDiffPanel() {
 					ui.Button("Unstage selected lines").Key("wd-unstage-lines").
 						Label("Unstage selected lines").
 						Disabled(func() bool {
-							return a.busy.Get() || !a.wdSelOK.Get() || a.diffWS.Get() != "Show"
+							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
 						}).
 						OnClick(a.unstageSelectedLines)
 				})
@@ -609,6 +732,17 @@ func (a *App) changesDialogs() {
 				OnClick(a.doRollback)
 		})
 	})
+	ui.AlertDialog(a.discardLinesOpen,
+		func() string {
+			return fmt.Sprintf("Discard selected lines of %s?", a.wdSelected.Peek())
+		},
+		func() string {
+			return fmt.Sprintf("The selected %s will be discarded from the working tree. "+
+				"The index is untouched, so staged changes stay staged. This cannot be undone.",
+				selectionSummary(a.discardLinesSel))
+		},
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Discard Lines", Destructive: true, OnClick: a.doDiscardSelectedLines})
 	ui.AlertDialog(a.discardHunkOpen,
 		func() string {
 			return fmt.Sprintf("Discard hunk %d of %s?", a.discardHunk.Index+1, a.wdSelected.Peek())

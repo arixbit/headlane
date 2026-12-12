@@ -10,6 +10,7 @@ import (
 	"github.com/arixbit/headlane/internal/git"
 	"github.com/arixbit/headlane/internal/watch"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // makeChangesRepo: a 20-line tracked file with two unstaged hunks
@@ -114,12 +115,9 @@ func TestStageSelectedLinesFromPanel(t *testing.T) {
 	a.openWorkingDiff("a.txt")
 	tt.Frame()
 	// Gutter drag is a real-device gesture; headless, drive the
-	// selection state the drag would set: new-side line 2
-	// (zero-based 1, "changed 2").
-	a.wdSelSide.Set(1) // editor.DiffNew
-	a.wdSelStart.Set(1)
-	a.wdSelEnd.Set(1)
-	a.wdSelOK.Set(true)
+	// callback the drag would fire: new-side line 2 (zero-based
+	// 1, "changed 2").
+	gutterSelect(a, editor.DiffNew, 1, 1)
 	tt.Frame()
 	if !tt.HasText("Selected new lines 2–2") {
 		t.Errorf("selection label missing; texts=%q", tt.Texts())
@@ -132,8 +130,107 @@ func TestStageSelectedLinesFromPanel(t *testing.T) {
 	if got := a.checkedSignal("a.txt").Peek(); got != ui.CheckMixed {
 		t.Errorf("checkbox = %v, want mixed after staging one line", got)
 	}
-	if a.wdSelOK.Peek() {
+	if !a.wdSelection.Peek().Empty() {
 		t.Error("line selection should clear after the diff reloads")
+	}
+}
+
+// gutterSelect simulates one gutter click/drag report: the
+// editor holds the range, then OnLineSelection fires.
+func gutterSelect(a *App, side editor.DiffSide, start, end int) {
+	r := editor.DiffLineRange{Side: side, Start: start, End: end}
+	a.wdEditor.SetSelectedLines(r, true)
+	a.onLineSelection(r)
+}
+
+func TestLineSelectionAccumulatesAndDiscards(t *testing.T) {
+	dir := makeChangesRepo(t)
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openWorkingDiff("a.txt")
+	tt.Frame()
+
+	// A drag extending its own range replaces it, not accumulates.
+	gutterSelect(a, editor.DiffNew, 1, 1)
+	gutterSelect(a, editor.DiffNew, 1, 3)
+	tt.Frame()
+	if !tt.HasText("Selected new lines 2–4") {
+		t.Errorf("drag-extend label wrong; texts=%q", tt.Texts())
+	}
+	// Clear selection drops everything.
+	if err := tt.Click("Clear selection"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.wdSelection.Peek().Empty() ||
+		!tt.HasText("old and new accumulate") {
+		t.Errorf("selection not cleared; sel=%+v texts=%q",
+			a.wdSelection.Peek(), tt.Texts())
+	}
+
+	// Old side then new side: both kept, shown together, and a
+	// second disjoint new range accumulates too.
+	gutterSelect(a, editor.DiffOld, 1, 1)
+	gutterSelect(a, editor.DiffNew, 1, 1)
+	gutterSelect(a, editor.DiffNew, 17, 17)
+	tt.Frame()
+	if !tt.HasText("Selected old lines 2–2 and new lines 2–2, 18–18") {
+		t.Errorf("accumulated label wrong; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("global lines, can span hunks") {
+		t.Errorf("global-range note missing; texts=%q", tt.Texts())
+	}
+	// Stage the mixed selection minus the line-18 addition:
+	// clear and reselect just line 2 on both sides.
+	a.clearLineSelection()
+	gutterSelect(a, editor.DiffOld, 1, 1)
+	gutterSelect(a, editor.DiffNew, 1, 1)
+	if err := tt.Click("Stage selected lines"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("stage mixed lines error: %s", a.errMsg.Peek())
+	}
+	if got := a.checkedSignal("a.txt").Peek(); got != ui.CheckMixed {
+		t.Errorf("checkbox = %v, want mixed (line 18 still unstaged)", got)
+	}
+
+	// Discard the remaining line-18 change by lines: confirm
+	// names irreversibility, the staged line-2 change stays.
+	gutterSelect(a, editor.DiffOld, 17, 17)
+	gutterSelect(a, editor.DiffNew, 17, 17)
+	tt.Frame()
+	if err := tt.Click("Discard selected lines"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"Discard selected lines of a.txt?",
+		"old lines 18–18 and new lines 18–18",
+		"cannot be undone",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("discard confirm missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Discard Lines"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("discard lines error: %s", a.errMsg.Peek())
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "changed 2") ||
+		strings.Contains(string(content), "changed 18") {
+		t.Errorf("worktree after line discard = %q", content)
+	}
+	if got := a.checkedSignal("a.txt").Peek(); got != ui.CheckOn {
+		t.Errorf("checkbox = %v, want on (staged part kept, rest discarded)", got)
 	}
 }
 

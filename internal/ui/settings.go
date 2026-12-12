@@ -58,6 +58,12 @@ func (a *App) loadSettings() {
 		a.optSign.Set(a.settings.CommitSigning == "on")
 		a.optSignTouched = true
 	}
+	if a.settings.CommitSigningKey != "" &&
+		a.settings.CommitSigning != "off" {
+		// A saved key override implies signing with it.
+		a.optSign.Set(true)
+		a.optSignTouched = true
+	}
 	a.diffSplit.Set(a.settings.DiffSplit)
 	switch a.settings.DiffInline {
 	case "char":

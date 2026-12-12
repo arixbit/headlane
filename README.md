@@ -203,8 +203,9 @@ Early. What exists today:
   atomic apply-and-stage, accept-side), submodules
   (status/init/update/sync/add/remove, never auto-init on open),
   worktrees (add/open/remove with main/current protection,
-  lock/unlock, prune preview), Git LFS awareness (installed
-  check, patterns, pointer files, pull/fetch/prune; pointer
+  lock/unlock, prune preview), Git LFS management (installed
+  check, patterns, track/untrack, locks, pointer-vs-content,
+  pull/fetch/prune; no migrate; pointer
   diffs are whole-file only and not editable), bisect
   (start/good/bad/skip/reset with a banner; no `bisect run`),
   reflog browsing with checkout/reset/cherry-pick recovery, and
@@ -227,8 +228,8 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 116 applicable items,
-74 are implemented (headless-tested, Mac-unverified), 39 are shallow
-(line-level staging, changelists, shelve, GPG, LFS, three-pane
+76 are implemented (headless-tested, Mac-unverified), 37 are shallow
+(changelists, shelve, LFS, three-pane
 compare, folder compare, presentation settings, extract-from-HEAD,
 Local History, i18n, packaging and cross-platform among them), and
 3 are missing: multi-repository window (deliberate — the

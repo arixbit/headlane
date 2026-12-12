@@ -274,6 +274,11 @@ func (a *App) doNewTag() {
 	opts := git.TagOptions{
 		Message: message, Sign: a.tagSign.Peek(), Force: a.tagForce.Peek(),
 	}
+	if opts.Sign {
+		// The key selected in Commit Options (or the saved
+		// override); "" leaves user.signingkey in charge.
+		opts.SigningKey = a.selectedSigningKey()
+	}
 	a.tagOpen.Set(false)
 	repo := a.repo
 	a.runOp("Creating tag "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
@@ -708,6 +713,15 @@ func (a *App) logDialogs() {
 			Label("Tag message").Style(s.Height(64), s.Width(s.Fill))
 		ui.Checkbox(a.tagSign, "Sign tag (annotated, needs a message)").
 			Label("Sign tag")
+		ui.Show(a.tagSign.Get, func() {
+			ui.Text(func() string {
+				if key := a.selectedSigningKey(); key != "" {
+					return "Signing key: " + key +
+						" (selected in Commit Options)"
+				}
+				return "Signing key: git config default (user.signingkey)"
+			}).Style(s.FontSize(11), muted)
+		})
 		ui.Checkbox(a.tagForce, "Force — replace an existing tag of this name").
 			Label("Force tag")
 		ui.Text("With a message the tag is annotated; without one it is "+

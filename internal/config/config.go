@@ -116,6 +116,11 @@ type Settings struct {
 	CommitAuthorName  string `json:"commitAuthorName,omitempty"`
 	CommitAuthorEmail string `json:"commitAuthorEmail,omitempty"`
 	CommitSigning     string `json:"commitSigning,omitempty"`
+	// CommitSigningKey is the signing-key override (a GPG key
+	// id/fingerprint or SSH public-key path), "" when git
+	// config's user.signingkey decides. Stored only when it
+	// deviates from git config, like CommitSigning.
+	CommitSigningKey string `json:"commitSigningKey,omitempty"`
 	// Diff viewer options, remembered as IntelliJ remembers
 	// them: side-by-side vs unified, intra-line highlight
 	// granularity ("word", "char", "none"), whitespace mode
@@ -381,6 +386,7 @@ func (s Settings) Normalized() Settings {
 		CommitAuthorName:  strings.TrimSpace(s.CommitAuthorName),
 		CommitAuthorEmail: strings.TrimSpace(s.CommitAuthorEmail),
 		CommitSigning:     signing,
+		CommitSigningKey:  strings.TrimSpace(s.CommitSigningKey),
 		DiffSplit:         s.DiffSplit,
 		DiffInline:        inline,
 		DiffWhitespace:    whitespace,

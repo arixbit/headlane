@@ -123,6 +123,15 @@ func (a *App) clearAdvancedState() {
 	a.lfsPruneReport.Set("")
 	a.lfsPruneReady.Set(false)
 	a.lfsSummary.Set("")
+	a.lfsTrackPattern.Set("")
+	a.lfsLockPath.Set("")
+	a.lfsLocks.Set(nil)
+	a.lfsLocksNote.Set("")
+	a.lfsUnlockTarget = ""
+	a.lfsContentTitle.Set("")
+	a.lfsContentNote.Set("")
+	a.lfsPointerText.Set("")
+	a.lfsRealText.Set("")
 	a.bisectState.Set(git.BisectState{})
 	a.bisectBad.Set("HEAD")
 	a.bisectGood.Set("")
@@ -1014,6 +1023,122 @@ func (a *App) refreshLFS() {
 	a.lfsPatterns.Set(status.Patterns)
 	a.lfsPointers.Set(status.PointerFiles)
 	a.setLFSSummary(status)
+	a.refreshLFSLocks(ctx, status.Installed)
+}
+
+// refreshLFSLocks reads the server locks for the dialog. A
+// failure (no locking on the remote, auth) is a note in the
+// dialog, never a banner and never an empty list pretending
+// nobody holds a lock.
+func (a *App) refreshLFSLocks(ctx context.Context, installed bool) {
+	if !installed {
+		a.lfsLocks.Set(nil)
+		a.lfsLocksNote.Set("Locks unavailable: git-lfs is not installed.")
+		return
+	}
+	locks, err := a.repo.LFSLocks(ctx)
+	if err != nil {
+		a.lfsLocks.Set(nil)
+		a.lfsLocksNote.Set("Locks unavailable: " + err.Error())
+		return
+	}
+	a.lfsLocks.Set(locks)
+	if len(locks) == 0 {
+		a.lfsLocksNote.Set("No locks held on the LFS server.")
+	} else {
+		a.lfsLocksNote.Set("")
+	}
+}
+
+// lfsSimpleOp runs a track/untrack/lock/unlock through lfsOp,
+// surfacing git-lfs's own output in the progress line.
+func (a *App) lfsSimpleOp(name, status string,
+	op func(ctx context.Context, repo *git.Repo) (string, error)) {
+	a.lfsOp(name, status,
+		func(ctx context.Context, repo *git.Repo, _ func(string)) error {
+			out, err := op(ctx, repo)
+			if err == nil && strings.TrimSpace(out) != "" &&
+				a.post == nil {
+				a.lfsProgress.Set(strings.TrimSpace(out))
+			}
+			return err
+		})
+}
+
+func (a *App) doLFSTrack(untrack bool) {
+	pattern := strings.TrimSpace(a.lfsTrackPattern.Peek())
+	if pattern == "" {
+		return
+	}
+	if untrack {
+		a.lfsSimpleOp("Untracking LFS pattern "+pattern,
+			"Untracked "+pattern+" (.gitattributes changed — commit it)",
+			func(ctx context.Context, repo *git.Repo) (string, error) {
+				return repo.LFSUntrack(ctx, pattern)
+			})
+		return
+	}
+	a.lfsSimpleOp("Tracking LFS pattern "+pattern,
+		"Tracking "+pattern+" (.gitattributes changed — commit it; "+
+			"already-committed files are not converted)",
+		func(ctx context.Context, repo *git.Repo) (string, error) {
+			return repo.LFSTrack(ctx, pattern)
+		})
+}
+
+func (a *App) doLFSLock() {
+	path := strings.TrimSpace(a.lfsLockPath.Peek())
+	if path == "" {
+		return
+	}
+	a.lfsSimpleOp("Locking "+path, "Locked "+path,
+		func(ctx context.Context, repo *git.Repo) (string, error) {
+			return repo.LFSLock(ctx, path)
+		})
+}
+
+func (a *App) doLFSUnlock(path string, force bool) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	status := "Unlocked " + path
+	if force {
+		status = "Force-unlocked " + path
+	}
+	a.lfsSimpleOp("Unlocking "+path, status,
+		func(ctx context.Context, repo *git.Repo) (string, error) {
+			return repo.LFSUnlock(ctx, path, force)
+		})
+}
+
+// openLFSContent shows pointer vs real content for one file in
+// its own two-pane dialog.
+func (a *App) openLFSContent(path string) {
+	if a.repo == nil || strings.TrimSpace(path) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+	defer cancel()
+	content, err := a.repo.LFSContentDiff(ctx, path)
+	if err != nil {
+		a.lfsProgress.Set(err.Error())
+		a.errMsg.Set(err.Error())
+		return
+	}
+	a.lfsContentTitle.Set("LFS pointer vs content — " + content.Path)
+	note := "Pointer from the " + content.PointerFrom + "."
+	if content.Note != "" {
+		note += " " + content.Note
+	}
+	a.lfsContentNote.Set(note)
+	a.lfsPointerText.Set(content.Pointer)
+	real := content.Real
+	if real == "" {
+		real = "(no real content to show — see the note above)"
+	}
+	a.lfsRealText.Set(real)
+	a.lfsContentOpen.Set(true)
 }
 
 // lfsOp runs Pull/Fetch with streamed progress; the dialog stays
@@ -1086,7 +1211,7 @@ func (a *App) confirmLFSPrune() {
 
 func (a *App) lfsDialog() {
 	ui.Dialog(a.lfsOpen, func(panel ui.Element) {
-		panel.Style(s.Width(640))
+		panel.Style(s.Width(720))
 		ui.Text("Git LFS").Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			if a.lfsInstalled.Get() {
@@ -1102,18 +1227,45 @@ func (a *App) lfsDialog() {
 				len(a.lfsPatterns.Get()))
 		}).Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Show(func() bool { return len(a.lfsPatterns.Get()) == 0 }, func() {
-			ui.Text("No LFS tracking patterns declared. Headlane never "+
-				"rewrites .gitattributes; track files with `git lfs track` "+
-				"in a terminal.").Style(s.FontSize(11), muted)
+			ui.Text("No LFS tracking patterns declared yet.").
+				Style(s.FontSize(11), muted)
 		})
 		ui.List(a.lfsPatterns, func(p string) string { return p },
 			func(p string, _ ui.ListRow) {
-				ui.Row().Style(s.Height(22), s.Padding(0, 8),
+				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
 					s.Align(s.Center)).Children(func() {
 					ui.Text(p).Style(s.FontSize(12), oneLine, s.Grow(1))
+					ui.Button("Untrack").Key("lfs-untrack-" + p).
+						Label("Untrack LFS pattern " + p).
+						Disabled(func() bool {
+							return a.busy.Get() || !a.lfsInstalled.Get()
+						}).OnClick(func() {
+						a.lfsTrackPattern.Set(p)
+						a.doLFSTrack(true)
+					})
 				})
-			}).RowHeight(22).Label("LFS tracking patterns").
-			Style(s.Height(66), s.Width(s.Fill))
+			}).RowHeight(24).Label("LFS tracking patterns").
+			Style(s.Height(48), s.Width(s.Fill))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(a.lfsTrackPattern).
+				Placeholder("Pattern, e.g. *.bin or assets/**").
+				Label("LFS track pattern").Style(s.Grow(1))
+			ui.Button("Track").Key("lfs-track").Label("Track LFS pattern").
+				Disabled(func() bool {
+					return a.busy.Get() || !a.lfsInstalled.Get() ||
+						strings.TrimSpace(a.lfsTrackPattern.Get()) == ""
+				}).OnClick(func() { a.doLFSTrack(false) })
+			ui.Button("Untrack").Key("lfs-untrack").
+				Label("Untrack LFS pattern").
+				Disabled(func() bool {
+					return a.busy.Get() || !a.lfsInstalled.Get() ||
+						strings.TrimSpace(a.lfsTrackPattern.Get()) == ""
+				}).OnClick(func() { a.doLFSTrack(true) })
+		})
+		ui.Text("Track/Untrack edit .gitattributes through git-lfs — "+
+			"commit that change. Already-committed files are not "+
+			"converted (no history-rewriting migrate).").
+			Style(s.FontSize(11), muted)
 		ui.Text(func() string {
 			return fmt.Sprintf("Pointer files (content not downloaded)  %d",
 				len(a.lfsPointers.Get()))
@@ -1124,17 +1276,81 @@ func (a *App) lfsDialog() {
 		})
 		ui.List(a.lfsPointers, func(p string) string { return p },
 			func(p string, _ ui.ListRow) {
-				ui.Row().Style(s.Height(22), s.Padding(0, 8), s.Gap(8),
+				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
 					s.Align(s.Center)).Children(func() {
 					ui.Text(p).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text("LFS pointer").Style(s.FontSize(11),
 						s.TextColor(s.Palette.Accent), oneLine)
+					ui.Button("Pointer vs content").
+						Key("lfs-content-" + p).
+						Label("Show LFS pointer vs content for " + p).
+						OnClick(func() { a.openLFSContent(p) })
 				})
-			}).RowHeight(22).Label("LFS pointer files").
-			Style(s.Height(88), s.Width(s.Fill))
+			}).RowHeight(24).Label("LFS pointer files").
+			Style(s.Height(48), s.Width(s.Fill))
 		ui.Text("A pointer file's diff shows the pointer text, not the real "+
 			"content, and it is not editable in the diff — Pull downloads "+
 			"the content first.").Style(s.FontSize(11), muted)
+		ui.Text(func() string {
+			return fmt.Sprintf("File locks  %d", len(a.lfsLocks.Get()))
+		}).Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Show(func() bool { return a.lfsLocksNote.Get() != "" }, func() {
+			ui.Text(a.lfsLocksNote).Style(s.FontSize(11), muted)
+		})
+		ui.List(a.lfsLocks, func(l git.LFSLockEntry) string {
+			return l.Path + "\x00" + l.ID
+		}, func(l git.LFSLockEntry, _ ui.ListRow) {
+			ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
+				s.Align(s.Center)).Children(func() {
+				ui.Text(l.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
+				ui.Text(func() string {
+					owner := l.Owner
+					if owner == "" {
+						owner = "unknown owner"
+					}
+					if l.ID != "" {
+						owner += " · ID " + l.ID
+					}
+					return owner
+				}).Style(s.FontSize(11), muted, oneLine)
+				ui.Button("Unlock").Key("lfs-unlock-" + l.Path).
+					Label("Unlock LFS file " + l.Path).
+					Disabled(func() bool {
+						return a.busy.Get() || !a.lfsInstalled.Get()
+					}).OnClick(func() { a.doLFSUnlock(l.Path, false) })
+				ui.Button("Force Unlock…").Key("lfs-force-unlock-" + l.Path).
+					Label("Force unlock LFS file " + l.Path).
+					Disabled(func() bool {
+						return a.busy.Get() || !a.lfsInstalled.Get()
+					}).OnClick(func() {
+					a.lfsUnlockTarget = l.Path
+					a.lfsUnlockOpen.Set(true)
+				})
+			})
+		}).RowHeight(24).Label("LFS locks").
+			Style(s.Height(48), s.Width(s.Fill))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(a.lfsLockPath).
+				Placeholder("File path to lock / unlock / compare").
+				Label("LFS lock file path").Style(s.Grow(1))
+			ui.Button("Lock").Key("lfs-lock").Label("Lock LFS file").
+				Disabled(func() bool {
+					return a.busy.Get() || !a.lfsInstalled.Get() ||
+						strings.TrimSpace(a.lfsLockPath.Get()) == ""
+				}).OnClick(a.doLFSLock)
+			ui.Button("Unlock").Key("lfs-unlock").Label("Unlock LFS file").
+				Disabled(func() bool {
+					return a.busy.Get() || !a.lfsInstalled.Get() ||
+						strings.TrimSpace(a.lfsLockPath.Get()) == ""
+				}).OnClick(func() {
+				a.doLFSUnlock(a.lfsLockPath.Peek(), false)
+			})
+			ui.Button("Pointer vs content").Key("lfs-content-path").
+				Label("Show LFS pointer vs content for path").
+				Disabled(func() bool {
+					return strings.TrimSpace(a.lfsLockPath.Get()) == ""
+				}).OnClick(func() { a.openLFSContent(a.lfsLockPath.Peek()) })
+		})
 		ui.Text(a.lfsProgress).Style(s.FontSize(11), muted)
 		ui.Show(func() bool { return a.lfsPruneReport.Get() != "" }, func() {
 			ui.Text(a.lfsPruneReport).Style(s.FontSize(11), muted, s.Height(64))
@@ -1167,6 +1383,50 @@ func (a *App) lfsDialog() {
 			ui.Box().Style(s.Grow(1))
 			ui.Button("Close").Key("lfs-close").
 				OnClick(func() { a.lfsOpen.Set(false) })
+		})
+	})
+	ui.Dialog(a.lfsUnlockOpen, func(panel ui.Element) {
+		panel.Style(s.Width(520))
+		ui.Text(func() string {
+			return "Force-unlock '" + a.lfsUnlockTarget + "'?"
+		}).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text("Force-unlocking releases the lock even when somebody "+
+			"else holds it. They may still be editing the file; their "+
+			"next push can then conflict or overwrite yours. Only do "+
+			"this when you know the lock is stale.").
+			Style(s.FontSize(12), muted)
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").Key("lfs-force-unlock-cancel").
+				OnClick(func() { a.lfsUnlockOpen.Set(false) })
+			ui.PrimaryButton("Force Unlock").Key("lfs-force-unlock-confirm").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(func() {
+					a.lfsUnlockOpen.Set(false)
+					a.doLFSUnlock(a.lfsUnlockTarget, true)
+				})
+		})
+	})
+	ui.Dialog(a.lfsContentOpen, func(panel ui.Element) {
+		panel.Style(s.Width(860))
+		ui.Text(a.lfsContentTitle).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lfsContentNote).Style(s.FontSize(11), muted)
+		ui.Row().Style(s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
+				ui.Text("Pointer (what git stores)").
+					Style(s.FontSize(12), s.FontWeight(s.Bold))
+				ui.TextArea(a.lfsPointerText).Label("LFS pointer text").
+					Style(s.Height(300), s.Width(s.Fill))
+			})
+			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
+				ui.Text("Real content (working tree)").
+					Style(s.FontSize(12), s.FontWeight(s.Bold))
+				ui.TextArea(a.lfsRealText).Label("LFS real content").
+					Style(s.Height(300), s.Width(s.Fill))
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Close").Key("lfs-content-close").
+				OnClick(func() { a.lfsContentOpen.Set(false) })
 		})
 	})
 }

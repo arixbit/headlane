@@ -20,6 +20,29 @@ import (
 // per-commit and reset after every commit — never remembered,
 // never silent.
 
+// gitConfigDefaultKey is the key picker's first entry: no
+// override, user.signingkey from git config decides.
+const gitConfigDefaultKey = "git config default"
+
+// selectedSigningKey resolves the picker to a key ID, "" for
+// git config default. Before the dialog is first opened the
+// picker is unset and the persisted override applies.
+func (a *App) selectedSigningKey() string {
+	pick := a.optKeyPick.Peek()
+	if pick == "" {
+		return a.settings.CommitSigningKey
+	}
+	if pick == gitConfigDefaultKey {
+		return ""
+	}
+	for _, key := range a.optKeys {
+		if key.Label() == pick {
+			return key.ID
+		}
+	}
+	return a.settings.CommitSigningKey
+}
+
 // commitOptions is the options as they stand, for the engine.
 func (a *App) commitOptions() git.CommitOptions {
 	opts := git.CommitOptions{
@@ -41,6 +64,9 @@ func (a *App) commitOptions() git.CommitOptions {
 		}
 	} else if a.settings.CommitSigning != "" {
 		opts.Signing = git.Signing(a.settings.CommitSigning)
+	}
+	if opts.Signing != git.SigningOff {
+		opts.SigningKey = a.selectedSigningKey()
 	}
 	return opts
 }
@@ -72,6 +98,33 @@ func (a *App) openCommitOptions() {
 		}
 	}
 	a.optNote.Set(note)
+	a.optConfigKey = key
+	if keys, keyNote, kerr := a.repo.SigningKeys(ctx); kerr == nil {
+		a.optKeys = keys
+		a.optKeyNote.Set(keyNote)
+	} else {
+		a.optKeys = nil
+		a.optKeyNote.Set("Signing keys unreadable: " + kerr.Error())
+	}
+	// Picker starts at the persisted override when there is one
+	// (adding it as an entry when the tool no longer lists it,
+	// so it never silently changes), else git config default.
+	a.optKeyPick.Set(gitConfigDefaultKey)
+	if saved := a.settings.CommitSigningKey; saved != "" && saved != key {
+		found := false
+		for _, k := range a.optKeys {
+			if k.ID == saved {
+				a.optKeyPick.Set(k.Label())
+				found = true
+			}
+		}
+		if !found {
+			savedKey := git.SigningKey{ID: saved,
+				UID: "saved signing key (not listed by the tool)"}
+			a.optKeys = append(a.optKeys, savedKey)
+			a.optKeyPick.Set(savedKey.Label())
+		}
+	}
 	if !a.optSignTouched && a.settings.CommitSigning == "" {
 		a.optSign.Set(enabled)
 	}
@@ -144,6 +197,14 @@ func (a *App) closeCommitOptions() {
 			a.settings.CommitSigning = string(git.SigningOff)
 		}
 	}
+	// Key override persists only when it deviates from git
+	// config, like the signing tri-state above.
+	if selected := a.selectedSigningKey(); selected == "" ||
+		selected == a.optConfigKey {
+		a.settings.CommitSigningKey = ""
+	} else {
+		a.settings.CommitSigningKey = selected
+	}
 	a.saveSettings()
 	a.commitOptsOpen.Set(false)
 }
@@ -193,6 +254,21 @@ func (a *App) commitOptionsDialogs() {
 				a.optSign.Set(!a.optSign.Peek())
 			})
 		ui.Text(a.optNote).Style(s.FontSize(11), muted)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Signing key:").Style(s.FontSize(12), muted)
+			ui.Select(a.optKeyPick, func() []string {
+				options := []string{gitConfigDefaultKey}
+				for _, key := range a.optKeys {
+					options = append(options, key.Label())
+				}
+				return options
+			}).Label("Signing key").
+				Disabled(func() bool { return !a.optSign.Get() }).
+				Style(s.Grow(1))
+		})
+		ui.Show(func() bool { return a.optKeyNote.Get() != "" }, func() {
+			ui.Text(a.optKeyNote).Style(s.FontSize(11), muted)
+		})
 		ui.Text("Advanced").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Checkbox(a.optNoVerify, "Skip commit hooks (--no-verify)").
 			Label("Skip commit hooks")

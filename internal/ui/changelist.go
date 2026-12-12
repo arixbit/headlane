@@ -229,6 +229,95 @@ func (a *App) moveToChangelist(targets []git.Change, id string) {
 	}
 }
 
+// changesInList is every change (tracked + unversioned) assigned
+// to a list.
+func (a *App) changesInList(id string) []git.Change {
+	var out []git.Change
+	for _, c := range slices.Concat(a.tracked.Peek(), a.untracked.Peek()) {
+		if a.clState.ListOf(c.Path) == id && !c.Conflicted() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// batchCheck stages or unstages every file in a list at once
+// (IntelliJ's group checkbox), one git call.
+func (a *App) batchCheck(list git.Changelist, stage bool) {
+	changes := a.changesInList(list.ID)
+	if a.busy.Peek() || a.repo == nil || len(changes) == 0 {
+		return
+	}
+	repo := a.repo
+	name := "Staging changelist"
+	if !stage {
+		name = "Unstaging changelist"
+	}
+	a.runOp(name, writeTimeout, func(ctx context.Context) (opResult, error) {
+		var err error
+		if stage {
+			err = repo.StageChanges(ctx, changes)
+		} else {
+			err = repo.UnstageChanges(ctx, changes)
+		}
+		return opResult{statusOnly: true,
+			status: fmt.Sprintf("%s '%s': %d file(s)", name, list.Name, len(changes))}, err
+	})
+}
+
+// commitChangelist is the explicit IntelliJ-semantics action:
+// stage everything in the list, make it active, and commit it
+// with the list's draft message. Without a draft it stages and
+// activates only, saying so — never invents a message. This is
+// opt-in per click; plain Commit still takes checked files only.
+func (a *App) commitChangelist(list git.Changelist) {
+	changes := a.changesInList(list.ID)
+	if a.busy.Peek() || a.repo == nil || len(changes) == 0 {
+		return
+	}
+	a.persistDraft()
+	if list.ID != a.clState.ActiveID {
+		if err := a.clState.SetActive(list.ID); err != nil {
+			a.errMsg.Set(err.Error())
+			return
+		}
+		a.msg.Set(a.clState.Active().Message)
+		a.saveChangelists()
+		a.rebuildChangeRows()
+	}
+	repo := a.repo
+	message := strings.TrimSpace(a.msg.Peek())
+	include := a.activePaths()
+	for _, c := range changes {
+		if !slices.Contains(include, c.Path) {
+			include = append(include, c.Path)
+		}
+	}
+	opts := a.commitOptions()
+	activeID := list.ID
+	a.runOp("Committing changelist", writeTimeout, func(ctx context.Context) (opResult, error) {
+		if err := repo.StageChanges(ctx, changes); err != nil {
+			return opResult{statusOnly: true}, err
+		}
+		if message == "" {
+			return opResult{statusOnly: true, status: fmt.Sprintf(
+				"Staged all %d file(s) in '%s' — write a message, then Commit",
+				len(changes), list.Name)}, nil
+		}
+		hash, err := repo.CommitScopedWithOptions(ctx, message, include, opts)
+		if err != nil {
+			return opResult{statusOnly: true}, err
+		}
+		return opResult{status: "Committed " + shortHash(hash), clearMsg: true, selectHead: true,
+			after: func(error) bool {
+				a.clState.SetMessage(activeID, "")
+				a.saveChangelists()
+				a.afterCommitLanded()
+				return false
+			}}, nil
+	})
+}
+
 // changelistHeaderMenu is a group header's context menu.
 func (a *App) changelistHeaderMenu(list git.Changelist) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
@@ -237,6 +326,16 @@ func (a *App) changelistHeaderMenu(list git.Changelist) func(m *ui.Menu) {
 			m.Item("Set Active").Disabled(busy).
 				OnClick(func() { a.setActiveChangelist(list.ID) })
 		}
+		n := len(a.changesInList(list.ID))
+		m.Item("Check All Files").ID("cl-check-all").Disabled(busy || n == 0).
+			OnClick(func() { a.batchCheck(list, true) })
+		m.Item("Uncheck All Files").ID("cl-uncheck-all").Disabled(busy || n == 0).
+			OnClick(func() { a.batchCheck(list, false) })
+		m.Item("Commit Changelist (stage all)…").ID("cl-commit-list").
+			Disabled(busy || n == 0).
+			Subtitle("Stages every file in the list, then commits with its draft").
+			OnClick(func() { a.commitChangelist(list) })
+		m.Separator()
 		m.Item("New Changelist…").Disabled(busy).OnClick(a.openNewChangelist)
 		m.Item("Rename…").Disabled(busy).
 			OnClick(func() { a.openRenameChangelist(list) })
@@ -369,6 +468,7 @@ func (a *App) loadShelfPreview() {
 		files = append(files, git.FileChange{Path: f.Path})
 	}
 	a.shelfFiles.Set(files)
+	a.shelfPicked.Replace(sh.Paths()...)
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
 	patch, err := a.repo.ShelfPatch(ctx, sh.ID)
@@ -399,9 +499,15 @@ func (a *App) confirmUnshelve() {
 	repo := a.repo
 	remove := a.shelfRemove.Peek()
 	targetName := a.shelfTarget.Peek()
+	picked := a.shelfPicked.PeekKeys()
+	opts := git.UnshelveOptions{RemoveAfter: remove, Unstaged: a.shelfUnstaged.Peek()}
+	if len(picked) < len(sh.Paths()) {
+		opts.Paths = picked
+		opts.RemoveAfter = false // partial: shelf keeps the rest
+	}
 	a.unshelveOpen.Set(false)
 	a.runOp("Unshelving", writeTimeout, func(ctx context.Context) (opResult, error) {
-		shelf, err := repo.Unshelve(ctx, sh.ID, remove)
+		shelf, err := repo.UnshelveWithOptions(ctx, sh.ID, opts)
 		if err != nil {
 			// Conflicts land in Changes for the merge tool; the
 			// shelf is kept either way (engine guarantees it).
@@ -421,6 +527,24 @@ func (a *App) confirmUnshelve() {
 				}
 				return false
 			}}, nil
+	})
+}
+
+func (a *App) confirmRenameShelf() {
+	sh := a.selectedShelf()
+	if a.busy.Peek() || a.repo == nil || sh.ID == "" {
+		return
+	}
+	repo := a.repo
+	name := a.shelfRenameName.Peek()
+	a.shelfRenameOpen.Set(false)
+	a.runOp("Renaming shelf", writeTimeout, func(ctx context.Context) (opResult, error) {
+		shelf, err := repo.RenameShelf(ctx, sh.ID, name)
+		if err != nil {
+			return opResult{}, err
+		}
+		return opResult{status: "Renamed shelf: " + shelf.Name,
+			after: func(error) bool { a.refreshShelfList(); return false }}, nil
 	})
 }
 
@@ -550,6 +674,16 @@ func (a *App) changelistDialogs() {
 			func(f git.FileChange, _ ui.ListRow) {
 				ui.Row().Style(s.Height(22), s.Padding(0, 8), s.Gap(8),
 					s.Align(s.Center)).Children(func() {
+					ui.Button(func() string {
+						if a.shelfPicked.Has(f.Path) {
+							return "☑"
+						}
+						return "☐"
+					}).Key("shelf-pick-" + f.Path).
+						Label("Include " + f.Path + " in unshelve").
+						OnClick(func() {
+							a.shelfPicked.Toggle(f.Path)
+						})
 					ui.Text(f.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					if f.Binary {
 						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
@@ -565,9 +699,26 @@ func (a *App) changelistDialogs() {
 			ui.Text("Unshelve to changelist:").Style(s.FontSize(12), muted)
 			ui.Select(a.shelfTarget, a.changelistNames).Label("Unshelve to changelist")
 		})
+		ui.Checkbox(a.shelfUnstaged, "Arrive unstaged (unchecked)").
+			Label("Unshelve arriving unstaged")
+		ui.Text(func() string {
+			picked := a.shelfPicked.Len()
+			total := len(a.shelfFiles.Get())
+			if picked < total {
+				return fmt.Sprintf("Partial unshelve: %d of %d files — the shelf keeps the rest", picked, total)
+			}
+			return ""
+		}).Style(s.FontSize(12), muted)
 		ui.Checkbox(a.shelfRemove, "Remove shelf after successful unshelve").
 			Label("Remove shelf after successful unshelve")
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button("Rename…").Key("shelf-rename").Label("Rename shelf").
+				Disabled(func() bool {
+					return a.busy.Get() || len(a.shelfList.Get()) == 0
+				}).OnClick(func() {
+				a.shelfRenameName.Set(a.selectedShelf().Name)
+				a.shelfRenameOpen.Set(true)
+			})
 			ui.Button("Delete…").Key("shelf-delete").Label("Delete shelf").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.shelfList.Get()) == 0
@@ -578,7 +729,7 @@ func (a *App) changelistDialogs() {
 			ui.PrimaryButton("Unshelve Changes").Key("unshelve-confirm").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.shelfList.Get()) == 0 ||
-						a.opState.Get() != ""
+						a.opState.Get() != "" || a.shelfPicked.Len() == 0
 				}).OnClick(a.confirmUnshelve)
 		})
 		ui.Show(func() bool { return a.opState.Get() != "" }, func() {
@@ -586,6 +737,19 @@ func (a *App) changelistDialogs() {
 				return fmt.Sprintf("A %s is in progress — Continue or Abort it before unshelving.",
 					a.opState.Get())
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
+		})
+	})
+	ui.Dialog(a.shelfRenameOpen, func(panel ui.Element) {
+		panel.Style(s.Width(420))
+		ui.Text("Rename Shelf").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.TextInput(a.shelfRenameName).Placeholder("Name").
+			OnSubmit(a.confirmRenameShelf).Label("Shelf name")
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("Cancel").Key("shelf-rename-cancel").
+				OnClick(func() { a.shelfRenameOpen.Set(false) })
+			ui.PrimaryButton("Rename").Key("shelf-rename-confirm").
+				Disabled(func() bool { return strings.TrimSpace(a.shelfRenameName.Get()) == "" }).
+				OnClick(a.confirmRenameShelf)
 		})
 	})
 	ui.AlertDialog(a.deleteShelfOpen,

@@ -325,3 +325,22 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   没有: multi-repo same window (deliberate, do not destabilise
   the single-repo model with shallow repo tabs), Mac
   verification, real-user hardening.
+
+- Deepen-shallow batch 1 (audit 76 有*/37 浅/3 没有) is done:
+  line partial staging 有* (LineSelection old/new multi-range
+  mixed, global lines across hunks, DiscardLinesSelection,
+  no-newline markers re-derived per side — byte-exact matrix
+  tests; literal selection semantics: unselected deletion stays,
+  so only-addition on a pure-NL-change -x/+x yields two x lines);
+  changelists batch Check/Uncheck All + explicit Commit
+  Changelist (stage all) action (still 浅: index model, no drag,
+  staged/unstaged split across lists impossible); shelve
+  per-file partial unshelve + unstaged arrival (plain apply
+  first, --3way-then-unstage with pre-staged-target refusal) +
+  rename (still 浅: per-worktree shelf, truncated patch preview);
+  GPG 有* (signing.go key listing gpg/ssh, -S<key>/-u tag key,
+  %G?/%GS Log badge — per-signed-commit gpg subprocess cost, no
+  key generation, x509 unlisted); LFS track/untrack/locks/
+  pointer-vs-content (still 浅: NO migrate deliberately,
+  subdir-pattern untrack may mismatch verbatim, two-pane dialog
+  not shared diff surface).

@@ -10,8 +10,8 @@ import (
 )
 
 func TestParseLog(t *testing.T) {
-	out := []byte("abc123\x00abc\x00feat: a subject | with separators\x00alice\x00alice@example.com\x002026-12-12T10:00:00+08:00\x00def456 789aaa\x00HEAD -> main, tag: v1\x00body line\nsecond line\n\x1e\n" +
-		"def456\x00def\x00root commit\x00bob\x00bob@example.com\x002026-12-11T09:00:00+08:00\x00\x00\x00\x1e\n")
+	out := []byte("abc123\x00abc\x00feat: a subject | with separators\x00alice\x00alice@example.com\x002026-12-12T10:00:00+08:00\x00def456 789aaa\x00HEAD -> main, tag: v1\x00G\x00Alice <alice@example.com>\x00body line\nsecond line\n\x1e\n" +
+		"def456\x00def\x00root commit\x00bob\x00bob@example.com\x002026-12-11T09:00:00+08:00\x00\x00\x00N\x00\x00\x1e\n")
 	commits, err := ParseLog(out)
 	if err != nil {
 		t.Fatal(err)
@@ -28,6 +28,11 @@ func TestParseLog(t *testing.T) {
 	if commits[0].Author != "alice" || commits[0].AuthorEmail != "alice@example.com" ||
 		commits[1].AuthorEmail != "bob@example.com" {
 		t.Fatalf("author/email parsed wrong: %+v / %+v", commits[0], commits[1])
+	}
+	if commits[0].Signature != "G" ||
+		commits[0].Signer != "Alice <alice@example.com>" ||
+		commits[1].Signature != "N" || commits[1].Signer != "" {
+		t.Fatalf("signature fields parsed wrong: %+v / %+v", commits[0], commits[1])
 	}
 	if len(commits[1].Parents) != 0 {
 		t.Fatalf("root commit should have no parents: %+v", commits[1])

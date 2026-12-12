@@ -349,12 +349,10 @@ func TestHunkCRLFAndNoNewline(t *testing.T) {
 	if len(wd.Hunks) != 1 {
 		t.Fatalf("nonl hunks = %d, want 1", len(wd.Hunks))
 	}
-	// Line-level refuses the no-newline hunk; hunk-level works.
-	if err := repo.StageLines(ctx, c, LineNew, 9, 9, wd.Fingerprint); err == nil ||
-		!strings.Contains(err.Error(), "trailing newline") {
-		t.Fatalf("line stage on no-newline hunk err = %v", err)
-	}
-	if err := repo.StageHunk(ctx, c, 0, wd.Hunks[0].Fingerprint); err != nil {
+	// Line-level works on the no-newline hunk too (the full
+	// marker matrix is in partial_lines_test.go).
+	if err := repo.StageLinesSelection(ctx, c,
+		LineSelection{Old: [][2]int{{9, 9}}, New: [][2]int{{9, 9}}}, wd.Fingerprint); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.TrimSuffix(replaceLine(numberedFile(10), 10, "last changed"), "\n")

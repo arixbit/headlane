@@ -109,6 +109,10 @@ type TagOptions struct {
 	// git configuration, and a signing failure is git's error
 	// verbatim.
 	Sign bool
+	// SigningKey selects the key (git tag -u <key>, which
+	// implies a signed annotated tag, so Message is required
+	// as with Sign). "" means user.signingkey from git config.
+	SigningKey string
 	// Force replaces an existing tag of the same name (-f). The
 	// caller confirms first: the old tag object is gone locally,
 	// and a remote that already has the tag will reject the new
@@ -129,11 +133,16 @@ func (r *Repo) CreateTagWithOptions(ctx context.Context, name, hash string, opts
 		return err
 	}
 	hasMessage := strings.TrimSpace(opts.Message) != ""
-	if opts.Sign && !hasMessage {
+	if (opts.Sign || strings.TrimSpace(opts.SigningKey) != "") && !hasMessage {
 		return errors.New("a signed tag requires a message")
+	}
+	if err := validSigningKey(opts.SigningKey); err != nil {
+		return err
 	}
 	args := []string{"tag"}
 	switch {
+	case strings.TrimSpace(opts.SigningKey) != "":
+		args = append(args, "-u", strings.TrimSpace(opts.SigningKey))
 	case opts.Sign:
 		args = append(args, "-s")
 	case hasMessage:

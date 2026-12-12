@@ -12,9 +12,10 @@ import (
 )
 
 // Git LFS: detection and the three bulk operations (pull, fetch,
-// prune). Headlane never installs git-lfs and never rewrites
-// .gitattributes — tracking patterns are the user's (git lfs track
-// in a terminal, or a hand-edited .gitattributes). What the engine
+// prune); tracking patterns, locks and pointer-vs-content live
+// in lfs_ext.go. Headlane never installs git-lfs, and
+// .gitattributes is only ever edited by git-lfs itself at the
+// user's explicit Track/Untrack. What the engine
 // owes the UI is honesty: whether git-lfs is present, which
 // patterns the repo declares, and which tracked files are still
 // pointers (content not downloaded), so a pointer is never shown
