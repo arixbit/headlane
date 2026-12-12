@@ -1,0 +1,221 @@
+// Package git is Headlane's Git engine: pure Go driving the system git
+// CLI (plumbing commands, -z parsing). No go-git: hooks, credentials,
+// LFS, worktrees, merge and rebase compatibility only hold with real git,
+// and Headlane's job is to match the operations a Git client user already
+// knows, not to reinvent them.
+package git
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Runner executes one git command in dir and returns its stdout.
+// It is an interface so parsers can be tested without a real repository.
+type Runner interface {
+	Run(ctx context.Context, dir string, args ...string) ([]byte, error)
+}
+
+// ExecRunner runs the system git binary.
+type ExecRunner struct {
+	// Binary is the git executable; empty means "git" from PATH.
+	Binary string
+}
+
+func (r ExecRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	bin := r.Binary
+	if bin == "" {
+		bin = "git"
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+	}
+	return stdout.Bytes(), nil
+}
+
+// Repo is an opened Git working tree.
+type Repo struct {
+	// Root is the working tree top-level directory.
+	Root string
+	// Branch is the current branch name, or "" on a detached HEAD.
+	Branch string
+	// Head is the full hash of HEAD, or "" in a repository with no commits.
+	Head string
+
+	runner Runner
+}
+
+// Open resolves dir to its repository root and current branch/HEAD.
+// It only reads; it never modifies the repository.
+func Open(ctx context.Context, dir string) (*Repo, error) {
+	return open(ctx, ExecRunner{}, dir)
+}
+
+func open(ctx context.Context, runner Runner, dir string) (*Repo, error) {
+	out, err := runner.Run(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	repo := &Repo{Root: strings.TrimSpace(string(out)), runner: runner}
+
+	if out, err := runner.Run(ctx, repo.Root, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		repo.Branch = strings.TrimSpace(string(out))
+	}
+	if out, err := runner.Run(ctx, repo.Root, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		repo.Head = strings.TrimSpace(string(out))
+	}
+	return repo, nil
+}
+
+// Commit is one row of the Log.
+type Commit struct {
+	Hash    string
+	Short   string
+	Subject string
+	Author  string
+	Date    time.Time
+	Parents []string
+}
+
+// logFormat uses NUL between fields and RS between records so subjects
+// containing any printable separator still parse.
+const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x1e"
+
+// Log returns up to limit commits reachable from HEAD, newest first.
+// A limit <= 0 means no limit. An empty repository returns no commits.
+func (r *Repo) Log(ctx context.Context, limit int) ([]Commit, error) {
+	if r.Head == "" {
+		return nil, nil
+	}
+	args := []string{"log", logFormat}
+	if limit > 0 {
+		args = append(args, "-"+strconv.Itoa(limit))
+	}
+	out, err := r.runner.Run(ctx, r.Root, args...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseLog(out)
+}
+
+// ParseLog parses output produced with logFormat.
+func ParseLog(out []byte) ([]Commit, error) {
+	var commits []Commit
+	for _, record := range strings.Split(string(out), "\x1e") {
+		record = strings.Trim(record, "\n")
+		if record == "" {
+			continue
+		}
+		fields := strings.Split(record, "\x00")
+		if len(fields) != 6 {
+			return nil, fmt.Errorf("git log: malformed record %q", record)
+		}
+		date, err := time.Parse(time.RFC3339, fields[4])
+		if err != nil {
+			return nil, fmt.Errorf("git log: bad date %q: %w", fields[4], err)
+		}
+		var parents []string
+		if fields[5] != "" {
+			parents = strings.Split(fields[5], " ")
+		}
+		commits = append(commits, Commit{
+			Hash: fields[0], Short: fields[1], Subject: fields[2],
+			Author: fields[3], Date: date, Parents: parents,
+		})
+	}
+	return commits, nil
+}
+
+// Change is one entry of `git status --porcelain=v1 -z`.
+type Change struct {
+	// Index is the staged status code ('M', 'A', 'D', 'R', 'C', 'U', ' ', '?').
+	Index byte
+	// Worktree is the unstaged status code.
+	Worktree byte
+	Path     string
+	// OrigPath is set for renames/copies: where Path came from.
+	OrigPath string
+}
+
+// Untracked reports whether the file is not tracked by Git.
+func (c Change) Untracked() bool { return c.Index == '?' && c.Worktree == '?' }
+
+// Status returns the working tree changes, in git's own order.
+func (r *Repo) Status(ctx context.Context) ([]Change, error) {
+	out, err := r.runner.Run(ctx, r.Root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	return ParseStatus(out)
+}
+
+// ParseStatus parses `git status --porcelain=v1 -z` output. With -z,
+// rename/copy entries carry the original path as the following
+// NUL-separated field, in reverse of the non-z "orig -> new" order.
+func ParseStatus(out []byte) ([]Change, error) {
+	fields := strings.Split(string(out), "\x00")
+	var changes []Change
+	for i := 0; i < len(fields); i++ {
+		entry := fields[i]
+		if entry == "" {
+			continue
+		}
+		if len(entry) < 4 || entry[2] != ' ' {
+			return nil, fmt.Errorf("git status: malformed entry %q", entry)
+		}
+		change := Change{Index: entry[0], Worktree: entry[1], Path: entry[3:]}
+		if change.Index == 'R' || change.Index == 'C' || change.Worktree == 'R' || change.Worktree == 'C' {
+			i++
+			if i >= len(fields) {
+				return nil, fmt.Errorf("git status: rename without original path for %q", change.Path)
+			}
+			change.OrigPath = fields[i]
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// Branch is one local branch.
+type Branch struct {
+	Name    string
+	Head    string // full hash the branch points at
+	Current bool
+}
+
+// Branches returns local branches in git's default order.
+func (r *Repo) Branches(ctx context.Context) ([]Branch, error) {
+	out, err := r.runner.Run(ctx, r.Root,
+		"for-each-ref", "--format=%(refname:short)%00%(objectname)%00%(HEAD)", "refs/heads/")
+	if err != nil {
+		return nil, err
+	}
+	var branches []Branch
+	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, "\x00")
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("git for-each-ref: malformed line %q", line)
+		}
+		branches = append(branches, Branch{
+			Name: fields[0], Head: fields[1], Current: fields[2] == "*",
+		})
+	}
+	return branches, nil
+}

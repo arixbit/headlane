@@ -1,0 +1,54 @@
+# Headlane — agent notes
+
+## Product definition (do not drift)
+
+Rebased's Git operations and page functions are the ones YiYi likes
+most; Rebased is memory-heavy because it is an IntelliJ-platform port.
+Headlane redoes that exact operation/page experience lightweight and
+native. **If operations or page functions differ from Rebased, it is
+not worth doing.** Rebased parity is the product definition, not a
+reference. Before inventing any UX, check what Rebased does and match
+it; a deliberate difference needs YiYi's explicit OK.
+
+Reference evidence: Rebased 1.1.13 structure alignment (18 items,
+all aligned in the predecessor Arbor) — top bar project menu,
+Update Project… / Push…, branch menu, search, settings; activity rail
+Commit / Project / Git, Terminal / Log at the bottom; Commit panel
+with Changes list, `N modified` counter, fixed Commit /
+Commit and Push… footer; project tree with M / M↓ badges; Log table
+Graph / Description / Author / Date with a collapsible Branches strip;
+right side Changes over commit details at a 70/30 split; empty
+inspector state until a commit is selected.
+
+## Stack decisions
+
+- Go + MyGo native UI. **MyGo 1.0 latest directly** (v1.0.0-beta.11
+  at scaffold time), not pinned to v0.11.1. The 1.0 UI is retained
+  and signal-based: view funcs run once, state lives in
+  `*ui.Signal`, styles via package `style`. `mygo migrate-ui` exists
+  for pre-1.0 code; the main page was already migrated by hand.
+- Git engine: pure Go calling the system `git` CLI (plumbing, `-z`
+  parsing, streaming reads). No go-git: merge/rebase/stash/hooks/
+  credentials/LFS compatibility only holds with real git.
+- Arbor (Rust + Swift predecessor) code does not carry over; its
+  rules, tests and structure findings do.
+
+## Icon
+
+B shape: main lane on the left, branch curving back to merge, and the
+short lane segment + node at bottom right — YiYi explicitly wants
+that segment kept. Light: GitHub Light (`#f6f8fa` / `#1f2328` /
+`#cf4a32`). Dark: GitHub Dark (`#161b22` / `#c9d1d9` / `#e5534b`).
+Git tools are for programmers: no cream consumer palette (that is
+Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
+
+## Working rules
+
+- Self-review the diff before pushing; do not push blindly.
+- State unverified things plainly. The Linux VM cannot run the
+  desktop GUI: Mac scroll feel, split dragging, diff look and icon
+  glyphs are YiYi's real-device check, never claim them verified.
+- Known hard parts with no ready MyGo component: real branch graph
+  drawing (Canvas), merge tool, interactive rebase. Treat each as
+  its own evaluation, not a detail.
+- Keep changes small and scoped to what was asked.

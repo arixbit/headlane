@@ -1,0 +1,61 @@
+# Headlane
+
+A native Git client built with Go and MyGo. Every branch has its own lane.
+
+![Headlane icon](resources/icon-light.svg)
+
+## Why
+
+[Rebased](https://github.com/DetachHead/rebased) has the Git operations
+and page layout I like most — and it is memory-heavy, because it carries
+the IntelliJ platform with it. Headlane redoes that same operation and
+page experience as a lightweight native app: Go plus
+[MyGo](https://github.com/egoist/mygo), no IDE platform underneath.
+
+That sets the bar plainly: if an operation or a page works differently
+from Rebased, it is wrong here, not a design choice. Rebased parity is
+the product definition, not a reference.
+
+## How it works
+
+- **UI**: Go + MyGo native UI (MyGo 1.0 line). One main window shaped
+  like Rebased: Commit panel and project tree on the left, Log in the
+  middle, Changes and commit details on the right.
+- **Git engine**: pure Go driving the system `git` CLI (plumbing
+  commands, `-z` parsing). No go-git — hooks, credentials, LFS,
+  worktrees, merge and rebase only behave exactly like your terminal
+  when real git does the work.
+
+## Status
+
+Early scaffold. What exists today:
+
+- `cmd/headlane` — app entry point.
+- `internal/ui` — the main page, migrated from a one-screen spike
+  (10,000-row virtualized Log table, project tree, Changes outline,
+  diff, draggable splits). It still runs on fake data.
+- `internal/git` — read-only engine: open a repository, read Log,
+  status and branches through the system git CLI, with tests against
+  a real repository.
+- `resources/` — app icons, light and dark.
+
+Next: wire the main page to `internal/git` so it opens a real
+repository, then work through the Rebased operation list
+(commit/stash, branch operations, merge tool, interactive rebase).
+
+Not yet verified on a real Mac: scroll feel, split dragging, diff
+look. That check comes before any release claim.
+
+## Build and run
+
+Needs Go 1.27.3+ and `git` on PATH.
+
+```sh
+go run ./cmd/headlane   # run the app (fake data for now)
+go test ./...           # headless tests, no window
+go vet ./...
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
