@@ -17,7 +17,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
+	"unicode"
 )
 
 // Update methods, matching git.UpdateMethod's values. They are
@@ -26,6 +29,34 @@ import (
 const (
 	UpdateMerge  = "merge"
 	UpdateRebase = "rebase"
+)
+
+// Presentation setting values (Settings.BranchSort, DateFormat,
+// AuthorDisplay, Language). The empty string is always the
+// default and always means the behaviour Headlane had before
+// these settings existed: branches in the order the caller
+// supplied (recent first), absolute dates, author name only,
+// English. Normalized maps anything unrecognised back to "".
+const (
+	// BranchSortIntelliSort is numeric-aware, case-insensitive
+	// natural ordering; BranchSortName is plain string order.
+	BranchSortIntelliSort = "intellisort"
+	BranchSortName        = "name"
+
+	// DateRelative renders "3h ago" style ages; DateAbsolute
+	// (and "") renders "2006-01-02 15:04" local time.
+	DateRelative = "relative"
+	DateAbsolute = "absolute"
+
+	// AuthorEmail shows the email alone; AuthorNameEmail shows
+	// "Name <email>". "" shows the name alone.
+	AuthorEmail     = "email"
+	AuthorNameEmail = "name-email"
+
+	// LanguageEN and LanguageZhCN are the UI languages; ""
+	// means English, as does LanguageEN spelled out.
+	LanguageEN   = "en"
+	LanguageZhCN = "zh-CN"
 )
 
 // RecentProject is one entry of the recent-projects list the
@@ -113,6 +144,23 @@ type Settings struct {
 	// Window is the remembered window/layout state, nil when
 	// nothing has been recorded yet.
 	Window *WindowState `json:"windowState,omitempty"`
+	// Presentation settings (IntelliJ's Log/Branches display
+	// options). Every zero value is the pre-existing behaviour,
+	// so an old settings file renders exactly as before:
+	// CompactRefs shortens ref labels (see CompactRefLabel);
+	// BranchSort is "", BranchSortIntelliSort or BranchSortName
+	// ("" keeps the caller's recent-first order); DateFormat is
+	// "", DateRelative or DateAbsolute ("" is absolute, the
+	// format the Log has always shown); AuthorDisplay is "",
+	// AuthorEmail or AuthorNameEmail ("" is name only);
+	// Language is "", LanguageEN or LanguageZhCN ("" is
+	// English). Only the main menus and key actions are
+	// localised so far — see internal/ui/i18n.go.
+	CompactRefs   bool   `json:"compactRefs,omitempty"`
+	BranchSort    string `json:"branchSort,omitempty"`
+	DateFormat    string `json:"dateFormat,omitempty"`
+	AuthorDisplay string `json:"authorDisplay,omitempty"`
+	Language      string `json:"language,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by
@@ -277,6 +325,26 @@ func (s Settings) Normalized() Settings {
 	if whitespace != "ignore-all" && whitespace != "ignore-blank" {
 		whitespace = ""
 	}
+	branchSort := strings.ToLower(strings.TrimSpace(s.BranchSort))
+	if branchSort != BranchSortIntelliSort && branchSort != BranchSortName {
+		branchSort = ""
+	}
+	dateFormat := strings.ToLower(strings.TrimSpace(s.DateFormat))
+	if dateFormat != DateRelative && dateFormat != DateAbsolute {
+		dateFormat = ""
+	}
+	authorDisplay := strings.ToLower(strings.TrimSpace(s.AuthorDisplay))
+	if authorDisplay != AuthorEmail && authorDisplay != AuthorNameEmail {
+		// "" and an explicit "name" both canonicalise to "".
+		authorDisplay = ""
+	}
+	language := ""
+	switch strings.ToLower(strings.TrimSpace(s.Language)) {
+	case LanguageEN:
+		language = LanguageEN
+	case "zh-cn":
+		language = LanguageZhCN
+	}
 	var favourites map[string][]string
 	for repo, names := range s.FavouriteBranches {
 		repo = strings.TrimSpace(repo)
@@ -324,6 +392,11 @@ func (s Settings) Normalized() Settings {
 		FavouriteBranches:   favourites,
 		BranchGroupByPrefix: s.BranchGroupByPrefix,
 		Window:              s.Window.normalized(),
+		CompactRefs:         s.CompactRefs,
+		BranchSort:          branchSort,
+		DateFormat:          dateFormat,
+		AuthorDisplay:       authorDisplay,
+		Language:            language,
 	}
 }
 
@@ -489,4 +562,252 @@ func (s Settings) IsProtected(branch string) bool {
 		}
 	}
 	return false
+}
+
+// --- Presentation helpers -------------------------------------
+//
+// Pure formatting for the presentation settings above, kept in
+// this package so the UI (and tests) share one definition of
+// what each setting value means. Every helper treats "" and any
+// unrecognised mode as the default behaviour, matching
+// Normalized, so callers may pass a raw setting value safely.
+
+// SortBranchNames returns a copy of names ordered by mode; the
+// input slice is never modified. BranchSortName is plain
+// (byte-wise, case-sensitive) string order. BranchSortIntelliSort
+// is IntelliJ-style natural order: the name is split into
+// segments at '/', '-', '_' and '.' and at digit boundaries,
+// numeric segments compare by value (release/2 before
+// release/10), text segments compare case-insensitively, a
+// numeric segment sorts before a text segment, and a name that
+// is a segment-prefix of another sorts first; names still equal
+// after all that (differing only in case, separators, or leading
+// zeros) fall back to plain string order so the result is
+// deterministic. Any other mode ("", "recent", invalid) returns
+// the names in their original order — the caller supplies
+// recent-first order and the default keeps it.
+func SortBranchNames(names []string, mode string) []string {
+	if names == nil {
+		return nil
+	}
+	out := append([]string(nil), names...)
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case BranchSortName:
+		sort.Strings(out)
+	case BranchSortIntelliSort:
+		sort.SliceStable(out, func(i, j int) bool {
+			return intelliLess(out[i], out[j])
+		})
+	}
+	return out
+}
+
+// intelliLess is the BranchSortIntelliSort comparison.
+func intelliLess(a, b string) bool {
+	ta, tb := branchTokens(a), branchTokens(b)
+	for i := 0; i < len(ta) && i < len(tb); i++ {
+		x, y := ta[i], tb[i]
+		if x.numeric && y.numeric {
+			if c := compareNumeric(x.text, y.text); c != 0 {
+				return c < 0
+			}
+			continue
+		}
+		if x.numeric != y.numeric {
+			return x.numeric // numbers before text
+		}
+		if c := strings.Compare(
+			strings.ToLower(x.text), strings.ToLower(y.text)); c != 0 {
+			return c < 0
+		}
+	}
+	if len(ta) != len(tb) {
+		return len(ta) < len(tb)
+	}
+	return a < b
+}
+
+type branchToken struct {
+	text    string
+	numeric bool
+}
+
+// branchTokens splits a branch name into digit runs and text
+// runs, dropping the separators '/', '-', '_' and '.' (so
+// "feature-2", "feature/2" and "feature_2" tokenise alike).
+func branchTokens(name string) []branchToken {
+	var tokens []branchToken
+	var cur strings.Builder
+	curNumeric := false
+	flush := func() {
+		if cur.Len() > 0 {
+			tokens = append(tokens,
+				branchToken{text: cur.String(), numeric: curNumeric})
+			cur.Reset()
+		}
+	}
+	for _, r := range name {
+		switch {
+		case r == '/' || r == '-' || r == '_' || r == '.':
+			flush()
+		case unicode.IsDigit(r):
+			if cur.Len() > 0 && !curNumeric {
+				flush()
+			}
+			curNumeric = true
+			cur.WriteRune(r)
+		default:
+			if cur.Len() > 0 && curNumeric {
+				flush()
+			}
+			curNumeric = false
+			cur.WriteRune(r)
+		}
+	}
+	flush()
+	return tokens
+}
+
+// compareNumeric compares two digit strings by value without
+// overflow: strip leading zeros, longer wins, then lexical.
+func compareNumeric(a, b string) int {
+	a = strings.TrimLeft(a, "0")
+	b = strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		if len(a) < len(b) {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+// CompactRefLabel shortens a ref label for display when compact
+// is true; with compact false the label is returned unchanged.
+// The compact form strips a leading "refs/heads/"
+// ("refs/heads/feature/x" -> "feature/x"), a leading
+// "refs/remotes/<remote>/" or "remotes/<remote>/"
+// ("refs/remotes/upstream/feature/x" -> "feature/x"), and a
+// bare "origin/" prefix ("origin/feature/x" -> "feature/x") —
+// origin is the one remote whose name a bare label can be
+// assumed to carry, since git's %D decoration prints
+// remote-tracking branches that way. Tags are never shortened:
+// "tag: v1.0" and "refs/tags/v1.0" pass through, as do "HEAD",
+// stash refs, and plain branch names. A label that would become
+// empty ("origin/", "refs/heads/") is returned as-is.
+func CompactRefLabel(label string, compact bool) string {
+	if !compact {
+		return label
+	}
+	s := strings.TrimSpace(label)
+	switch {
+	case strings.HasPrefix(s, "refs/heads/"):
+		s = strings.TrimPrefix(s, "refs/heads/")
+	case strings.HasPrefix(s, "refs/remotes/"):
+		s = stripRemoteSegment(strings.TrimPrefix(s, "refs/remotes/"))
+	case strings.HasPrefix(s, "remotes/"):
+		s = stripRemoteSegment(strings.TrimPrefix(s, "remotes/"))
+	case strings.HasPrefix(s, "origin/"):
+		s = strings.TrimPrefix(s, "origin/")
+	default:
+		return label
+	}
+	if s == "" {
+		return label
+	}
+	return s
+}
+
+// stripRemoteSegment drops the first path segment (the remote
+// name) from rest; a rest with no further segment is returned
+// unchanged rather than emptied.
+func stripRemoteSegment(rest string) string {
+	if i := strings.IndexByte(rest, '/'); i >= 0 && i+1 < len(rest) {
+		return rest[i+1:]
+	}
+	return rest
+}
+
+// FormatAuthor renders a commit author per mode: AuthorEmail
+// shows the email, AuthorNameEmail shows "Name <email>", and
+// "" (or anything unrecognised) shows the name — the Log's
+// long-standing rendering. Whichever part a mode needs but is
+// missing falls back to the other part, so an author with only
+// an email still shows something in name mode and vice versa;
+// both empty renders "".
+func FormatAuthor(name, email, mode string) string {
+	name = strings.TrimSpace(name)
+	email = strings.TrimSpace(email)
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case AuthorEmail:
+		if email != "" {
+			return email
+		}
+		return name
+	case AuthorNameEmail:
+		switch {
+		case name != "" && email != "" && name != email:
+			return name + " <" + email + ">"
+		case name != "":
+			return name
+		default:
+			return email
+		}
+	default:
+		if name != "" {
+			return name
+		}
+		return email
+	}
+}
+
+// FormatDate renders t per mode. DateRelative renders a compact
+// age relative to now: "just now" under a minute, then "5m ago",
+// "3h ago", "2d ago", "3mo ago", "1y ago" (floored, so 119
+// minutes is "1h ago"); a future t mirrors it as "in 3h". Every
+// other mode ("", DateAbsolute, invalid) renders the absolute
+// local time "2006-01-02 15:04" the Log has always shown. A zero
+// t renders ""; a zero now means the current time.
+func FormatDate(t, now time.Time, mode string) string {
+	if t.IsZero() {
+		return ""
+	}
+	if strings.ToLower(strings.TrimSpace(mode)) != DateRelative {
+		return t.Local().Format("2006-01-02 15:04")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	d := now.Sub(t)
+	if d < 0 {
+		if s := relativeSpan(-d); s != "" {
+			return "in " + s
+		}
+		return "just now"
+	}
+	if s := relativeSpan(d); s != "" {
+		return s + " ago"
+	}
+	return "just now"
+}
+
+// relativeSpan is the unit part of a relative date ("5m", "3h",
+// "2d", "3mo", "1y"), or "" for under a minute. Months are 30
+// days and years 365, as in most VCS relative dates — this is
+// an age label, not calendar arithmetic.
+func relativeSpan(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return ""
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	case d < 365*24*time.Hour:
+		return fmt.Sprintf("%dmo", int(d/(30*24*time.Hour)))
+	default:
+		return fmt.Sprintf("%dy", int(d/(365*24*time.Hour)))
+	}
 }

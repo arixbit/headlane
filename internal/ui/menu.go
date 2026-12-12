@@ -43,12 +43,12 @@ func (a *App) notifyMenu() {
 		return
 	}
 	commitOK, _ := a.commitState()
-	state := fmt.Sprintf("%v|%v|%v|%v|%v|%d|%d|%d|%v|%s|%s",
+	state := fmt.Sprintf("%v|%v|%v|%v|%v|%d|%d|%d|%v|%s|%s|%s",
 		a.opened.Peek(), a.busy.Peek(), a.cloneBusy.Peek(), commitOK,
 		a.opState.Peek(), a.conflictCount(),
 		len(a.tracked.Peek())+len(a.untracked.Peek()),
 		len(a.rollbackTargetsForMenu()), a.bisectState.Peek().Active,
-		a.subSummary.Peek(), a.recentsFingerprint())
+		a.subSummary.Peek(), a.recentsFingerprint(), a.settings.Language)
 	if state == a.menuState {
 		return
 	}
@@ -82,6 +82,10 @@ func (a *App) Menu() *mygo.Menu {
 	opened := a.opened.Peek()
 	idle := opened && !a.busy.Peek() && !a.cloneBusy.Peek()
 	commitOK, _ := a.commitState()
+	// Main-menu labels follow the Language presentation setting
+	// (i18n.go: shallow by design, English fallback per label).
+	lang := a.settings.Language
+	L := func(key string) string { return tr(lang, key) }
 	settingsAccel := "CmdOrCtrl+Alt+S"
 	if runtime.GOOS == "darwin" {
 		settingsAccel = "CmdOrCtrl+,"
@@ -97,10 +101,10 @@ func (a *App) Menu() *mygo.Menu {
 	}
 	if len(recentItems) == 0 {
 		recentItems = append(recentItems,
-			menuItem("recent:none", "No Recent Projects", "", false, nil))
+			menuItem("recent:none", L("No Recent Projects"), "", false, nil))
 	} else {
 		recentItems = append(recentItems, mygo.Separator(),
-			menuItem("recent:clear", "Clear Recent Projects", "", true,
+			menuItem("recent:clear", L("Clear Recent Projects"), "", true,
 				func() {
 					a.settings.RecentProjects = nil
 					a.recents.Set(nil)
@@ -115,52 +119,52 @@ func (a *App) Menu() *mygo.Menu {
 	conflicts := a.conflictCount() > 0 || a.opState.Peek() != ""
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Label: "File", Submenu: []*mygo.MenuItem{
-			menuItem("file:open", "Open…", "CmdOrCtrl+O",
+		{Label: L("File"), Submenu: []*mygo.MenuItem{
+			menuItem("file:open", L("Open…"), "CmdOrCtrl+O",
 				!a.busy.Peek() && !a.cloneBusy.Peek(), a.openOpenDialog),
-			menuItem("file:clone", "Clone…", "",
+			menuItem("file:clone", L("Clone…"), "",
 				!a.busy.Peek() && !a.cloneBusy.Peek(), a.openCloneDialog),
-			{Label: "Open Recent", Submenu: recentItems},
+			{Label: L("Open Recent"), Submenu: recentItems},
 			mygo.Separator(),
-			menuItem("file:settings", "Settings…", settingsAccel, true,
+			menuItem("file:settings", L("Settings…"), settingsAccel, true,
 				a.openSettings),
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
 		}},
 		{Role: mygo.RoleEditMenu},
-		{Label: "Git", Submenu: []*mygo.MenuItem{
-			menuItem("git:commit", "Commit…", "CmdOrCtrl+K",
+		{Label: L("Git"), Submenu: []*mygo.MenuItem{
+			menuItem("git:commit", L("Commit…"), "CmdOrCtrl+K",
 				opened, a.focusCommitMessage),
-			menuItem("git:commit-push", "Commit and Push…", "CmdOrCtrl+Alt+K",
+			menuItem("git:commit-push", L("Commit and Push…"), "CmdOrCtrl+Alt+K",
 				commitOK, a.doCommitAndPush),
 			mygo.Separator(),
-			menuItem("git:update", "Update Project…", "CmdOrCtrl+T",
+			menuItem("git:update", L("Update Project…"), "CmdOrCtrl+T",
 				idle, a.openUpdate),
-			menuItem("git:pull", "Pull…", "", idle, a.openPull),
-			menuItem("git:push", "Push…", "CmdOrCtrl+Shift+K",
+			menuItem("git:pull", L("Pull…"), "", idle, a.openPull),
+			menuItem("git:push", L("Push…"), "CmdOrCtrl+Shift+K",
 				idle, a.openPush),
-			menuItem("git:fetch", "Fetch", "", idle, a.doFetch),
+			menuItem("git:fetch", L("Fetch"), "", idle, a.doFetch),
 			menuItem("git:fetch-options", "Fetch… (prune/tags/cleanup)", "",
 				idle, a.openFetchOptions),
 			mygo.Separator(),
-			menuItem("git:branches", "Branches…", "", idle,
+			menuItem("git:branches", L("Branches…"), "", idle,
 				func() { a.branchesOpen.Set(true) }),
-			menuItem("git:new-branch", "New Branch…", "", idle,
+			menuItem("git:new-branch", L("New Branch…"), "", idle,
 				func() { a.openNewBranch("") }),
-			menuItem("git:tags", "Tags…", "", idle, a.openTags),
+			menuItem("git:tags", L("Tags…"), "", idle, a.openTags),
 			menuItem("git:ignored", "Ignored Files…", "", idle,
 				a.openIgnoredFiles),
 			menuItem("git:goto", "Go to Hash/Ref…", "", idle, a.openGoTo),
 			mygo.Separator(),
-			menuItem("git:stash", "Stash Changes…", "",
+			menuItem("git:stash", L("Stash Changes…"), "",
 				idle && a.opState.Peek() == "" && a.conflictCount() == 0 &&
 					len(a.tracked.Peek())+len(a.untracked.Peek()) > 0,
 				a.openStash),
-			menuItem("git:stash-silently", "Stash Silently", "",
+			menuItem("git:stash-silently", L("Stash Silently"), "",
 				idle && a.opState.Peek() == "" && a.conflictCount() == 0 &&
 					len(a.tracked.Peek())+len(a.untracked.Peek()) > 0,
 				a.doStashSilently),
-			menuItem("git:unstash", "Unstash Changes…", "", idle,
+			menuItem("git:unstash", L("Unstash Changes…"), "", idle,
 				a.openUnstash),
 			menuItem("git:shelve", "Shelve Changes…", "",
 				idle && a.opState.Peek() == "" && a.conflictCount() == 0 &&
@@ -173,38 +177,46 @@ func (a *App) Menu() *mygo.Menu {
 			menuItem("git:new-changelist", "New Changelist…", "", idle,
 				a.openNewChangelist),
 			mygo.Separator(),
-			menuItem("git:rollback", "Rollback…", "CmdOrCtrl+Alt+Z",
+			menuItem("git:rollback", L("Rollback…"), "CmdOrCtrl+Alt+Z",
 				idle && len(a.rollbackTargetsForMenu()) > 0,
 				a.rollbackFromMenu),
-			menuItem("git:resolve", "Resolve Conflicts…", "",
+			menuItem("git:resolve", L("Resolve Conflicts…"), "",
 				idle && conflicts, a.openConflicts),
 			mygo.Separator(),
-			menuItem("git:remote", "Define Remote…", "", idle,
+			menuItem("git:remote", L("Define Remote…"), "", idle,
 				func() { a.openDefineRemote(false) }),
 			mygo.Separator(),
-			menuItem("git:submodules", "Submodules…", "", idle, a.openSubmodules),
-			menuItem("git:worktrees", "Worktrees…", "", idle, a.openWorktrees),
+			menuItem("git:submodules", L("Submodules…"), "", idle, a.openSubmodules),
+			menuItem("git:worktrees", L("Worktrees…"), "", idle, a.openWorktrees),
 			menuItem("git:lfs", "Git LFS…", "", idle, a.openLFS),
 			mygo.Separator(),
 			menuItem("git:bisect", "Start Bisect…", "",
 				idle && !a.bisectState.Peek().Active,
 				func() { a.openBisectStart("") }),
-			menuItem("git:reflog", "Reflog…", "", idle, a.openReflog),
+			menuItem("git:reflog", L("Reflog…"), "", idle, a.openReflog),
 			mygo.Separator(),
-			menuItem("git:create-patch", "Create Patch…", "", idle,
+			menuItem("git:create-patch", L("Create Patch…"), "", idle,
 				a.openCreatePatch),
-			menuItem("git:apply-patch", "Apply Patch…", "", idle,
+			menuItem("git:apply-patch", L("Apply Patch…"), "", idle,
 				a.openApplyPatch),
 			mygo.Separator(),
-			menuItem("git:ops", "Git Operations Popup…", "Alt+`",
+			menuItem("git:compare-folders", L("Compare Folders…"), "",
+				true, a.openFolderCompare),
+			menuItem("git:local-history", L("Local History…"), "",
+				idle, a.openLocalHistory),
+			menuItem("git:three-pane", L("Compare HEAD/Staged/Local…"), "",
+				idle && a.wdSelected.Peek() != "",
+				func() { a.openThreePane(a.wdSelected.Peek()) }),
+			mygo.Separator(),
+			menuItem("git:ops", L("Git Operations Popup…"), "Alt+`",
 				true, func() { a.opsOpen.Set(true) }),
 		}},
-		{Label: "View", Submenu: []*mygo.MenuItem{
-			menuItem("view:search", "Search Commits", "CmdOrCtrl+F",
+		{Label: L("View"), Submenu: []*mygo.MenuItem{
+			menuItem("view:search", L("Search Commits"), "CmdOrCtrl+F",
 				opened, a.focusLogSearch),
-			menuItem("view:log", "Show Log", "Alt+9", opened,
+			menuItem("view:log", L("Show Log"), "Alt+9", opened,
 				a.focusLogSearch),
-			menuItem("view:commit", "Show Commit Window", "Alt+0",
+			menuItem("view:commit", L("Show Commit Window"), "Alt+0",
 				opened, a.focusCommitMessage),
 			mygo.Separator(),
 			menuItem("view:parent", "Go to Parent Commit", "Alt+Up",
@@ -212,16 +224,16 @@ func (a *App) Menu() *mygo.Menu {
 			menuItem("view:child", "Go to Child Commit", "Alt+Down",
 				opened, a.goToChild),
 			mygo.Separator(),
-			menuItem("view:refresh", "Refresh", "", idle, a.load),
+			menuItem("view:refresh", L("Refresh"), "", idle, a.load),
 		}},
 		{Role: mygo.RoleWindowMenu},
-		{Label: "Help", Submenu: []*mygo.MenuItem{
-			menuItem("help:shortcuts", "Keyboard Shortcuts…", "", true,
+		{Label: L("Help"), Submenu: []*mygo.MenuItem{
+			menuItem("help:shortcuts", L("Keyboard Shortcuts…"), "", true,
 				func() { a.shortcutsOpen.Set(true) }),
-			menuItem("help:check-updates", "Check for Updates…", "", true,
+			menuItem("help:check-updates", L("Check for Updates…"), "", true,
 				a.checkForUpdates),
 			mygo.Separator(),
-			menuItem("help:about", "About Headlane", "", true,
+			menuItem("help:about", L("About Headlane"), "", true,
 				a.openAbout),
 		}},
 	})
@@ -373,6 +385,8 @@ func (a *App) menuDialogs() {
 			{"Reflog…", opened, a.openReflog},
 			{"Create Patch…", opened, a.openCreatePatch},
 			{"Apply Patch…", opened, a.openApplyPatch},
+			{tr(a.settings.Language, "Compare Folders…"), func() bool { return !a.busy.Get() }, a.openFolderCompare},
+			{tr(a.settings.Language, "Local History…"), opened, a.openLocalHistory},
 			{"Open…", func() bool { return !a.busy.Get() }, a.openOpenDialog},
 			{"Clone…", func() bool { return !a.busy.Get() }, a.openCloneDialog},
 		}

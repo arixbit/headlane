@@ -108,6 +108,7 @@ func (a *App) protectedWarning(branch string) string {
 // and remotes from the open repository when there is one.
 func (a *App) openSettings() {
 	a.settingsExtDiff.Set(a.settings.ExternalDiffCommand)
+	a.writePresentationSignals()
 	a.settingsMethod.Set(a.settings.UpdateMethod)
 	a.settingsProtected.Set(strings.Join(a.settings.ProtectedBranches, "\n"))
 	a.settingsIdentity.Set("Open a repository to see its commit identity.")
@@ -147,10 +148,13 @@ func (a *App) confirmSettings() {
 	a.settings.UpdateMethod = a.settingsMethod.Peek()
 	a.settings.ProtectedBranches = protected
 	a.settings.ExternalDiffCommand = strings.TrimSpace(a.settingsExtDiff.Peek())
+	a.readPresentationSignals()
 	a.updateMethod.Set(a.settings.UpdateMethod)
 	if a.saveSettings() {
 		a.settingsOpen.Set(false)
 		a.opStatus.Set("Settings saved")
+		// Menu rebuild (language) + refresh (Log/branches rendering).
+		a.applyPresentation()
 	}
 }
 
@@ -192,6 +196,7 @@ func (a *App) settingsDialogs() {
 		ui.TextInput(a.settingsExtDiff).
 			Placeholder("code --diff {local} {remote}").
 			Label("External diff command")
+		a.presentationSettingsSection()
 		ui.Text("Commit identity").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)
 		ui.Text("Remotes").Style(s.FontSize(12), s.FontWeight(s.Bold))

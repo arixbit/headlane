@@ -1,10 +1,10 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：日常差距打包里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `5a9000b` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 26,215 行非测试 Go + 16,397 行测试（367 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（同日更新：最后可实现缺口里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `868ec78` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 26,215 行非测试 Go + 16,397 行测试（367 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 73 项（63%）、浅 33 项（28%）、没有 10 项（9%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项与未核实 1 项（sparse/partial clone）后分母为 116 项：有* 74 项（64%）、浅 39 项（34%）、没有 3 项（3%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -22,7 +22,7 @@
 | Init 新仓库 | 有 | 有* | git/clone.go Init；打开普通文件夹弹 Create Git Repository |  |
 | 打开已有仓库（子目录解析到根） | 有 | 有* | git.go Open；ui/projects.go Open 对话框（路径+原生目录选择器）、welcome 屏 | 单窗口切换项目，非 IntelliJ 多窗口 |
 | 最近项目/项目切换 | 有 | 有* | config RecentProjects（上限 12、持久化）；welcome 列表（缺失标记+移除）、File>Open Recent、顶栏项目菜单；切换全量重置每仓库状态 | 无多窗口；缺失条目不自动清理（手动移除，同 IntelliJ 灰显） |
-| 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型 | IntelliJ 多 root 同步操作全无 |
+| 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型（刻意不做浅层 repo tabs，避免动摇单仓库状态模型；切换项目走 Recent/Open 全量重置） | IntelliJ 多 root 同步操作全无 |
 | Shallow clone / Unshallow | 有 | 浅 | Clone 对话框 Shallow+Depth（--depth，file:// 实测浅克隆） | 无 Unshallow 入口；本地路径 clone 时 git 忽略 depth（原文警告） |
 | .gitignore 管理（忽略文件） | 有 | 有* | git/ignore.go（IgnoreChoices 精确/同名/扩展名/整目录、根与子目录 .gitignore、glob 转义、CheckIgnore -v 解释、IgnoredFiles）；ui/everyday.go Add to .gitignore 对话框（Unversioned 行右键）+ Ignored Files 视图（点选看哪条规则忽略、任意路径 Why ignored） | 无 .gitignore 模板生成、无全局 ignore 编辑 |
 | 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
@@ -36,7 +36,7 @@
 | 整文件暂存/取消暂存（勾选） | 有 | 有* | ops.go Stage/Unstage |  |
 | 部分暂存：按 hunk | 有 | 有* | git/partial.go StageHunk/UnstageHunk/DiscardHunk（生成 patch + git apply --cached/--reverse，指纹防过期）；ui/changes.go hunk 列表；混合勾选框表示部分暂存 | 新建/删除/重命名/模式变更/二进制/>4MiB/未跟踪/冲突整文件 only（明示原因）；Mac 未验 |
 | 部分暂存：按行 | 有 | 浅 | git/partial.go StageLines/UnstageLines（patch 行变换+重算 hunk 头）；diff gutter 拖选行号（editor LineSelection） | 一次只能选一侧（新增行或删除行）；无按行 discard；无尾换行 hunk 拒绝按行（可按 hunk）；gutter 拖选手感 Mac 未验 |
-| 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 没有 | 无 |  |
+| 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 浅 | git/lastgaps.go ThreePaneCompare（HEAD/index/worktree 三侧、缺失/二进制/>4MiB 明示）；ui/lastgaps.go 三栏只读对照 + 整文件 Stage/Unstage All | 栏内无逐 chunk apply（逐 hunk 暂存仍在 Changes diff）；三栏不可编辑 |
 | Changelists（命名分组独立提交） | 有 | 浅 | git/changelist.go（.git/headlane/changelists.json 持久化、active、移动、每 list message 草稿、CommitScoped 临时 index 只提交 active list 已暂存文件）；ui/changelist.go 分组面板 | 建立在 index 模型上：未勾选文件不随 list 提交（IntelliJ 无 staging 时会）、staged/unstaged 两部分不能分属两 list、无拖拽移动（右键菜单）、无按 list 批量勾选 |
 | Shelve/Unshelve | 有 | 浅 | git/shelve.go（patch+untracked 副本存 .git/headlane/shelves、apply --3way、冲突保 shelf、删 shelf 确认）；ui/changelist.go Shelve/Unshelve 对话框+Shelve Silently+unshelve 到指定 changelist | unshelve 经 git apply --3way 会顺带 stage（到达即勾选）；无逐文件部分 unshelve；shelf 绑定本 worktree 的 .git，不跨 clone；patch 预览为文本截断 |
 | Commit 勾选文件+message 守卫 | 有 | 有* | ops.go Commit；ErrEmptyMessage/ErrNothingStaged |  |
@@ -64,7 +64,7 @@
 | 空白/高亮粒度/折叠未改动/同步滚动选项 | 有 | 有* | diffbar 选项条：空白 Show/-w/-b（git/difftext.go LCS 对齐，显示原文；空白忽略时部分暂存禁用明示）、行内高亮 Word/Char/None、Wrap、All context 折叠、F7/Shift+F7 上下 change+计数 | 大文件空白对齐走归一化回退；Mac 未验 |
 | Compare with Local（提交 vs 工作区） | 有 | 有* | logops.go CompareFiles |  |
 | 任意两提交比较 | 有 | 浅 | 靠分支 compare 近似 | Log 里选两提交直接比没有 |
-| 文件夹比较/同步 | 有 | 没有 | 无 |  |
+| 文件夹比较/同步 | 有 | 浅 | git/lastgaps.go CompareFolders（递归 SHA-256 内容比较、跳 .git、symlink 不跟随、2 万条目上限）+ CopyFolderFile（原子、确认覆盖）；ui Compare Folders 对话框 | 无同步删除（刻意：只逐文件复制确认）、空目录不可见、权限位不比较 |
 | 外部 diff 工具 | 有 | 浅 | git/extdiff.go LaunchExternalDiff（Settings 配置命令、{local}/{remote} 占位、临时文件、进程退出清理、无 shell）；三 diff 表面工具条 External 按钮 | 单一命令，无 IntelliJ 的工具注册表/按文件类型选择、无外部 merge 工具 |
 | 二进制/大文件 diff 守卫 | 有 | 有* | >4MiB 占位；PNG/JPEG/GIF 图片 diff（side-by-side/swipe/onion+尺寸/字节数，三表面统一） | WebP/BMP 不可解码占位明示；SVG 按文本 diff |
 
@@ -77,7 +77,7 @@
 | 过滤：Branch/User/Date/文本搜索 | 有 | 有* | ui/logfilter.go | 过滤时 graph 只画节点 |
 | 正则/大小写/range 过滤、Go to Hash | 有 | 浅 | LogQuery Regex/CaseSensitive（git --grep/--author 扩展正则、-i 开关、无效正则报错）；ui/logfilter.go Regex/Case 勾选；Go to Hash/Ref（ResolveCommit 解析 hash 前缀/分支/tag/HEAD~2，分页加载定位选中） | 无 range（A..B）过滤 |
 | 排序（Author/Date/Description） | 有 | 有* | mainpage.go sorted | 乱序时 graph 节点 only |
-| IntelliSort/引用紧凑显示等呈现设置 | 有 | 没有 | 无 |  |
+| IntelliSort/引用紧凑显示等呈现设置 | 有 | 浅 | config 呈现设置持久化：CompactRefs/BranchSort(intellisort 自然序)/DateFormat(相对/绝对)/AuthorDisplay(名/邮箱/名<邮箱>，Commit.AuthorEmail 已补)；Settings 对话框 + Log/Branches 应用 | 呈现选项子集，IntelliJ 设置页几十项仍远多于此 |
 | Graph 键盘导航（父/子跳转） | 有 | 有* | Alt+Up 父/Alt+Down 子（View 菜单+快捷键），父提交自动翻页加载后选中 | MyGo Table 无滚动 API，选中不滚到行（同 Go to Hash） |
 | Show Repository at Revision | 有 | 有* | Log 右键 Show Repository at Revision…：ls-tree 树（可过滤）+ 只读文件内容 | 上限 10000 条目；二进制/超大只标注 |
 | Log 索引加速过滤/历史 | 有 | 浅 | SearchLog 全历史 git 查询（文本/作者/分支/日期/hash 前缀），无索引 | 每次过滤走 git 全历史 walk（50k 提交约 0.3–0.8s）；作者下拉只列已加载页作者 |
@@ -112,7 +112,7 @@
 | Rebase 选项（--onto/autosquash/update-refs/keep-empty） | 有 | 有* | RebasePlan Onto/Autosquash/UpdateRefs/KeepEmpty；AutosquashSteps（fixup!/squash!/amend! 匹配与重排）；ui/rebase.go Onto 输入+三勾选 | onto 为文本输入，无分支选择器 |
 | Squash/Fixup 选中提交（Log 直接） | 有 | 有* | git/rebase_ext.go FixupCommit（仅 staged）+ SquashIntoCommit（fixup 提交+autosquash rebase，脏树先拒不留半成品）；Log 右键 Fixup/Squash Staged Changes into This Commit… 确认对话框 | 作用于 staged 改动，非多选提交合并（那走 interactive rebase） |
 | Undo last commit 到 changelist | 有 | 有* | Log HEAD 右键 Undo Last Commit…：soft reset（root 删 ref 保 index，detached root 拒绝），文件入 active changelist、message 成草稿，已推送警告 | merge HEAD 拒绝 |
-| Drop/Extract 选中改动拆分提交 | 有 | 没有 | 无 |  |
+| Drop/Extract 选中改动拆分提交 | 有 | 浅 | git/lastgaps.go ExtractFromHead（干净树校验、soft reset、抽出文件 unstaged、剩余以原 message/author 重提交）；Log HEAD 右键 Extract 对话框（已推送警告） | 仅 HEAD 提交、仅整文件（无逐 hunk 抽取）、非 HEAD 需 interactive rebase edit |
 | Edit commit message（未推送） | 有 | 有* | HEAD amend；祖先 reword |  |
 | Checkout Revision（detached） | 有 | 有* | CheckoutRevision+确认 |  |
 | Continue/Abort（merge/rebase/pick/revert） | 有 | 有* | OperationState/Abort/Continue banner |  |
@@ -125,7 +125,7 @@
 | Stash（message/keep-index/include-untracked） | 有 | 有* | stash.go StashPush |  |
 | Unstash 列表/预览/Pop/Apply/Reinstate | 有 | 有* | StashApply；ui/stash.go |  |
 | Stash as new branch / Drop / Clear | 有 | 有* | StashBranch/Drop/Clear |  |
-| Stash diff 与本地比较选项 | 有 | 没有 | 预览为 base diff |  |
+| Stash diff 与本地比较选项 | 有 | 有* | git/lastgaps.go StashDiffVsWorking/StashFilesVsWorking（stash 树 vs 工作区）；Unstash 对话框 Compare with Working Tree 开关 | untracked 不在比较内（git diff 语义） |
 
 ### Push/Pull/Fetch
 
@@ -161,7 +161,7 @@
 | 文件历史（版本列表+diff 预览） | 有 | 有* | git/blame.go FileHistory（log --follow -M + numstat，rename 链、分页）；ui/fileview.go 版本列表+逐版 diff、与本地比较、标记 compare base 两版比较 | Mac 未验 |
 | 目录历史/选中代码历史 | 有 | 有* | 树目录右键 Directory History…；文件查看器 History for Lines…（git log -L 行范围） |  |
 | Get from Revision / 与本地比较单文件 | 有 | 有* | git/blame.go RestoreFile（原子写、保留可执行位、版本无此文件则删除）；历史面板 Get This Version… 确认框明示丢失未提交改动；Compare with Local | Mac 未验 |
-| Local History（IDE 本地历史） | Rebased 有（release notes 提及） | 没有 | 无 | 非 Git 功能但 Rebased 保留 |
+| Local History（IDE 本地历史） | Rebased 有（release notes 提及） | 浅 | git/lastgaps.go 快照存 .git/headlane/localhistory（每文件 50 份、去重、二进制/>1MiB 拒绝、恢复前先快照）；可编辑 diff Save + watcher 外部改动自动快照；Local History 对话框浏览/恢复确认 | 只记录 Headlane 运行期间观察到的改动（IntelliJ 全程 VFS）；非备份 |
 
 ### 高级仓库
 
@@ -184,7 +184,7 @@
 | 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 浅 | ui/menu.go registerShortcuts：⌘/Ctrl+K、+Alt+K、+T、+Shift+K、+Alt+Z、Alt+`、Alt+9/0、+F、+O、Settings（JetBrains VCS 快捷键表） | 无 keymap 自定义；Next/Previous Change 未绑；Commit… 聚焦消息框非弹窗 |
 | 菜单结构（Git 主菜单等） | 有 | 有* | ui/menu.go 原生菜单栏 File/Edit/Git/View/Window/Help（MyGo App.SetMenu，禁用态随状态重建）；Git Operations popup 对话框 | 菜单栏真机观感 Mac 未验 |
 | 主题（深/浅） | 有 | 浅 | 仅 DarkTheme | 无浅色、无自定义 |
-| i18n/无障碍 | 有（平台级） | 没有 | 英文硬编码；无障碍未做 | 未核实 Rebased 具体程度 |
+| i18n/无障碍 | 有（平台级） | 浅 | ui/i18n.go 主菜单+关键动作 zh-CN 字典（61+3 key，英文 key 回退）+ Settings 语言选择；新对话框 .Label 无障碍标注 + a11yLabel | 弹窗正文/横幅/错误仍英文；无 roles/live regions；未核实 Rebased 具体程度 |
 
 ### 工程化
 
@@ -230,6 +230,7 @@
 9. ~~打包签名更新 + 跨平台编译验证~~（2026-12-12 完成：ad-hoc/未签名为刻意决定；剩 Mac 上打 dmg、Windows 上打 NSIS 并真机验证，PNG 图标进仓库）。
 10. ~~子模块/worktree/LFS/bisect/reflog/patch~~（2026-12-12 完成；LFS 仍浅：无 track/lock UI；sparse/partial clone 仍未核实未做）。
 11. ~~日常差距打包~~（2026-12-12 完成：.gitignore 管理、Tag 管理、rebase --onto/autosquash/update-refs/keep-empty、Log Fixup/Squash into、Push 被拒 Update 重试、Pull 对话框、Stash Silently、Log 正则/大小写/Go to Hash、外部 diff、Fetch prune/tags+远程分支清理；外部 diff 与正则/range 仍浅，见矩阵）。
+12. ~~最后可实现缺口~~（2026-12-12 完成：三栏对照、文件夹比较、呈现设置、Extract 拆分 HEAD 提交、Stash vs 工作区、Local History、zh-CN 主菜单；除 Stash vs 本地为有* 外均浅，见矩阵。剩余没有：多仓库同窗口（刻意）、Mac 真机验证、真实用户硬化）。
 
 ## 来源
 

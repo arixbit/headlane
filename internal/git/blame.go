@@ -266,7 +266,7 @@ func (r *Repo) FileHistory(ctx context.Context, rev, path string, limit int) ([]
 		limit = 200
 	}
 	args := []string{"log", "--follow", "-M",
-		"--format=%x1e%H%x00%h%x00%s%x00%an%x00%aI%x00%P",
+		"--format=%x1e%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P",
 		"--numstat", "-z", "-n", strconv.Itoa(limit + 1)}
 	if rev != "" {
 		args = append(args, rev)
@@ -287,7 +287,7 @@ func (r *Repo) FileHistory(ctx context.Context, rev, path string, limit int) ([]
 }
 
 // ParseFileHistory parses the FileHistory log output. Each record
-// is RS, six NUL-separated header fields, then numstat -z records
+// is RS, seven NUL-separated header fields, then numstat -z records
 // for the followed file. path is the queried name, used to seed
 // the name-at-commit tracking across renames (a merge commit may
 // carry no numstat; its entry keeps the tracked name).
@@ -298,28 +298,29 @@ func ParseFileHistory(out []byte, path string) ([]FileHistoryEntry, error) {
 		if strings.Trim(record, "\n\x00") == "" {
 			continue
 		}
-		// Six header fields, then the numstat bytes. SplitN keeps
+		// Seven header fields, then the numstat bytes. SplitN keeps
 		// the numstat (with its own NULs) intact in the tail.
-		parts := strings.SplitN(record, "\x00", 7)
-		if len(parts) < 6 {
+		parts := strings.SplitN(record, "\x00", 8)
+		if len(parts) < 7 {
 			return nil, fmt.Errorf("git log --follow: malformed record %q", record)
 		}
-		date, err := time.Parse(time.RFC3339, parts[4])
+		date, err := time.Parse(time.RFC3339, parts[5])
 		if err != nil {
-			return nil, fmt.Errorf("git log --follow: bad date %q: %w", parts[4], err)
+			return nil, fmt.Errorf("git log --follow: bad date %q: %w", parts[5], err)
 		}
 		// Parents is the last header field; with no numstat
 		// (a merge) it may carry the record's trailing newline.
-		parents := strings.Fields(parts[5])
+		parents := strings.Fields(parts[6])
 		entry := FileHistoryEntry{
 			Commit: Commit{
 				Hash: parts[0], Short: parts[1], Subject: parts[2],
-				Author: parts[3], Date: date, Parents: parents,
+				Author: parts[3], AuthorEmail: parts[4],
+				Date: date, Parents: parents,
 			},
 			Path: current,
 		}
-		if len(parts) == 7 {
-			files, err := ParseNumstat([]byte(strings.TrimPrefix(parts[6], "\n")))
+		if len(parts) == 8 {
+			files, err := ParseNumstat([]byte(strings.TrimPrefix(parts[7], "\n")))
 			if err != nil {
 				return nil, err
 			}

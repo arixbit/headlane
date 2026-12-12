@@ -330,6 +330,8 @@ func (a *App) saveWorkingEdit() {
 	}
 	a.wdEditor.New.MarkSaved()
 	a.wdContent.new = a.wdEditor.New.String()
+	// Local History: the saved content is a snapshot (lastgaps.go).
+	a.snapshotLocalHistory(path, "edit", false)
 	a.opStatus.Set("Saved " + path)
 	a.refreshStatus()
 }

@@ -638,7 +638,7 @@ func (r *Repo) DirHistory(ctx context.Context, rev, dir string, limit int) ([]Fi
 	}
 	cleanDir := filepath.ToSlash(filepath.Clean(dir))
 	args := []string{"log", "-M",
-		"--format=%x1e%H%x00%h%x00%s%x00%an%x00%aI%x00%P",
+		"--format=%x1e%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P",
 		"--numstat", "-z", "-n", strconv.Itoa(limit + 1)}
 	if rev != "" {
 		args = append(args, rev)
@@ -667,8 +667,8 @@ func parseDirHistory(out []byte, dir string) ([]FileHistoryEntry, error) {
 		if strings.Trim(record, "\n\x00") == "" {
 			continue
 		}
-		parts := strings.SplitN(record, "\x00", 7)
-		if len(parts) < 6 {
+		parts := strings.SplitN(record, "\x00", 8)
+		if len(parts) < 7 {
 			return nil, fmt.Errorf("git log: malformed record %q", record)
 		}
 		commit, err := parseHistoryHeader(parts)
@@ -676,8 +676,8 @@ func parseDirHistory(out []byte, dir string) ([]FileHistoryEntry, error) {
 			return nil, err
 		}
 		entry := FileHistoryEntry{Commit: commit, Path: dir}
-		if len(parts) == 7 {
-			files, err := ParseNumstat([]byte(strings.TrimPrefix(parts[6], "\n")))
+		if len(parts) == 8 {
+			files, err := ParseNumstat([]byte(strings.TrimPrefix(parts[7], "\n")))
 			if err != nil {
 				return nil, err
 			}
@@ -692,19 +692,20 @@ func parseDirHistory(out []byte, dir string) ([]FileHistoryEntry, error) {
 	return entries, nil
 }
 
-// parseHistoryHeader builds the Commit from the six header
-// fields FileHistory/DirHistory/SelectionHistory share; the
-// sixth (parents) may carry a trailing newline/patch, of which
-// only the first line is parents.
+// parseHistoryHeader builds the Commit from the seven header
+// fields DirHistory/SelectionHistory share; the seventh
+// (parents) may carry a trailing newline/patch, of which only
+// the first line is parents.
 func parseHistoryHeader(parts []string) (Commit, error) {
-	date, err := time.Parse(time.RFC3339, parts[4])
+	date, err := time.Parse(time.RFC3339, parts[5])
 	if err != nil {
-		return Commit{}, fmt.Errorf("git log: bad date %q: %w", parts[4], err)
+		return Commit{}, fmt.Errorf("git log: bad date %q: %w", parts[5], err)
 	}
-	parentsLine, _, _ := strings.Cut(parts[5], "\n")
+	parentsLine, _, _ := strings.Cut(parts[6], "\n")
 	return Commit{
 		Hash: parts[0], Short: parts[1], Subject: parts[2],
-		Author: parts[3], Date: date, Parents: strings.Fields(parentsLine),
+		Author: parts[3], AuthorEmail: parts[4],
+		Date: date, Parents: strings.Fields(parentsLine),
 	}, nil
 }
 
@@ -732,7 +733,7 @@ func (r *Repo) SelectionHistory(ctx context.Context, rev, path string, start, en
 		return []FileHistoryEntry{}, false, nil
 	}
 	args := []string{"log",
-		"--format=%x1e%H%x00%h%x00%s%x00%an%x00%aI%x00%P",
+		"--format=%x1e%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P",
 		"-n", strconv.Itoa(limit + 1)}
 	if rev != "" {
 		args = append(args, rev)
@@ -761,8 +762,8 @@ func parseSelectionHistory(out []byte, path string) ([]FileHistoryEntry, error) 
 		if strings.Trim(record, "\n\x00") == "" {
 			continue
 		}
-		parts := strings.SplitN(record, "\x00", 6)
-		if len(parts) < 6 {
+		parts := strings.SplitN(record, "\x00", 7)
+		if len(parts) < 7 {
 			return nil, fmt.Errorf("git log -L: malformed record %q", record)
 		}
 		commit, err := parseHistoryHeader(parts)
@@ -770,7 +771,7 @@ func parseSelectionHistory(out []byte, path string) ([]FileHistoryEntry, error) 
 			return nil, err
 		}
 		entry := FileHistoryEntry{Commit: commit, Path: path}
-		_, patch, _ := strings.Cut(parts[5], "\n")
+		_, patch, _ := strings.Cut(parts[6], "\n")
 		inHunk := false
 		for _, line := range splitLines(patch) {
 			trimmed := strings.TrimRight(line, "\r\n")

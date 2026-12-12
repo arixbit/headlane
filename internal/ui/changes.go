@@ -276,6 +276,11 @@ func (a *App) changeMenu(clicked git.Change) func(m *ui.Menu) {
 		m.Item("Show Diff").Disabled(busy).
 			OnClick(func() { a.openWorkingDiff(clicked.Path) })
 		if len(targets) == 1 {
+			m.Item("Compare HEAD/Staged/Local…").ID("change-three-pane").
+				Disabled(busy).
+				OnClick(func() { a.openThreePane(clicked.Path) })
+		}
+		if len(targets) == 1 {
 			deleted := clicked.Worktree == 'D'
 			m.Item("Open File").ID("change-open").Disabled(busy || deleted).
 				OnClick(func() { a.openFile(clicked.Path) })

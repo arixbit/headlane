@@ -306,3 +306,22 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   folder compare/sync, presentation settings, drop/extract
   split commit, stash-vs-local compare, Local History, i18n/a11y,
   Mac verification, real-user hardening.
+
+- Last implementable gaps (audit 74 有*/39 浅/3 没有) are done:
+  three-pane HEAD/Index/Working compare (read-only panes +
+  whole-file stage/unstage; per-hunk stays in Changes diff —
+  浅), folder compare (SHA-256 content, copy-across confirmed,
+  NO sync-delete — 浅), presentation settings persisted
+  (compact refs, IntelliSort branch sort, relative/absolute
+  dates, author name/email — Commit.AuthorEmail added — 浅),
+  Extract from HEAD commit (clean tree, soft reset, remainder
+  recommitted with original message/author, extracted unstaged;
+  HEAD + whole-file only — 浅), stash-vs-working-tree compare
+  in Unstash (有*), Local History snapshots in
+  .git/headlane/localhistory (edit-save + watcher external
+  changes, 50/file deduped, restore snapshots current first;
+  only while Headlane runs — 浅), zh-CN main-menu localisation
+  + Label a11y (dialog bodies stay English — 浅). Remaining
+  没有: multi-repo same window (deliberate, do not destabilise
+  the single-repo model with shallow repo tabs), Mac
+  verification, real-user hardening.

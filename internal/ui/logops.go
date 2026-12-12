@@ -155,6 +155,9 @@ func (a *App) logMenu(m *ui.Menu, item logRow, _ int) {
 		m.Item("Undo Last Commit…").ID("log-undo").
 			Disabled(dis).Tooltip(tip).
 			OnClick(func() { a.openUndoLastCommit(c) })
+		m.Item("Extract Changes from This Commit…").ID("log-extract").
+			Disabled(dis).Tooltip(tip).
+			OnClick(func() { a.openExtract(c) })
 	}
 	m.Separator()
 

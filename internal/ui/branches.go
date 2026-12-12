@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/arixbit/headlane/internal/config"
 	"github.com/arixbit/headlane/internal/git"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -35,6 +36,7 @@ func (a *App) branchesMenu(m *ui.Menu) {
 	// Favourite/grouping toggles live in plain settings fields;
 	// this subscription rebuilds the popup when they flip.
 	_ = a.branchGaps().version.Get()
+	_ = a.presRev.Get() // presentation settings (branch sort) rebuild too
 	query := strings.ToLower(strings.TrimSpace(a.branchQuery.Get()))
 	match := func(name string) bool {
 		return query == "" || strings.Contains(strings.ToLower(name), query)
@@ -91,6 +93,20 @@ func (a *App) branchesMenu(m *ui.Menu) {
 	for _, b := range list.Local {
 		if match(b.Name) {
 			locals = append(locals, b)
+		}
+	}
+	// Presentation setting: order the local list (Recent keeps
+	// git's recent-first order; see config.SortBranchNames).
+	if a.settings.BranchSort != "" {
+		names := make([]string, len(locals))
+		byName := make(map[string]git.Branch, len(locals))
+		for i, b := range locals {
+			names[i] = b.Name
+			byName[b.Name] = b
+		}
+		locals = locals[:0]
+		for _, name := range config.SortBranchNames(names, a.settings.BranchSort) {
+			locals = append(locals, byName[name])
 		}
 	}
 	if len(locals) > 0 {

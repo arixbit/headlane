@@ -590,6 +590,54 @@ type App struct {
 	revertOpen   *ui.Signal[bool]
 	revertPath   string
 
+	// Last gaps bundle (lastgaps.go): three-pane compare, folder
+	// compare, presentation settings, extract-from-HEAD, stash vs
+	// working tree, Local History.
+	tpOpen    *ui.Signal[bool]
+	tpTitle   *ui.Signal[string]
+	tpNote    *ui.Signal[string]
+	tpPath    string
+	tpHead    *editor.State
+	tpStaged  *editor.State
+	tpWorking *editor.State
+
+	fcOpen          *ui.Signal[bool]
+	fcLeft          *ui.Signal[string]
+	fcRight         *ui.Signal[string]
+	fcEntries       *ui.Signal[[]git.FolderEntry]
+	fcDiffOnly      *ui.Signal[bool]
+	fcSelected      *ui.Signal[string] // selected entry Rel
+	fcNote          *ui.Signal[string]
+	fcCopyOpen      *ui.Signal[bool]
+	fcCopyRel       string
+	fcCopyToRight   bool
+	fcCopyOverwrite bool
+
+	presRev               *ui.Signal[int] // bumped when presentation settings change
+	settingsCompactRefs   *ui.Signal[bool]
+	settingsBranchSort    *ui.Signal[string] // display label, see lastgaps.go
+	settingsDateFormat    *ui.Signal[string]
+	settingsAuthorDisplay *ui.Signal[string]
+	settingsLanguage      *ui.Signal[string]
+
+	exOpen   *ui.Signal[bool]
+	exTarget git.Commit
+	exFiles  *ui.Signal[[]git.FileChange]
+	exChecks map[string]*ui.Signal[bool]
+	exPushed bool
+
+	stashVsWorking *ui.Signal[bool]
+	stashDiffNote  *ui.Signal[string]
+	stashDiffEd    *editor.State
+
+	lhOpen        *ui.Signal[bool]
+	lhList        *ui.Signal[[]git.LocalHistoryEntry]
+	lhSelected    *ui.Signal[string] // selected entry ID
+	lhNote        *ui.Signal[string]
+	lhEditor      *editor.State
+	lhRestoreOpen *ui.Signal[bool]
+	lhSeen        map[string]string // path -> hash of last snapshot taken
+
 	winW, winH         int // remembered window size, 0 = default
 	winSaveTimer       *time.Timer
 	pendingRestoreHash string // selected commit to restore on load
@@ -958,6 +1006,56 @@ func NewApp(dir string) *App {
 		selEnd:       ui.NewSignal("1"),
 		resolvedList: ui.NewSignalFunc[[]string](nil, nil),
 		revertOpen:   ui.NewSignal(false),
+
+		tpOpen:  ui.NewSignal(false),
+		tpTitle: ui.NewSignal(""),
+		tpNote:  ui.NewSignal(""),
+		tpHead: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "HEAD",
+		},
+		tpStaged: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "Index",
+		},
+		tpWorking: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true,
+			Label: "Working Tree",
+		},
+		fcOpen:     ui.NewSignal(false),
+		fcLeft:     ui.NewSignal(""),
+		fcRight:    ui.NewSignal(""),
+		fcEntries:  ui.NewSignalFunc[[]git.FolderEntry](nil, nil),
+		fcDiffOnly: ui.NewSignal(true),
+		fcSelected: ui.NewSignal(""),
+		fcNote:     ui.NewSignal(""),
+		fcCopyOpen: ui.NewSignal(false),
+
+		presRev:               ui.NewSignal(0),
+		settingsCompactRefs:   ui.NewSignal(false),
+		settingsBranchSort:    ui.NewSignal(branchSortRecentLabel),
+		settingsDateFormat:    ui.NewSignal(dateAbsoluteLabel),
+		settingsAuthorDisplay: ui.NewSignal(authorNameLabel),
+		settingsLanguage:      ui.NewSignal(languageENLabel),
+
+		exOpen:   ui.NewSignal(false),
+		exFiles:  ui.NewSignalFunc[[]git.FileChange](nil, nil),
+		exChecks: map[string]*ui.Signal[bool]{},
+
+		stashVsWorking: ui.NewSignal(false),
+		stashDiffNote:  ui.NewSignal(""),
+		stashDiffEd: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true,
+			Label: "Stash diff",
+		},
+
+		lhOpen:     ui.NewSignal(false),
+		lhList:     ui.NewSignalFunc[[]git.LocalHistoryEntry](nil, nil),
+		lhSelected: ui.NewSignal(""),
+		lhNote:     ui.NewSignal(""),
+		lhEditor: &editor.State{
+			Buffer: editor.NewBuffer(""), ReadOnly: true,
+			Label: "Local History content",
+		},
+		lhRestoreOpen: ui.NewSignal(false),
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -1785,6 +1883,7 @@ func (a *App) View() {
 		a.commitOptionsDialogs()
 		a.everydayDialogs()
 		a.gapsDialogs()
+		a.lastGapsDialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.
@@ -2168,12 +2267,22 @@ func (a *App) logPanel() {
 				case 0:
 					a.graphCell(r)
 				case 1:
-					ui.Text(description(c)).Style(s.FontSize(12), oneLine)
+					ui.Text(func() string {
+						_ = a.presRev.Get()
+						return a.description(c)
+					}).Style(s.FontSize(12), oneLine)
 				case 2:
-					ui.Text(c.Author).Style(s.FontSize(12), oneLine)
+					ui.Text(func() string {
+						_ = a.presRev.Get()
+						return config.FormatAuthor(c.Author, c.AuthorEmail,
+							a.settings.AuthorDisplay)
+					}).Style(s.FontSize(12), oneLine)
 				case 3:
-					ui.Text(c.Date.Local().Format("2006-01-02 15:04")).
-						Style(s.FontSize(12), muted, oneLine)
+					ui.Text(func() string {
+						_ = a.presRev.Get()
+						return config.FormatDate(c.Date, time.Now(),
+							a.settings.DateFormat)
+					}).Style(s.FontSize(12), muted, oneLine)
 				}
 			}).Sort(a.sort).SelectMany(a.selectedMany).Select(a.selected).
 			CellMenu(a.logMenu).RowHeight(24).
@@ -2200,8 +2309,9 @@ func (a *App) logPanel() {
 }
 
 // description prefixes the subject with branch/tag labels from git's
-// decoration, the way the Log shows where branches point.
-func description(c git.Commit) string {
+// decoration, the way the Log shows where branches point. Ref
+// labels honour the CompactRefs presentation setting.
+func (a *App) description(c git.Commit) string {
 	var labels []string
 	if c.StashRef != "" {
 		labels = append(labels, c.StashRef)
@@ -2211,7 +2321,8 @@ func description(c git.Commit) string {
 		if ref == "" || ref == "HEAD" {
 			continue
 		}
-		labels = append(labels, ref)
+		labels = append(labels,
+			config.CompactRefLabel(ref, a.settings.CompactRefs))
 	}
 	if len(labels) == 0 {
 		return c.Subject
@@ -2354,8 +2465,12 @@ func (a *App) detailsAndDiff() {
 				if c.Hash == "" {
 					return ""
 				}
-				return fmt.Sprintf("%s  ·  %s  ·  %s", c.Short, c.Author,
-					c.Date.Local().Format("2006-01-02 15:04"))
+				_ = a.presRev.Get()
+				return fmt.Sprintf("%s  ·  %s  ·  %s", c.Short,
+					config.FormatAuthor(c.Author, c.AuthorEmail,
+						a.settings.AuthorDisplay),
+					config.FormatDate(c.Date, time.Now(),
+						a.settings.DateFormat))
 			}).Style(s.FontSize(11), muted, oneLine)
 			ui.Show(func() bool {
 				_ = a.compareTitle.Get() // depend on compare enter/exit

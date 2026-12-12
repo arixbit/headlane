@@ -104,7 +104,9 @@ func (a *App) refreshBlocked() bool {
 		a.pushUpToOpen.Peek() || a.repoRevOpen.Peek() ||
 		a.undoOpen.Peek() || a.histOpen.Peek() ||
 		a.crlfFixOpen.Peek() || a.revertOpen.Peek() ||
-		a.branchGaps().mergedOpen.Peek()
+		a.branchGaps().mergedOpen.Peek() ||
+		a.tpOpen.Peek() || a.fcOpen.Peek() || a.fcCopyOpen.Peek() ||
+		a.exOpen.Peek() || a.lhOpen.Peek() || a.lhRestoreOpen.Peek()
 }
 
 // queueRefresh is the watcher callback on the UI thread.
@@ -157,6 +159,10 @@ func (a *App) doRefresh(kind watch.Kind) {
 		return
 	}
 	a.refreshStatus()
+	// Local History: record externally changed tracked files,
+	// bounded (lastgaps.go). Snapshots live under .git/headlane,
+	// which the watcher ignores, so this cannot loop.
+	a.snapshotExternalChanges()
 	if a.compareKind != "" {
 		a.refreshCompare()
 	}

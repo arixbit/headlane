@@ -29,7 +29,11 @@ type Stash struct {
 	Message string
 	// Branch is where the stash was taken, "" when unparseable.
 	Branch string
-	Date   time.Time
+	// Author/AuthorEmail are the stash commit's author — who
+	// took the stash — carried into the Log row (Commit).
+	Author      string
+	AuthorEmail string
+	Date        time.Time
 	// Parents: base commit, index commit, and (with untracked
 	// files) the untracked-files commit.
 	Parents []string
@@ -47,7 +51,8 @@ func (s Stash) Commit() Commit {
 	}
 	return Commit{
 		Hash: s.Hash, Short: shortHashOf(s.Hash), Subject: s.Message,
-		Author: "", Date: s.Date, Parents: parents, StashRef: s.Ref,
+		Author: s.Author, AuthorEmail: s.AuthorEmail,
+		Date: s.Date, Parents: parents, StashRef: s.Ref,
 	}
 }
 
@@ -58,7 +63,7 @@ func shortHashOf(hash string) string {
 	return hash
 }
 
-const stashFormat = "--format=%gd%x00%H%x00%gs%x00%aI%x00%P%x1e"
+const stashFormat = "--format=%gd%x00%H%x00%gs%x00%an%x00%ae%x00%aI%x00%P%x1e"
 
 // Stashes returns the stash stack, newest first. No stashes is an
 // empty list, not an error.
@@ -82,21 +87,22 @@ func ParseStashes(out []byte) ([]Stash, error) {
 			continue
 		}
 		fields := strings.Split(record, "\x00")
-		if len(fields) != 5 {
+		if len(fields) != 7 {
 			return nil, fmt.Errorf("git stash list: malformed record %q", record)
 		}
-		date, err := time.Parse(time.RFC3339, fields[3])
+		date, err := time.Parse(time.RFC3339, fields[5])
 		if err != nil {
-			return nil, fmt.Errorf("git stash list: bad date %q: %w", fields[3], err)
+			return nil, fmt.Errorf("git stash list: bad date %q: %w", fields[5], err)
 		}
 		branch, message := parseStashSubject(fields[2])
 		var parents []string
-		if fields[4] != "" {
-			parents = strings.Split(fields[4], " ")
+		if fields[6] != "" {
+			parents = strings.Split(fields[6], " ")
 		}
 		stashes = append(stashes, Stash{
 			Ref: fields[0], Hash: fields[1], Message: message,
-			Branch: branch, Date: date, Parents: parents,
+			Branch: branch, Author: fields[3], AuthorEmail: fields[4],
+			Date: date, Parents: parents,
 		})
 	}
 	return stashes, nil

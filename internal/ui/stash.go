@@ -8,6 +8,7 @@ import (
 	"github.com/arixbit/headlane/internal/git"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // Stash Changes… and Unstash Changes…, IntelliJ/Rebased shape,
@@ -91,6 +92,7 @@ func (a *App) openUnstash() {
 	if a.busy.Peek() || a.repo == nil {
 		return
 	}
+	a.stashVsWorking.Set(false)
 	a.refreshStashList()
 	a.stashPop.Set(false)
 	a.stashReinstate.Set(false)
@@ -147,15 +149,41 @@ func (a *App) selectedStash() git.Stash {
 }
 
 // loadStashFiles fills the dialog's file preview for the selected
-// stash: tracked changes against its base, untracked included.
+// stash: tracked changes against its base, untracked included —
+// or, with Compare with Working Tree on, the stash against the
+// current working tree, files and diff alike (lastgaps.go).
 func (a *App) loadStashFiles() {
 	st := a.selectedStash()
 	if a.repo == nil || st.Hash == "" {
 		a.stashFiles.Set(nil)
+		a.stashDiffEd.Buffer.Reset("")
+		a.stashDiffNote.Set("")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
+	if a.stashVsWorking.Peek() {
+		files, err := a.repo.StashFilesVsWorking(ctx, st.Ref)
+		if err != nil {
+			a.errMsg.Set(err.Error())
+			a.stashFiles.Set(nil)
+			return
+		}
+		a.stashFiles.Set(files)
+		diff, err := a.repo.StashDiffVsWorking(ctx, st.Ref)
+		if err != nil {
+			a.stashDiffEd.Buffer.Reset("")
+			a.stashDiffNote.Set("Diff vs working tree: " + err.Error())
+			return
+		}
+		if strings.TrimSpace(diff) == "" {
+			diff = "(no differences between " + st.Ref + " and the working tree)"
+		}
+		a.stashDiffEd.Buffer.Reset(diff)
+		a.stashDiffNote.Set(st.Ref + " vs Working Tree — what applying " +
+			"would still change, given the tree as it is now.")
+		return
+	}
 	files, err := a.repo.StashFiles(ctx, st)
 	if err != nil {
 		a.errMsg.Set(err.Error())
@@ -163,6 +191,8 @@ func (a *App) loadStashFiles() {
 		return
 	}
 	a.stashFiles.Set(files)
+	a.stashDiffEd.Buffer.Reset("")
+	a.stashDiffNote.Set("")
 }
 
 // confirmUnstash applies (or pops, or branches from) the selected
@@ -299,11 +329,26 @@ func (a *App) stashDialogs() {
 			}).RowHeight(26).Label("Stashes").
 			Style(s.Height(130), s.Width(s.Fill))
 		ui.Text(func() string {
-			if st := a.selectedStash(); st.Hash != "" {
-				return fmt.Sprintf("Files in %s  %d", st.Ref, len(a.stashFiles.Get()))
-			}
-			return ""
+			_ = a.stashVsWorking.Get()
+			_ = a.stashFiles.Get()
+			_ = a.stashSelected.Get()
+			return a.stashPreviewTitle()
 		}).Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button(func() string {
+				if a.stashVsWorking.Get() {
+					return "Compare with Base"
+				}
+				return "Compare with Working Tree"
+			}).Key("unstash-vs-working").
+				Label("Toggle stash preview against the working tree").
+				Disabled(func() bool {
+					return a.busy.Get() || len(a.stashList.Get()) == 0
+				}).OnClick(func() {
+				a.setStashVsWorking(!a.stashVsWorking.Peek())
+			})
+			ui.Text(a.stashDiffNote).Style(s.FontSize(11), muted, oneLine)
+		})
 		ui.List(a.stashFiles, func(f git.FileChange) string { return f.Path },
 			func(f git.FileChange, _ ui.ListRow) {
 				ui.Row().Style(s.Height(22), s.Padding(0, 8), s.Gap(8),
@@ -318,6 +363,12 @@ func (a *App) stashDialogs() {
 				})
 			}).RowHeight(22).Label("Files in selected stash").
 			Style(s.Height(110), s.Width(s.Fill))
+		ui.Show(a.stashVsWorking.Get, func() {
+			editor.View(a.stashDiffEd).Key("unstash-diff").
+				Label("Stash diff against working tree").
+				Style(s.Height(160), s.Width(s.Fill),
+					s.BorderColor(s.Palette.Border), s.BorderWidth(1))
+		})
 		// As new branch replaces apply/pop (the entry is dropped on
 		// success either way) and git stash branch has no --index,
 		// so both options disable while a branch name is typed

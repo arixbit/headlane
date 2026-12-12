@@ -114,7 +114,10 @@ type Commit struct {
 	// Body is the commit message body, "" when there is none.
 	Body   string
 	Author string
-	Date   time.Time
+	// AuthorEmail is the author's email (%ae), for the
+	// presentation layer's author display.
+	AuthorEmail string
+	Date        time.Time
 	// Parents are full hashes, first parent first; empty for a root commit.
 	Parents []string
 	// Refs is git's decoration ("HEAD -> main, tag: v1"), "" when undecorated.
@@ -128,7 +131,7 @@ type Commit struct {
 // logFormat uses NUL between fields and RS between records so subjects
 // and bodies containing any printable separator still parse. Body goes
 // last because it is the only multi-line field.
-const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%D%x00%b%x1e"
+const logFormat = "--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P%x00%D%x00%b%x1e"
 
 // Log returns up to limit commits reachable from every branch,
 // remote branch and tag, plus HEAD itself for a detached checkout,
@@ -181,21 +184,23 @@ func ParseLog(out []byte) ([]Commit, error) {
 			continue
 		}
 		fields := strings.Split(record, "\x00")
-		if len(fields) != 8 {
+		if len(fields) != 9 {
 			return nil, fmt.Errorf("git log: malformed record %q", record)
 		}
-		date, err := time.Parse(time.RFC3339, fields[4])
+		date, err := time.Parse(time.RFC3339, fields[5])
 		if err != nil {
-			return nil, fmt.Errorf("git log: bad date %q: %w", fields[4], err)
+			return nil, fmt.Errorf("git log: bad date %q: %w", fields[5], err)
 		}
 		var parents []string
-		if fields[5] != "" {
-			parents = strings.Split(fields[5], " ")
+		if fields[6] != "" {
+			parents = strings.Split(fields[6], " ")
 		}
 		commits = append(commits, Commit{
 			Hash: fields[0], Short: fields[1], Subject: fields[2],
-			Body:   strings.TrimRight(fields[7], "\n"),
-			Author: fields[3], Date: date, Parents: parents, Refs: fields[6],
+			Body:        strings.TrimRight(fields[8], "\n"),
+			Author:      fields[3],
+			AuthorEmail: fields[4],
+			Date:        date, Parents: parents, Refs: fields[7],
 		})
 	}
 	return commits, nil

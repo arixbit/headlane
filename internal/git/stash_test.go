@@ -316,9 +316,9 @@ func TestStashDropClearAndBranch(t *testing.T) {
 
 func TestParseStashes(t *testing.T) {
 	out := []byte("stash@{0}\x00abc123\x00WIP on feature/x: 1a2b3c4 do thing\x00" +
-		"2026-12-12T10:00:00+08:00\x00p1 p2\x1e\n" +
+		"alice\x00alice@example.com\x002026-12-12T10:00:00+08:00\x00p1 p2\x1e\n" +
 		"stash@{1}\x00def456\x00On main: my message: with colon\x00" +
-		"2026-12-11T10:00:00+08:00\x00p1 p2 p3\x1e\n")
+		"bob\x00bob@example.com\x002026-12-11T10:00:00+08:00\x00p1 p2 p3\x1e\n")
 	stashes, err := ParseStashes(out)
 	if err != nil {
 		t.Fatal(err)
@@ -326,6 +326,11 @@ func TestParseStashes(t *testing.T) {
 	if len(stashes) != 2 || stashes[0].Branch != "feature/x" ||
 		stashes[1].Message != "my message: with colon" || len(stashes[1].Parents) != 3 {
 		t.Fatalf("parsed = %+v", stashes)
+	}
+	if stashes[0].Author != "alice" || stashes[0].AuthorEmail != "alice@example.com" ||
+		stashes[0].Commit().AuthorEmail != "alice@example.com" ||
+		stashes[1].AuthorEmail != "bob@example.com" {
+		t.Fatalf("author/email parsed wrong: %+v", stashes)
 	}
 	if _, err := ParseStashes([]byte("garbage\x1e")); err == nil {
 		t.Fatal("malformed record should error")
