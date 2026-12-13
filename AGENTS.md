@@ -448,3 +448,27 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   position observable (TrackScroll/ScrollState) — Log
   scroll-paging implementable, not yet done; editor scroll-change
   callback still absent (merge free-scroll sync needs polling).
+
+- Deepen-shallow batch 7 (audit 97 有*/18 浅/2 没有;
+  multi-repo 没有->浅) is done: Log scroll pagination
+  (ui/deepen7.go watchLogScroll: TrackScroll on Table.Rows —
+  NOT the Table element, whose outer column never scrolls —
+  Watch near-bottom 800 DIP loads next page, Load more button
+  kept, ScrollTo(0,0) on project switch); multi-window
+  (App.OnNewWindow + File > New Window + new-window keymap
+  action cmd+shift+n; cmd/headlane/main.go openWindow per-App,
+  menu follows focused window via OnFocus, unfocused
+  OnMenuChanged does not steal the menu bar, OnClosed Dispose
+  stops watcher/tickers/timers + sync.Map states; settings
+  last-writer-wins, same-repo two windows rely on git locks +
+  watcher); merge free-scroll sync by 50ms ScrollY polling
+  while mergeOpen (leader pane propagates equal offset,
+  re-baseline prevents feedback, scrollToChunk re-baselines;
+  equal-offset drifts semantically, chunk nav precise);
+  bounded-read guards (git/guards.go readFileCapped/Prefix,
+  changelist 4MiB, shelf meta 1MiB, settings 4MiB in
+  config, ThreePane binary detection, ShelfFileDiff 4MiB cap
+  with truncation marker); i18n 537 keys, 146 more call sites
+  wired (Button/Checkbox a.L, Text a.lt). Full test suite is
+  the hardening gate. Still 浅: same structural list; Mac
+  verification + real-user hardening remain 没有.

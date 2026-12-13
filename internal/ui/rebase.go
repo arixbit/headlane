@@ -331,7 +331,7 @@ func (a *App) rebaseDialogs() {
 						OnClick(func() { a.selectRebaseRow(row.commit.Hash) })
 					ui.Box().Style(s.Grow(1))
 					ui.Show(func() bool { return row.pushed }, func() {
-						ui.Text("pushed").Style(s.FontSize(11),
+						ui.Text(a.lt("pushed")).Style(s.FontSize(11),
 							s.TextColor(s.Palette.Accent), oneLine)
 					})
 					ui.Button("↑").Key("rebase-up-" + row.commit.Hash).
@@ -361,7 +361,7 @@ func (a *App) rebaseDialogs() {
 				Style(s.Height(80), s.Width(s.Fill))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Onto:").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("Onto:")).Style(s.FontSize(12), muted)
 			ui.TextInput(a.rebaseOnto).
 				Placeholder("Optional — branch, tag, or hash to replay onto").
 				Label("Rebase onto").Style(s.Grow(1))

@@ -223,6 +223,7 @@ func (a *App) switchRepo(path string) {
 		return
 	}
 	a.resetRepoState()
+	a.resetLogScroll()
 	a.dir = path
 	a.project.Set(projectName(path))
 	a.rootPath.Set(path)
@@ -413,7 +414,7 @@ func (a *App) welcomePanel() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(32), s.Gap(16),
 		s.Background(s.Palette.Background)).Children(func() {
 		ui.Text("Headlane").Style(s.FontSize(28), s.FontWeight(s.Bold))
-		ui.Text("Every branch has its own lane.").
+		ui.Text(a.lt("Every branch has its own lane.")).
 			Style(s.FontSize(13), muted)
 		ui.Row().Style(s.Gap(10)).Children(func() {
 			ui.PrimaryButton(a.L("Open…")).Key("welcome-open").
@@ -425,7 +426,7 @@ func (a *App) welcomePanel() {
 		})
 		ui.Text(a.L("Recent Projects")).Style(s.FontSize(13), s.FontWeight(s.Bold))
 		ui.Show(func() bool { return len(a.recents.Get()) == 0 }, func() {
-			ui.Text("No recent projects yet. Open or clone a repository to begin.").
+			ui.Text(a.lt("No recent projects yet. Open or clone a repository to begin.")).
 				Style(s.FontSize(12), muted)
 		})
 		ui.List(a.recents, func(r config.RecentProject) string { return r.Path },
@@ -489,7 +490,7 @@ func (a *App) projectDialogs() {
 		panel.Style(s.Width(560))
 		ui.Text(a.L("Open Repository")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Directory:").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Directory:")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.openPath).Placeholder(repoPathPlaceholder()).
 				OnSubmit(func() { a.openProjectPath(a.openPath.Peek()) }).
 				Label("Repository directory").Style(s.Grow(1))
@@ -523,7 +524,7 @@ func (a *App) projectDialogs() {
 
 	ui.Dialog(a.cloneOpen, func(panel ui.Element) {
 		panel.Style(s.Width(600))
-		ui.Text("Clone Repository").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Clone Repository")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("URL:").Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.cloneURL).
@@ -531,7 +532,7 @@ func (a *App) projectDialogs() {
 				Label("Clone URL").Style(s.Grow(1))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Directory:").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Directory:")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.cloneDir).Label("Clone parent directory").
 				Style(s.Grow(1))
 			ui.Button(a.L("Browse…")).Key("clone-browse").
@@ -540,17 +541,17 @@ func (a *App) projectDialogs() {
 				OnClick(func() { a.browseInto("Clone Into", a.cloneDir) })
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Name:").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Name:")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.cloneName).Placeholder("derived from URL").
 				Label("Clone directory name").Style(s.Width(220))
-			ui.Text("Branch:").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Branch:")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.cloneBranch).Placeholder("remote HEAD").
 				Label("Branch to check out").Style(s.Width(160))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Checkbox(a.cloneShallow, a.L("Shallow clone")).
 				Label("Shallow clone")
-			ui.Text("Depth:").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Depth:")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.cloneDepth).Label("Shallow clone depth").
 				Style(s.Width(60))
 		})
@@ -568,7 +569,7 @@ func (a *App) projectDialogs() {
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Show(a.cloneBusy.Get, func() {
-				ui.Button("Cancel Clone").Key("clone-cancel-op").
+				ui.Button(a.L("Cancel Clone")).Key("clone-cancel-op").
 					Label("Cancel clone").OnClick(a.cancelClone)
 			})
 			ui.Button(a.L("Cancel")).Key("clone-cancel").

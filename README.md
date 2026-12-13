@@ -228,12 +228,11 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 117 applicable items,
-97 are implemented (headless-tested, Mac-unverified), 17 are shallow
+97 are implemented (headless-tested, Mac-unverified), 18 are shallow
 (changelists, shelve, LFS, three-pane
-compare, presentation settings, Local History, i18n, packaging
-and cross-platform among them), and
-3 are missing: multi-repository window (deliberate — the
-single-repository state model stays), Mac real-device UI
+compare, presentation settings, Local History, i18n, packaging,
+cross-platform and multi-window among them), and
+2 are missing: Mac real-device UI
 verification, and real-user hardening. (The denominator
 grew from 112: worktree/LFS/bisect/reflog were previously excluded
 as unverified on the Rebased side; they are implemented now and
@@ -255,6 +254,15 @@ parser fuzz targets and corrupt-state/content-guard hardening,
 changelist drag-to-header and interactive-rebase drag-reorder
 (MyGo beta.11 drag APIs verified), and monorepo Status
 optimization evidence (no safe win; tracked lstat dominates).
+Batch 7: Log progressive scroll paging (TrackScroll on the table
+rows, Load more button kept as fallback), multi-window (File >
+New Window, per-window App, menu follows focus, Dispose on
+close; settings last-writer-wins), merge-tool free-scroll sync
+by 50ms ScrollY polling (equal-offset, chunk navigation stays
+precise), bounded-read guards (settings/changelist/shelf-meta
+caps, three-pane binary detection, shelf-diff cap), and a
+537-key zh-CN dictionary. Multi-repository moves missing ->
+shallow; audit 97/18/2.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup, submenu and branch-compare inspector feel,

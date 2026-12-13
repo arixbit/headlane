@@ -731,7 +731,7 @@ func (a *App) everydayDialogs() {
 
 	ui.Dialog(a.ignoredOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Ignored Files").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Ignored Files")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return fmt.Sprintf("%d ignored untracked file(s). Click one to see which rule ignores it.",
 				len(a.ignoredList.Get()))
@@ -746,7 +746,7 @@ func (a *App) everydayDialogs() {
 			ui.TextInput(a.ignoredCheck).Placeholder("Path to check, e.g. build/out.o").
 				OnSubmit(func() { a.explainIgnore(a.ignoredCheck.Peek()) }).
 				Label("Path to check").Style(s.Grow(1))
-			ui.Button("Why ignored?").Key("ignored-explain").
+			ui.Button(a.L("Why ignored?")).Key("ignored-explain").
 				Label("Why ignored").OnClick(func() {
 				a.explainIgnore(a.ignoredCheck.Peek())
 			})
@@ -764,7 +764,7 @@ func (a *App) everydayDialogs() {
 
 	ui.Dialog(a.tagsOpen, func(panel ui.Element) {
 		panel.Style(s.Width(620))
-		ui.Text("Tags").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Tags")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(a.tagNote).Style(s.FontSize(12), muted)
 		ui.List(a.tagList, func(t git.Tag) string { return t.Name },
 			func(t git.Tag, _ ui.ListRow) {
@@ -792,13 +792,13 @@ func (a *App) everydayDialogs() {
 				})
 			}).RowHeight(26).Label("Tags").Style(s.Height(234), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Remote:").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("Remote:")).Style(s.FontSize(12), muted)
 			ui.Select(a.tagRemote, func() []string {
 				return a.tagRemoteNames.Get()
 			}).Label("Tag remote")
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Checkout…").Key("tag-checkout").Label("Checkout tag").
+			ui.Button(a.L("Checkout…")).Key("tag-checkout").Label("Checkout tag").
 				Disabled(func() bool {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok || a.opState.Get() != ""
@@ -808,7 +808,7 @@ func (a *App) everydayDialogs() {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok || a.opState.Get() != ""
 				}).OnClick(a.mergeSelectedTag)
-			ui.Button("Push Tag").Key("tag-push").Label("Push tag").
+			ui.Button(a.L("Push Tag")).Key("tag-push").Label("Push tag").
 				Disabled(func() bool {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok || a.tagRemote.Get() == ""
@@ -825,7 +825,7 @@ func (a *App) everydayDialogs() {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok
 				}).OnClick(func() { a.askDeleteTag(false) })
-			ui.Button("Delete on Remote…").Key("tag-delete-remote").
+			ui.Button(a.L("Delete on Remote…")).Key("tag-delete-remote").
 				Label("Delete tag on remote").
 				Disabled(func() bool {
 					_, ok := a.selectedTag()
@@ -911,7 +911,7 @@ func (a *App) everydayDialogs() {
 			"Prune stale remote-tracking branches (--prune)").
 			Label("Fetch prune")
 		ui.Checkbox(a.fetchTags, "Fetch tags (--tags)").Label("Fetch tags")
-		ui.Text("Remote branch cleanup").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Remote branch cleanup")).Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(a.staleRemote, a.staleRemoteOptions).Label("Cleanup remote")
 			ui.Button(a.L("Preview stale branches")).Key("fetch-preview-stale").
@@ -955,7 +955,7 @@ func (a *App) everydayDialogs() {
 
 	ui.Dialog(a.pushRejectedOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Push Rejected").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Push Rejected")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return fmt.Sprintf(
 				"%s/%s has commits you don't have, so the push was rejected "+
@@ -969,7 +969,7 @@ func (a *App) everydayDialogs() {
 				" (Update Project's remembered method), then retry the same push?"
 		}).Style(s.FontSize(12))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Not Now").Key("push-rejected-cancel").
+			ui.Button(a.L("Not Now")).Key("push-rejected-cancel").
 				OnClick(func() {
 					a.pushRejectedOpen.Set(false)
 					a.errMsg.Set(a.pushRejectedErr)
@@ -983,7 +983,7 @@ func (a *App) everydayDialogs() {
 
 	ui.Dialog(a.gotoOpen, func(panel ui.Element) {
 		panel.Style(s.Width(460))
-		ui.Text("Go to Hash/Ref").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Go to Hash/Ref")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.TextInput(a.gotoText).Placeholder("Hash, branch, tag, HEAD~2…").
 			OnSubmit(a.confirmGoTo).Label("Hash or ref")
 		ui.Text(a.gotoNote).Style(s.FontSize(12), muted)

@@ -414,16 +414,16 @@ func (a *App) confirmApplyPatch() {
 func (a *App) patchDialogs() {
 	ui.Dialog(a.patchCreateOpen, func(panel ui.Element) {
 		panel.Style(s.Width(680))
-		ui.Text("Create Patch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Create Patch")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Selected Commit(s)").Key("patch-src-commit").
+			ui.Button(a.L("Selected Commit(s)")).Key("patch-src-commit").
 				Label("Patch from selected commits").
 				Disabled(func() bool { return len(a.patchCommits) == 0 }).
 				OnClick(func() {
 					a.patchSource.Set("commit")
 					a.generatePatch()
 				})
-			ui.Button("Working Changes").Key("patch-src-working").
+			ui.Button(a.L("Working Changes")).Key("patch-src-working").
 				Label("Patch from working changes").
 				OnClick(func() {
 					a.patchSource.Set("working")
@@ -448,28 +448,28 @@ func (a *App) patchDialogs() {
 			return patch
 		}).Style(s.FontSize(11), muted, s.Height(220))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Copy to Clipboard").Key("patch-copy").
+			ui.Button(a.L("Copy to Clipboard")).Key("patch-copy").
 				Label("Copy patch to clipboard").
 				Disabled(func() bool { return a.patchText.Get() == "" }).
 				OnClick(a.copyPatch)
-			ui.Button("Save to File…").Key("patch-save").
+			ui.Button(a.L("Save to File…")).Key("patch-save").
 				Label("Save patch to file").
 				Disabled(func() bool { return a.patchText.Get() == "" }).
 				OnClick(a.savePatchToFile)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("patch-create-close").
+			ui.Button(a.L("Close")).Key("patch-create-close").
 				OnClick(func() { a.patchCreateOpen.Set(false) })
 		})
 	})
 	ui.Dialog(a.patchApplyOpen, func(panel ui.Element) {
 		panel.Style(s.Width(680))
-		ui.Text("Apply Patch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Apply Patch")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("From File…").Key("patch-apply-file").
+			ui.Button(a.L("From File…")).Key("patch-apply-file").
 				Label("Load patch from file").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.applyPatchFromFile)
-			ui.Button("From Clipboard").Key("patch-apply-clipboard").
+			ui.Button(a.L("From Clipboard")).Key("patch-apply-clipboard").
 				Label("Load patch from clipboard").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.applyPatchFromClipboard)
@@ -478,7 +478,7 @@ func (a *App) patchDialogs() {
 			Placeholder("…or paste a patch here").
 			Label("Patch text").Style(s.Height(160), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Check Patch").Key("patch-check").
+			ui.Button(a.L("Check Patch")).Key("patch-check").
 				Label("Check patch").
 				Disabled(func() bool {
 					return a.busy.Get() ||
@@ -512,7 +512,7 @@ func (a *App) patchDialogs() {
 				Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("patch-apply-cancel").
+			ui.Button(a.L("Cancel")).Key("patch-apply-cancel").
 				OnClick(func() { a.patchApplyOpen.Set(false) })
 			ui.PrimaryButton(func() string {
 				_, label := a.patchApplyState()

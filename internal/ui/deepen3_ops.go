@@ -354,9 +354,9 @@ func (a *App) deepen3OpsDialogs() {
 			}).RowHeight(24).Label("Entries").Style(s.Height(120), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(a.L("Close")).Key("d3-close").OnClick(func() { a.d3Open.Set(false) })
-			ui.Button("Disable / Remove").Key("d3-disable").
+			ui.Button(a.L("Disable / Remove")).Key("d3-disable").
 				OnClick(func() { a.d3Action("disable") })
-			ui.Button("Rename / All").Key("d3-alt").
+			ui.Button(a.L("Rename / All")).Key("d3-alt").
 				OnClick(func() {
 					if a.d3Kind.Peek() == "clean" {
 						a.d3Action("all")

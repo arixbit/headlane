@@ -513,7 +513,7 @@ func (a *App) fileViewPanel() {
 					Disabled(func() bool { return a.fvMode.Get() == mode }).
 					OnClick(func() { a.setHistoryMode(mode) })
 			}
-			ui.Button("Lines…").Key("fv-selection-history").
+			ui.Button(a.L("Lines…")).Key("fv-selection-history").
 				Label("History for lines of " + a.fvPath.Peek()).
 				OnClick(a.openSelectionHistory)
 			ui.Button("↻").Key("fv-refresh").Label("Refresh file view").
@@ -549,7 +549,7 @@ func (a *App) blamePanel() {
 					a.fvIgnoreWS.Set(!a.fvIgnoreWS.Peek())
 					a.loadFileView()
 				})
-			ui.Text("Click an annotation to select its commit in the Log").
+			ui.Text(a.lt("Click an annotation to select its commit in the Log")).
 				Style(s.FontSize(11), muted, oneLine)
 		})
 		ui.List(a.fvLines, func(l git.BlameLine) int { return l.Line },
@@ -591,7 +591,7 @@ func (a *App) historyPanel() {
 					ui.Text(e.Commit.Date.Local().Format("2006-01-02")).
 						Style(s.FontSize(11), muted, oneLine)
 					if e.Binary {
-						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
 					} else {
 						ui.Textf("+%d −%d", e.Added, e.Deleted).
 							Style(s.FontSize(11), muted, oneLine)
@@ -609,7 +609,7 @@ func (a *App) historyPanel() {
 					a.fhCompareLocal.Set(true)
 					a.loadHistoryDiff()
 				})
-			ui.Button("Mark Compare Base").Key("fh-mark-base").
+			ui.Button(a.L("Mark Compare Base")).Key("fh-mark-base").
 				Label("Mark selected version as compare base").
 				Disabled(func() bool { return a.fhSelected.Get() == "" }).
 				OnClick(func() {
@@ -618,7 +618,7 @@ func (a *App) historyPanel() {
 					a.fhDiffNote.Set("Compare base marked — select another version to diff against it")
 				})
 			ui.Show(func() bool { return a.fhCompare.Get() != "" || a.fhCompareLocal.Get() }, func() {
-				ui.Button("Clear Compare").Key("fh-clear-compare").
+				ui.Button(a.L("Clear Compare")).Key("fh-clear-compare").
 					Label("Clear compare").
 					OnClick(func() {
 						a.fhCompare.Set("")
@@ -626,7 +626,7 @@ func (a *App) historyPanel() {
 						a.loadHistoryDiff()
 					})
 			})
-			ui.Button("Get This Version…").Key("fh-restore").
+			ui.Button(a.L("Get This Version…")).Key("fh-restore").
 				Label("Get this version, replacing the working tree file").
 				Disabled(func() bool {
 					return a.busy.Get() || a.fhSelected.Get() == ""

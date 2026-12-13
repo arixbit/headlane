@@ -62,21 +62,33 @@ func main() {
 	// `mygo build -version` in scripts/release.sh.
 	mygo.App.SetName("Headlane")
 	mygo.App.SetVersion(version.Version)
-	app := mainpage.NewApp(dir)
-	// The native menu bar (File/Edit/Git/View/Window/Help) is
-	// rebuilt whenever enablement or recents change; MyGo
-	// re-installs it on SetMenu.
-	app.OnMenuChanged = func() { mygo.App.SetMenu(app.Menu()) }
-	mygo.App.WhenReady(func() {
-		mygo.App.SetMenu(app.Menu())
-		// The remembered frame (settings WindowState) or the
-		// default; resizes and close persist it back.
+	// Multi-window: each window owns an App (isolated repo
+	// state, watcher, dialogs). The native menu bar is
+	// app-global in MyGo, so it follows the focused window:
+	// OnFocus installs that window's menu, and an unfocused
+	// window's OnMenuChanged does not steal it.
+	var focused *mainpage.App
+	var openWindow func(dir string)
+	openWindow = func(dir string) {
+		app := mainpage.NewApp(dir)
+		app.OnNewWindow = func() { openWindow("") }
+		app.OnMenuChanged = func() {
+			if focused == app {
+				mygo.App.SetMenu(app.Menu())
+			}
+		}
 		width, height := app.WindowSize()
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:   "Headlane",
 			Width:   width,
 			Height:  height,
 			Content: ui.View(app.View),
+		})
+		focused = app
+		mygo.App.SetMenu(app.Menu())
+		win.OnFocus(func() {
+			focused = app
+			mygo.App.SetMenu(app.Menu())
 		})
 		win.OnResize(func() {
 			w, h := win.Size()
@@ -86,8 +98,13 @@ func main() {
 			w, h := win.Size()
 			app.NoteWindowSize(w, h)
 			app.SaveWindowState()
+			if focused == app {
+				focused = nil
+			}
 		})
-	})
+		win.OnClosed(func() { app.Dispose() })
+	}
+	mygo.App.WhenReady(func() { openWindow(dir) })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

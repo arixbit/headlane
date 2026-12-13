@@ -219,6 +219,8 @@ type App struct {
 	mergeLeft      *editor.State
 	mergeCenter    *editor.State
 	mergeRight     *editor.State
+	mergeSyncStop  chan struct{} // merge scroll-sync poller (deepen7.go)
+	mergeLastY     [3]float64    // last synced ScrollY per pane
 
 	// Log filters (logfilter.go).
 	logQuery    *ui.Signal[string]
@@ -236,6 +238,7 @@ type App struct {
 	stashRows     []git.Commit
 	logTotal      *ui.Signal[int]
 	logHasMore    *ui.Signal[bool]
+	logScroll     *ui.ScrollState // Log table scroll (deepen7.go)
 	filterResults *ui.Signal[[]git.Commit]
 	filterGen     int
 	filterTimer   *time.Timer
@@ -293,7 +296,11 @@ type App struct {
 	// OnMenuChanged, set by main, rebuilds the native menu bar
 	// when enablement or recents change.
 	OnMenuChanged func()
-	menuState     string // fingerprint of last notified menu state
+	// OnNewWindow, set by main, opens another window with its
+	// own App (welcome screen / repo picker, isolated state).
+	// Nil in headless tests.
+	OnNewWindow func()
+	menuState   string // fingerprint of last notified menu state
 
 	diff *editor.DiffState
 
@@ -860,6 +867,7 @@ func NewApp(dir string) *App {
 		logDate:           ui.NewSignal(allDates),
 		logTotal:          ui.NewSignal(0),
 		logHasMore:        ui.NewSignal(false),
+		logScroll:         ui.NewScrollState(),
 		filterResults:     ui.NewSignalFunc[[]git.Commit](nil, nil),
 		watchNote:         ui.NewSignal(""),
 		pendingKind:       -1,
@@ -2058,6 +2066,18 @@ func (a *App) View() {
 		return fmt.Sprint(a.leftW.Get(), a.leftSplit.Get(), a.rightPct.Get(),
 			a.detailPct.Get(), a.selected.Get(), a.leaf.Get())
 	}, func(_, _ string) { a.scheduleWindowSave() })
+	// Progressive Log loading on scroll (deepen7.go); the Load
+	// more button remains as fallback.
+	a.watchLogScroll()
+	// Merge free-scroll sync poller runs only while the
+	// three-pane editor is open (deepen7.go).
+	ui.Watch(a.mergeOpen.Get, func(open, _ bool) {
+		if open {
+			a.startMergeScrollSync()
+		} else {
+			a.stopMergeScrollSync()
+		}
+	})
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		a.topBar()
 		a.errorBanner()
@@ -2185,7 +2205,7 @@ func (a *App) commitPanel() {
 			ui.Box().Style(s.Grow(1))
 			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
-			ui.Button("Stash…").Key("stash-open").Label("Stash Changes").
+			ui.Button(a.L("Stash…")).Key("stash-open").Label("Stash Changes").
 				Disabled(func() bool {
 					ok, _ := a.stashState()
 					// A tree with only untracked files can still
@@ -2194,10 +2214,10 @@ func (a *App) commitPanel() {
 						(!ok && len(a.tracked.Get())+len(a.untracked.Get()) == 0) ||
 						a.opState.Get() != "" || a.conflictCount() > 0
 				}).OnClick(a.openStash)
-			ui.Button("Unstash…").Key("unstash-open").Label("Unstash Changes").
+			ui.Button(a.L("Unstash…")).Key("unstash-open").Label("Unstash Changes").
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openUnstash)
-			ui.Button("Shelve…").Key("shelve-open").Label("Shelve Changes").
+			ui.Button(a.L("Shelve…")).Key("shelve-open").Label("Shelve Changes").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.tracked.Get())+len(a.untracked.Get()) == 0 ||
@@ -2205,7 +2225,7 @@ func (a *App) commitPanel() {
 				}).OnClick(func() {
 				a.openShelve(slices.Concat(a.tracked.Peek(), a.untracked.Peek()))
 			})
-			ui.Button("Unshelve…").Key("unshelve-open").Label("Unshelve Changes").
+			ui.Button(a.L("Unshelve…")).Key("unshelve-open").Label("Unshelve Changes").
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openUnshelve)
 		})
@@ -2276,7 +2296,7 @@ func (a *App) commitPanel() {
 						return label
 					}).Style(s.FontSize(12), oneLine, s.Grow(1))
 					if c.Conflicted() {
-						ui.Button("Resolve…").Key("resolve-" + c.Path).
+						ui.Button(a.L("Resolve…")).Key("resolve-" + c.Path).
 							Label("Resolve conflict " + c.Path).
 							Disabled(func() bool { return a.busy.Get() }).
 							OnClick(func() { a.openMerge(c.Path) })
@@ -2445,13 +2465,13 @@ func (a *App) logPanel() {
 		ui.Show(func() bool {
 			return a.repo != nil && len(a.commits.Get()) == 0
 		}, func() {
-			ui.Text("No commits yet").Style(s.FontSize(12), muted, s.Padding(8, 10))
+			ui.Text(a.lt("No commits yet")).Style(s.FontSize(12), muted, s.Padding(8, 10))
 		})
 		ui.Show(func() bool {
 			return a.repo != nil && len(a.commits.Get()) > 0 &&
 				a.logFilterActive() && len(a.filtered()) == 0
 		}, func() {
-			ui.Text("No commits match the filters").
+			ui.Text(a.lt("No commits match the filters")).
 				Style(s.FontSize(12), muted, s.Padding(8, 10))
 		})
 		cols := []ui.TableColumn{
@@ -2463,7 +2483,7 @@ func (a *App) logPanel() {
 			{Title: "Author", Width: 110, Sortable: true},
 			{Title: "Date", Width: 130, Sortable: true},
 		}
-		ui.Table(rows, func(r logRow) string { return r.commit.Hash }, cols,
+		logTable := ui.Table(rows, func(r logRow) string { return r.commit.Hash }, cols,
 			func(r logRow, col int) {
 				c := r.commit
 				switch col {
@@ -2496,9 +2516,12 @@ func (a *App) logPanel() {
 			Columns(a.tableLayout).
 			RowLabel(func(r logRow) string { return r.commit.Subject }).
 			Label("Commit log").Style(s.Grow(1), s.Width(s.Fill))
-		// MyGo's Table exposes no scroll position, so paging is an
-		// explicit control (IntelliJ loads progressively on scroll;
-		// the button is the honest equivalent here).
+		// Progressive paging: TrackScroll on the rows list makes
+		// scroll position reactive (deepen7.go watchLogScroll);
+		// the button below stays as explicit fallback.
+		if logTable.Rows != nil {
+			logTable.Rows.TrackScroll(a.logScroll)
+		}
 		ui.Show(func() bool {
 			return a.logHasMore.Get() && !a.logFilterActive()
 		}, func() {
@@ -2594,7 +2617,7 @@ func (a *App) changesOutline() {
 			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return a.compareTitle.Get() != "" }, func() {
-				ui.Button("✕ Compare").Key("compare-exit").
+				ui.Button(a.L("✕ Compare")).Key("compare-exit").
 					Label(func() string {
 						_ = a.compareTitle.Get() // re-label per kind
 						switch a.compareKind {
@@ -2615,7 +2638,7 @@ func (a *App) changesOutline() {
 					OnClick(func() {
 						a.openBlame(a.selectedFile.Peek(), a.selected.Peek())
 					})
-				ui.Button("History").Key("outline-history").
+				ui.Button(a.L("History")).Key("outline-history").
 					Label("File history of selected file").
 					OnClick(func() {
 						a.openHistory(a.selectedFile.Peek(), a.selected.Peek())
@@ -2633,7 +2656,7 @@ func (a *App) changesOutline() {
 					ui.Text(n.name).Style(s.FontSize(12), oneLine)
 				} else if n.file != nil {
 					if n.file.Binary {
-						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
 					} else {
 						ui.Textf("+%d −%d", n.file.Added, n.file.Deleted).
 							Style(s.FontSize(11), muted, oneLine)

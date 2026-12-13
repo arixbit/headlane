@@ -580,7 +580,7 @@ func (a *App) changelistDialogs() {
 	})
 	ui.Dialog(a.clRenameOpen, func(panel ui.Element) {
 		panel.Style(s.Width(420))
-		ui.Text("Rename Changelist").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Rename Changelist")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.TextInput(a.clRenameName).Placeholder("Name").
 			OnSubmit(a.confirmRenameChangelist).Label("Changelist name")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {

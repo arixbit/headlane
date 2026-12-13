@@ -328,7 +328,7 @@ func (a *App) crlfBanner() {
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string { return crlfBannerText(a.crlfReport.Get()) }).
 				Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Grow(1))
-			ui.Button("Fix…").Key("crlf-fix").Label("Fix line endings by renormalizing").
+			ui.Button(a.L("Fix…")).Key("crlf-fix").Label("Fix line endings by renormalizing").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() { a.crlfFixOpen.Set(true) })
 		})
@@ -725,7 +725,7 @@ func (a *App) gapsDialogs() {
 		panel.Style(s.Width(560))
 		c := a.pushUpToTarget
 		preview := a.pushUpToPreview
-		ui.Text("Push All up to Here").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Push All up to Here")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			if len(a.pushUpToCommits.Get()) == 0 {
 				return fmt.Sprintf("Nothing to push: %s is already on %s/%s.",
@@ -794,7 +794,7 @@ func (a *App) gapsDialogs() {
 	ui.Dialog(a.undoOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
 		c := a.undoTarget
-		ui.Text("Undo Last Commit").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Undo Last Commit")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(fmt.Sprintf("Undo %s '%s'?", c.Short, c.Subject)).
 			Style(s.FontSize(12), muted)
 		ui.Text(func() string { return a.undoNote() }).
@@ -809,7 +809,7 @@ func (a *App) gapsDialogs() {
 
 	ui.Dialog(a.crlfFixOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Fix Line Endings").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Fix Line Endings")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return crlfBannerText(a.crlfReport.Get()) +
 				" Renormalizing rewrites and stages those files with the " +
@@ -833,9 +833,9 @@ func (a *App) gapsDialogs() {
 		ui.Text(a.histTitle).Style(s.FontSize(14), s.FontWeight(s.Bold), oneLine)
 		ui.Show(func() bool { return a.histKind.Get() == "selection" }, func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("Lines").Style(s.FontSize(12), muted, oneLine)
+				ui.Text(a.lt("Lines")).Style(s.FontSize(12), muted, oneLine)
 				ui.TextInput(a.selStart).Label("Start line").Style(s.Width(72))
-				ui.Text("to").Style(s.FontSize(12), muted, oneLine)
+				ui.Text(a.lt("to")).Style(s.FontSize(12), muted, oneLine)
 				ui.TextInput(a.selEnd).Label("End line").Style(s.Width(72))
 				ui.Button(a.L("Search")).Key("hist-search").
 					Label("Search history for lines").
@@ -855,12 +855,12 @@ func (a *App) gapsDialogs() {
 					ui.Text(e.Commit.Date.Local().Format("2006-01-02")).
 						Style(s.FontSize(11), muted, oneLine)
 					if e.Binary {
-						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
 					} else {
 						ui.Textf("+%d −%d", e.Added, e.Deleted).
 							Style(s.FontSize(11), muted, oneLine)
 					}
-					ui.Button("Select").Key("hist-select-" + e.Commit.Hash).
+					ui.Button(a.L("Select")).Key("hist-select-" + e.Commit.Hash).
 						Label("Select commit " + e.Commit.Short + " in the Log").
 						OnClick(func() {
 							a.histOpen.Set(false)

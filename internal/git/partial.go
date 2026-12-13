@@ -390,6 +390,35 @@ func isBinaryText(s string) bool {
 	return strings.ContainsRune(s, 0) || !utf8.ValidString(s)
 }
 
+// binarySniffBytes is git's own binary-detection window
+// (buffer_is_binary checks the first 8000 bytes).
+const binarySniffBytes = 8000
+
+// isBinaryChunk is the display-side binary test: NUL or invalid
+// UTF-8 inside the first binarySniffBytes, like git. A NUL deep
+// in an otherwise text file does not empty a whole pane/preview
+// the way isBinaryText would — that whole-content test stays
+// for write paths (staged-content edit, local-history snapshot)
+// where refusing late binary bytes is the safe side. A multi-byte
+// rune straddling the window edge is not invalid UTF-8.
+func isBinaryChunk(s string) bool {
+	chunk := s[:min(len(s), binarySniffBytes)]
+	if strings.IndexByte(chunk, 0) >= 0 {
+		return true
+	}
+	if len(s) > binarySniffBytes {
+		// Drop an incomplete trailing rune cut by the window.
+		for i := 1; i <= 3 && i <= len(chunk); i++ {
+			tail := chunk[len(chunk)-i:]
+			if utf8.RuneStart(tail[0]) && !utf8.FullRuneInString(tail) {
+				chunk = chunk[:len(chunk)-i]
+				break
+			}
+		}
+	}
+	return !utf8.ValidString(chunk)
+}
+
 // WorkingDiff loads the change's diff on the requested side pair,
 // with the binary/large guards the inspector already uses.
 func (r *Repo) WorkingDiff(ctx context.Context, c Change, kind WorkingKind) (WorkingDiff, error) {

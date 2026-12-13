@@ -133,7 +133,7 @@ func (r *Repo) loadShelf(ctx context.Context, id string) (Shelf, error) {
 	if err != nil {
 		return Shelf{}, err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, shelfMetaName))
+	data, err := readFileCapped(filepath.Join(dir, shelfMetaName), maxShelfMetaBytes)
 	if err != nil {
 		return Shelf{}, fmt.Errorf("shelf %s: %w", id, err)
 	}

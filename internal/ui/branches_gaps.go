@@ -378,7 +378,7 @@ func (a *App) mergedDeleteDialogs() {
 	st := a.branchGaps()
 	ui.Dialog(st.mergedOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Delete Merged Branches").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Delete Merged Branches")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			_ = a.branchList.Get() // resubscribe when branches reload
 			return "Local branches fully merged into '" + a.currentBranch() +
@@ -386,7 +386,7 @@ func (a *App) mergedDeleteDialogs() {
 				"(Settings) are kept."
 		}).Style(s.FontSize(12), muted)
 		ui.Show(st.mergedLoading.Get, func() {
-			ui.Text("Loading merged branches…").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("Loading merged branches…")).Style(s.FontSize(12), muted)
 		})
 		ui.Show(func() bool { return st.mergedNote.Get() != "" }, func() {
 			ui.Text(st.mergedNote).Style(s.FontSize(12),
@@ -400,7 +400,7 @@ func (a *App) mergedDeleteDialogs() {
 						Label("Delete " + row.Name).
 						Disabled(row.Protected)
 					if row.Protected {
-						ui.Text("protected — kept").Style(s.FontSize(11), muted)
+						ui.Text(a.lt("protected — kept")).Style(s.FontSize(11), muted)
 					}
 				})
 			}).RowHeight(26).Label("Merged branches").

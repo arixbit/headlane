@@ -44,9 +44,11 @@ func validRepoPath(path string) bool {
 
 // ThreePane is one file's three versions: HEAD, the index
 // (staged), and the working tree. A missing side has Exists
-// false and empty content; a binary side (NUL bytes) sets Binary
-// and its content is emptied rather than rendered as garbage —
-// the other sides keep their text.
+// false and empty content; a binary side (NUL or invalid UTF-8
+// in the first 8000 bytes, git's sniff window — isBinaryChunk,
+// applied to all three sides alike) sets Binary and its content
+// is emptied rather than rendered as garbage — the other sides
+// keep their text.
 type ThreePane struct {
 	Path          string
 	Head          string
@@ -132,11 +134,11 @@ func (r *Repo) ThreePaneCompare(ctx context.Context, path string) (ThreePane, er
 		return result, fmt.Errorf("%s: %w (%s side over 4 MiB)",
 			path, ErrFileTooLarge, strings.Join(tooLarge, ", "))
 	}
-	// Binary is NUL bytes, per side: only the binary side's
+	// Binary is per side (isBinaryChunk): only the binary side's
 	// content is emptied, so a text HEAD beside a binary working
 	// copy still shows what HEAD holds.
 	pane := func(side blobSide) (string, bool) {
-		if strings.IndexByte(side.text, 0) >= 0 {
+		if isBinaryChunk(side.text) {
 			result.Binary = true
 			return "", side.exists
 		}

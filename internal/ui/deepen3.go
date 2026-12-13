@@ -201,6 +201,7 @@ func keymapActions() []keyAction {
 		{"child", "Go to Child Commit / move rebase step down", "alt+down"},
 		{"cl-next", "Move Changes to Next Changelist", "alt+shift+down"},
 		{"cl-prev", "Move Changes to Previous Changelist", "alt+shift+up"},
+		{"new-window", "New Window", "cmd+shift+n"},
 	}
 }
 

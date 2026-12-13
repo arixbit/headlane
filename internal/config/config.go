@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -243,16 +244,45 @@ func Load() (Settings, error) {
 	return LoadFrom(path)
 }
 
+// maxSettingsBytes caps the settings file read. Real settings
+// are a few KiB; 4 MiB leaves absurd headroom while refusing to
+// load a corrupt/hostile file whole just to discover it is not
+// settings. Oversize is corrupt for loading purposes: defaults,
+// nil error, next Save rewrites cleanly.
+const maxSettingsBytes = 4 << 20
+
+var errSettingsTooLarge = errors.New("settings file exceeds the size guard")
+
+// readSettingsFile reads path bounded at maxSettingsBytes+1
+// bytes. Oversize returns errSettingsTooLarge; open/read errors
+// pass through unwrapped (ErrNotExist checks keep working).
+func readSettingsFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxSettingsBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSettingsBytes {
+		return nil, errSettingsTooLarge
+	}
+	return data, nil
+}
+
 // LoadFrom reads settings from path. A missing file, corrupt
-// JSON, or invalid values return Default (normalized where
-// partially valid) with a nil error: settings must never stop the
-// app from opening, and the next Save rewrites the file cleanly.
-// Only an unexpected I/O failure (e.g. permission denied) returns
-// a non-nil error, and even then the returned Settings are the
-// usable defaults, so callers may ignore the error and proceed.
+// JSON, an oversize file, or invalid values return Default
+// (normalized where partially valid) with a nil error: settings
+// must never stop the app from opening, and the next Save
+// rewrites the file cleanly. Only an unexpected I/O failure
+// (e.g. permission denied) returns a non-nil error, and even
+// then the returned Settings are the usable defaults, so
+// callers may ignore the error and proceed.
 func LoadFrom(path string) (Settings, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	data, err := readSettingsFile(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errSettingsTooLarge) {
 		return Default(), nil
 	}
 	if err != nil {

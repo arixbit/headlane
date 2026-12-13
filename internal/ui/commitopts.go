@@ -221,7 +221,7 @@ func (a *App) afterCommitLanded() {
 func (a *App) commitOptionsDialogs() {
 	ui.Dialog(a.commitOptsOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Commit Options").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Commit Options")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Checkbox(a.optAmend, a.L("Amend commit")).Label("Amend commit").
 			OnClick(a.toggleAmend)
 		ui.Show(func() bool { return a.optAmend.Get() && a.optHeadPushed }, func() {
@@ -230,7 +230,7 @@ func (a *App) commitOptionsDialogs() {
 				"who pulled will diverge.").
 				Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 		})
-		ui.Text("Author (blank = configured identity)").
+		ui.Text(a.lt("Author (blank = configured identity)")).
 			Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.TextInput(a.optAuthorName).Placeholder("Author name").
@@ -256,7 +256,7 @@ func (a *App) commitOptionsDialogs() {
 			})
 		ui.Text(a.optNote).Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Signing key:").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("Signing key:")).Style(s.FontSize(12), muted)
 			ui.Select(a.optKeyPick, func() []string {
 				options := []string{gitConfigDefaultKey}
 				for _, key := range a.optKeys {
@@ -270,7 +270,7 @@ func (a *App) commitOptionsDialogs() {
 		ui.Show(func() bool { return a.optKeyNote.Get() != "" }, func() {
 			ui.Text(a.optKeyNote).Style(s.FontSize(11), muted)
 		})
-		ui.Text("Advanced").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Advanced")).Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Checkbox(a.optNoVerify, "Skip commit hooks (--no-verify)").
 			Label("Skip commit hooks")
 		ui.Show(a.optNoVerify.Get, func() {
@@ -301,7 +301,7 @@ func (a *App) commitOptionsDialogs() {
 					}
 				}
 			})
-			ui.Button("Template").Key("opt-template").Label("Use commit template").
+			ui.Button(a.L("Template")).Key("opt-template").Label("Use commit template").
 				Disabled(func() bool { return a.optTemplate == "" }).
 				Tooltip("commit.template from git config").
 				OnClick(func() { a.msg.Set(a.optTemplate) })

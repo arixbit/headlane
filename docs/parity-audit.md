@@ -4,7 +4,7 @@
 
 ## 结论先行
 
-**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项后分母为 117 项（sparse 已实现并计入，口径同 worktree 等）：有* 97 项（83%）、浅 17 项（15%）、没有 3 项（3%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
+**Headlane 没有复刻完 Rebased，更不是工业级/企业级产品。** 本表 118 项中，剔除不适用 1 项后分母为 117 项（sparse 已实现并计入，口径同 worktree 等）：有* 97 项（83%）、浅 18 项（15%）、没有 2 项（2%）。分母变化说明：worktree、LFS、bisect、reflog 四项此前因 Rebased 1.1.13 一侧未核实而排除；本里程碑 Headlane 已实现，改按当前 IntelliJ/标准 git 行为计入分母，Rebased 一侧仍未核实并在行内注明——这是口径变化，不是凭空多出功能。「有*」的星号是关键限定：实现并有无头测试，但 **Mac 真机从未验证**——滚动手感、布局、弹窗、diff 观感全部未知。此前「操作清单走完了」的说法只覆盖了自选的里程碑清单，不等于 Rebased 对等，特此更正。
 
 ## 方法与状态定义
 
@@ -22,7 +22,7 @@
 | Init 新仓库 | 有 | 有* | git/clone.go Init；打开普通文件夹弹 Create Git Repository |  |
 | 打开已有仓库（子目录解析到根） | 有 | 有* | git.go Open；ui/projects.go Open 对话框（路径+原生目录选择器）、welcome 屏 | 单窗口切换项目，非 IntelliJ 多窗口 |
 | 最近项目/项目切换 | 有 | 有* | config RecentProjects（上限 12、持久化）；welcome 列表（缺失标记+移除）、File>Open Recent、顶栏项目菜单；切换全量重置每仓库状态 | 无多窗口；缺失条目不自动清理（手动移除，同 IntelliJ 灰显） |
-| 多仓库/多 root 同窗口 | 有 | 没有 | 单仓库状态模型（刻意不做浅层 repo tabs，避免动摇单仓库状态模型；切换项目走 Recent/Open 全量重置） | IntelliJ 多 root 同步操作全无 |
+| 多仓库/多 root 同窗口 | 有 | 浅 | File > New Window（CmdOrCtrl+Shift+N，可自定义）：每窗口独立 App（welcome/选仓库，状态/watcher/对话框隔离），原生菜单跟随焦点窗口（OnFocus 装菜单，未聚焦窗口 notifyMenu 不抢），关窗 Dispose；同仓库双开靠 git 锁+watcher 刷新（batch7） | 无同窗口多 root、无跨仓库同步操作；settings.json 多窗口 last-writer-wins；窗口标题不带项目名 |
 | Shallow clone / Unshallow | 有 | 有* | Clone Shallow+Depth；Repository Maintenance 显示 shallow 深度/边界/remote、Unshallow、Deepen by N、partial-clone promisor/filter 展示（git/deepen2_perf.go，file:// 浅克隆实测） | partial filter 只展示不改；本地路径 clone 时 git 忽略 depth（原文警告） |
 | .gitignore 管理（忽略文件） | 有 | 有* | git/ignore.go（IgnoreChoices 精确/同名/扩展名/整目录、根与子目录 .gitignore、glob 转义、CheckIgnore -v 解释、IgnoredFiles）；ui/everyday.go Add to .gitignore 对话框（Unversioned 行右键）+ Ignored Files 视图（点选看哪条规则忽略、任意路径 Why ignored） | 无 .gitignore 模板生成、无全局 ignore 编辑 |
 | 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
@@ -147,7 +147,7 @@
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | Conflicts 对话框 Accept Yours/Theirs/Merge | 有 | 有* | ui/merge.go | 无 Resolve All Simple |
-| 三栏 Merge tool 逐 chunk accept | 有 | 浅 | git/merge.go ParseChunks/ApplyResolution | 自由滚动不同步（editor 无 scroll 回调，batch6 取证确认；TrackScroll 只覆盖滚动容器）；中心非 base 起点 |
+| 三栏 Merge tool 逐 chunk accept | 有 | 浅 | git/merge.go ParseChunks/ApplyResolution | 自由滚动轮询同步（batch7：50ms 轮询三栏 ScrollY、领跑栏传播、基线重置防反馈；等偏移非行对应，长文件语义漂移，chunk 导航仍精确）；中心非 base 起点 |
 | Merge tool extras（apply non-conflicting/queue/revert resolution） | 有 | 有* | Conflicts 对话框 Apply Non-Conflicting（stage 相等侧）、解决后自动打开下一冲突文件、已解决列表 Revert Resolution（守卫防误删干净文件） | 已解决追踪仅本 session；rename/stash-pop 冲突 revert 拒绝 |
 | 二进制/delete-modify/子模块冲突选边 | 有 | 有* | side-choice+原因 |  |
 | CRLF 警告与修复 | 有 | 有* | Commit 面板 CRLF 横幅（check-attr eol、autocrlf/eol 标注）+ Fix… 确认后 git add --renormalize | 扫描上限 2000 候选 |
@@ -184,14 +184,14 @@
 | 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 有* | 15 action keymap 自定义（冲突检测保留默认并报错、none 解绑、保存即时重注册、菜单加速键同步）+ F7/Shift+F7 | Commit… 聚焦消息框非弹窗 |
 | 菜单结构（Git 主菜单等） | 有 | 有* | ui/menu.go 原生菜单栏 File/Edit/Git/View/Window/Help（MyGo App.SetMenu，禁用态随状态重建）；Git Operations popup 对话框 | 菜单栏真机观感 Mac 未验 |
 | 主题（深/浅） | 有 | 有* | Light/Dark/System（MyGo SetThemes 真跟随系统）+ accent 预设/自定义 hex，保存即时生效 | 无完整自定义主题编辑器 |
-| i18n/无障碍 | 有（平台级） | 浅 | zh-CN 词典 318 键、本批接线 185 处调用点（菜单/对话框标题/按钮/状态）+ a11yLabel/a11yState | 词典 402 键；git 错误 zh-CN 解释+原文（batch6）；长尾正文仍英文；无 roles/live regions |
+| i18n/无障碍 | 有（平台级） | 浅 | zh-CN 词典 537 键、接线 330+ 处调用点（菜单/对话框标题/按钮/状态，batch7 再扫 146 处）+ a11yLabel/a11yState | git 错误 zh-CN 解释+原文；长尾正文说明仍英文；无 roles/live regions |
 
 ### 工程化
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 浅 | 分页 500 + commit-graph opt-in（200k 首屏 2.91s→478ms）+ 作者/签名缓存 + 文本搜索倒排索引 opt-in（见 Log 索引行） | 索引 opt-in；monorepo 探针 100k 文件/5k 目录：Status clean 744ms、TrackedFiles 117ms、10 dirty 431ms、watcher 4096 目录上限截断明示（deepen5_probe_test.go） |
-| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | windowState + 对话框宽度 + per-repo layout（tab/splits/选中按仓库存取，切换恢复） | 无多窗口状态（MyGo NewWindow 可用，阻塞在单 App 模型+全局菜单，batch6 取证）；对话框高度不记 |
+| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | windowState + 对话框宽度 + per-repo layout（tab/splits/选中按仓库存取，切换恢复） | 多窗口已有（batch7）但窗口状态单槽、settings last-writer-wins；对话框高度不记 |
 | 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 浅 | mygo.json + scripts/release.sh + Makefile（mygo build：.app/dmg、exe/NSIS、tar.gz/deb/rpm/PKGBUILD、SHA256SUMS）；internal/version 单源版本 + internal/update 查 GitHub Releases（Help/Settings 入口，只报告开下载页）；docs/releasing.md | 刻意 ad-hoc/未签名（YiYi 不要付费开发者账号）：无公证、无 Homebrew/winget、Download Update 下载+SHA256 校验（不安装/不执行）；无静默自动安装；PNG 图标未进仓库，release 构建需先本地放入；dmg/NSIS 需在 Mac/Windows 上打，未验 |
 | 跨平台验证（Win/Linux） | 有 | 浅 | make crosscheck 五目标编译通过（darwin/arm64+amd64、windows/amd64、linux/amd64+arm64，CGO=0）；Linux amd64 二进制 --version/--help 冒烟通过且 release 脚本自动校验 | Windows/Linux GUI 从未运行；macOS .app/dmg 与 Windows 安装器未在对应平台产出验证 |
 | Mac 真机 UI 验证 | 有（真实用户群） | 没有 | README 明记未验 | 所有 有* 均为无头测试结论 |

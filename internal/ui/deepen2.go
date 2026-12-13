@@ -129,10 +129,10 @@ func (a *App) doDeepen() {
 func (a *App) repoMaintDialog() {
 	ui.Dialog(a.rmOpen, func(panel ui.Element) {
 		panel.Style(s.Width(640))
-		ui.Text("Repository Maintenance").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Repository Maintenance")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(a.rmNote).Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Write Commit-Graph").Key("rm-write-graph").
+			ui.Button(a.L("Write Commit-Graph")).Key("rm-write-graph").
 				Label("Write git commit-graph file").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doWriteCommitGraph)
@@ -145,13 +145,13 @@ func (a *App) repoMaintDialog() {
 		})
 		ui.Show(a.rmShallow.Get, func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button("Unshallow (fetch full history)").Key("rm-unshallow").
+				ui.Button(a.L("Unshallow (fetch full history)")).Key("rm-unshallow").
 					Label("Fetch full history").
 					Disabled(func() bool { return a.busy.Get() }).
 					OnClick(a.doUnshallow)
 				ui.TextInput(a.rmDeepen).Placeholder("100").
 					Label("Deepen by commits").Style(s.Width(80))
-				ui.Button("Deepen").Key("rm-deepen").Label("Deepen shallow history").
+				ui.Button(a.L("Deepen")).Key("rm-deepen").Label("Deepen shallow history").
 					Disabled(func() bool { return a.busy.Get() }).
 					OnClick(a.doDeepen)
 			})
@@ -283,7 +283,7 @@ func (a *App) treeOpsDialog() {
 		ui.Show(func() bool { return a.toPath != "" }, func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.TextInput(a.toRename).Label("New path").Style(s.Grow(1))
-				ui.Button("Rename / Move").Key("to-rename").
+				ui.Button(a.L("Rename / Move")).Key("to-rename").
 					Label("Rename or move").Disabled(func() bool { return a.busy.Get() }).
 					OnClick(a.doTreeRename)
 			})
@@ -291,10 +291,10 @@ func (a *App) treeOpsDialog() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.TextInput(a.toNewName).Placeholder("new-file.txt").
 				Label("New file or folder name").Style(s.Grow(1))
-			ui.Button("New File").Key("to-new-file").Label("Create new file").
+			ui.Button(a.L("New File")).Key("to-new-file").Label("Create new file").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() { a.doTreeNew(false) })
-			ui.Button("New Folder").Key("to-new-folder").Label("Create new folder").
+			ui.Button(a.L("New Folder")).Key("to-new-folder").Label("Create new folder").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() { a.doTreeNew(true) })
 		})
@@ -428,7 +428,7 @@ func (a *App) doFolderSync() {
 func (a *App) folderSyncDialog() {
 	ui.Dialog(a.fsOpen, func(panel ui.Element) {
 		panel.Style(s.Width(760), s.Height(600))
-		ui.Text("Synchronize Folders").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Synchronize Folders")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(a.fsNote).Style(s.FontSize(11), muted)
 		rows := ui.NewMemoFunc(func() []int {
 			out := make([]int, len(a.fsPlan.Actions))
@@ -552,7 +552,7 @@ func (a *App) doBatchBranches(push bool) {
 func (a *App) batchBranchDialog() {
 	ui.Dialog(a.bbOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560), s.Height(560))
-		ui.Text("Batch Branch Operations").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Batch Branch Operations")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(a.bbNote).Style(s.FontSize(11), muted)
 		rows := ui.NewMemoFunc(func() []git.Branch {
 			return a.branchList.Get().Local
@@ -564,7 +564,7 @@ func (a *App) batchBranchDialog() {
 					ui.Checkbox(a.bbCheck(b.Name), b.Name).
 						Label("Select branch " + b.Name)
 					if b.Current {
-						ui.Text("(current)").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("(current)")).Style(s.FontSize(11), muted, oneLine)
 					}
 					ui.Box().Style(s.Grow(1))
 					if b.Upstream != "" {
@@ -575,7 +575,7 @@ func (a *App) batchBranchDialog() {
 			}).RowHeight(24).Label("Local branches").
 			Style(s.Height(300), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Remote").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Remote")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.bbRemote).Label("Push remote").Style(s.Width(140))
 			ui.Box().Style(s.Grow(1))
 			ui.Button(a.L("Update (ff-only)")).Key("bb-update").

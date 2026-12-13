@@ -97,20 +97,25 @@ func (r *Repo) changelistFile(ctx context.Context) (string, error) {
 }
 
 // LoadChangelists reads the persisted state. A missing file is a
-// fresh Default state, not an error. A corrupt file returns the
-// Default state plus the error, so the UI can say so instead of
-// silently discarding the user's grouping — and a later save is
-// then the user's explicit act.
+// fresh Default state, not an error. A corrupt or oversize
+// (over maxChangelistBytes) file returns the Default state plus
+// the error, so the UI can say so instead of silently discarding
+// the user's grouping — and a later save is then the user's
+// explicit act.
 func (r *Repo) LoadChangelists(ctx context.Context) (ChangelistState, error) {
 	file, err := r.changelistFile(ctx)
 	if err != nil {
 		return DefaultChangelistState(), err
 	}
-	data, err := os.ReadFile(file)
+	data, err := readFileCapped(file, maxChangelistBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultChangelistState(), nil
 	}
 	if err != nil {
+		if errors.Is(err, ErrFileTooLarge) {
+			return DefaultChangelistState(),
+				fmt.Errorf("changelists file %s %w; starting from Default — saving will overwrite it", file, err)
+		}
 		return DefaultChangelistState(), err
 	}
 	var state ChangelistState

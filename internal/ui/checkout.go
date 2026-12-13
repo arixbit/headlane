@@ -132,7 +132,7 @@ func (a *App) smartCheckoutDialogs() {
 			"conflicts open in the merge tool and the stash entry is kept.").
 			Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Force Checkout…").Key("smart-force").
+			ui.Button(a.L("Force Checkout…")).Key("smart-force").
 				Label("Force Checkout").
 				OnClick(func() { a.smartForceOpen.Set(true) })
 			ui.Box().Style(s.Grow(1))

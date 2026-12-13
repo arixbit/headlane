@@ -122,6 +122,9 @@ func (a *App) Menu() *mygo.Menu {
 				!a.busy.Peek() && !a.cloneBusy.Peek(), a.openOpenDialog),
 			menuItem("file:clone", L("Clone…"), "",
 				!a.busy.Peek() && !a.cloneBusy.Peek(), a.openCloneDialog),
+			menuItem("file:new-window", L("New Window"),
+				a.effectiveBinding("new-window").accelerator(),
+				true, a.openNewWindow),
 			{Label: L("Open Recent"), Submenu: recentItems},
 			mygo.Separator(),
 			menuItem("file:settings", L("Settings…"), settingsAccel, true,
@@ -328,6 +331,7 @@ func (a *App) registerShortcuts() {
 	bind("settings", a.openSettings)
 	bind("cl-next", func() { a.moveSelectedToAdjacentChangelist(1) })
 	bind("cl-prev", func() { a.moveSelectedToAdjacentChangelist(-1) })
+	bind("new-window", a.openNewWindow)
 }
 
 // shortcutHelpRows is the Help > Keyboard Shortcuts list with

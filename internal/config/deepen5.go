@@ -126,15 +126,16 @@ func LoadDeepen5(dir string) (Deepen5Settings, error) {
 }
 
 // LoadDeepen5From reads the "deepen5" key of the settings file
-// at path. A missing file, corrupt JSON, a missing key, or a
+// at path. A missing file, corrupt JSON, an oversize file, a missing
+// key, or a
 // key of the wrong shape all return DefaultDeepen5 (normalized
 // where partially valid) with a nil error, matching
 // LoadDeepen4From: settings must never stop the app opening.
 // Only an unexpected I/O failure returns an error, with usable
 // defaults alongside.
 func LoadDeepen5From(path string) (Deepen5Settings, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	data, err := readSettingsFile(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errSettingsTooLarge) {
 		return DefaultDeepen5(), nil
 	}
 	if err != nil {
@@ -174,14 +175,16 @@ func SaveDeepen5(dir string, s Deepen5Settings) error {
 // defaults.
 func SaveDeepen5To(path string, s Deepen5Settings) error {
 	raw := map[string]json.RawMessage{}
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := readSettingsFile(path); err == nil {
 		// Best effort: a corrupt file leaves raw empty and is
 		// rewritten below, per the contract above.
 		_ = json.Unmarshal(data, &raw)
 		if raw == nil {
 			raw = map[string]json.RawMessage{}
 		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	} else if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errSettingsTooLarge) {
+		// Oversize falls through with raw empty, like corrupt:
+		// the rewrite below holds only this section.
 		return fmt.Errorf("config: read %s: %w", path, err)
 	}
 	section, err := json.Marshal(s.Normalized())

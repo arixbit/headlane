@@ -201,6 +201,7 @@ func (a *App) scrollToChunk(i int) {
 	if line, ok := sideLine(a.mergeDetail.Theirs.Content, chunks, i, false); ok {
 		a.mergeRight.ScrollTo(max(0, line-2))
 	}
+	a.rebaselineMergeScroll()
 }
 
 func sideLine(content string, chunks []git.Chunk, index int, ours bool) (int, bool) {
@@ -368,7 +369,7 @@ func (a *App) acceptLabels() (string, string) {
 func (a *App) conflictsDialog() {
 	ui.Dialog(a.conflictsOpen, func(panel ui.Element) {
 		panel.Style(s.Width(760))
-		ui.Text("Conflicts").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Conflicts")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return fmt.Sprintf("%d conflicted file(s). Merge… opens the three-pane editor; "+
 				"Accept takes one side whole.", len(a.conflictList.Get()))
@@ -378,13 +379,13 @@ func (a *App) conflictsDialog() {
 				ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(6), s.Align(s.Center)).Children(func() {
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text(c.Kind()).Style(s.FontSize(11), muted, oneLine)
-					ui.Button("Accept Yours").Key("accept-ours-" + c.Path).
+					ui.Button(a.L("Accept Yours")).Key("accept-ours-" + c.Path).
 						Label("Accept Yours " + c.Path).
 						OnClick(func() { a.askAcceptSide(c.Path, git.SideOurs) })
-					ui.Button("Accept Theirs").Key("accept-theirs-" + c.Path).
+					ui.Button(a.L("Accept Theirs")).Key("accept-theirs-" + c.Path).
 						Label("Accept Theirs " + c.Path).
 						OnClick(func() { a.askAcceptSide(c.Path, git.SideTheirs) })
-					ui.Button("External Merge").Key("ext-merge-" + c.Path).
+					ui.Button(a.L("External Merge")).Key("ext-merge-" + c.Path).
 						Label("External merge tool " + c.Path).
 						Disabled(func() bool { return a.busy.Get() }).
 						OnClick(func() { a.doExternalMerge(c.Path) })
@@ -395,13 +396,13 @@ func (a *App) conflictsDialog() {
 			}).RowHeight(30).Label("Conflicted files").
 			Style(s.Height(240), s.Width(s.Fill))
 		ui.Show(func() bool { return len(a.resolvedList.Get()) > 0 }, func() {
-			ui.Text("Resolved in this session — Revert Resolution makes a file conflicted again").
+			ui.Text(a.lt("Resolved in this session — Revert Resolution makes a file conflicted again")).
 				Style(s.FontSize(11), muted, oneLine)
 			ui.List(a.resolvedList, func(p string) string { return p },
 				func(p string, _ ui.ListRow) {
 					ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(6), s.Align(s.Center)).Children(func() {
 						ui.Text(p).Style(s.FontSize(12), oneLine, s.Grow(1))
-						ui.Button("Revert Resolution…").Key("revert-resolution-" + p).
+						ui.Button(a.L("Revert Resolution…")).Key("revert-resolution-" + p).
 							Label("Revert resolution of " + p).
 							Disabled(func() bool { return a.busy.Get() }).
 							OnClick(func() { a.askRevertResolution(p) })
@@ -410,7 +411,7 @@ func (a *App) conflictsDialog() {
 				Style(s.Height(84), s.Width(s.Fill))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Apply Non-Conflicting Changes").Key("conflicts-apply-nonconflicting").
+			ui.Button(a.L("Apply Non-Conflicting Changes")).Key("conflicts-apply-nonconflicting").
 				Label("Apply non-conflicting changes").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doApplyNonConflicting)
@@ -448,20 +449,20 @@ func (a *App) mergeEditorDialog() {
 		})
 		ui.Show(func() bool { _ = a.mergeRev.Get(); return a.mergeDetail.Editable() }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button("↑ Previous Conflict").Key("merge-prev").
+				ui.Button(a.L("↑ Previous Conflict")).Key("merge-prev").
 					Disabled(func() bool { return a.unresolved() <= 0 }).
 					OnClick(func() { a.scrollToChunk(a.mergeChunk.Peek() - 1) })
-				ui.Button("↓ Next Conflict").Key("merge-next").
+				ui.Button(a.L("↓ Next Conflict")).Key("merge-next").
 					Disabled(func() bool { return a.unresolved() <= 0 }).
 					OnClick(func() { a.scrollToChunk(a.mergeChunk.Peek() + 1) })
 				ui.Box().Style(s.Grow(1))
-				ui.Button("Accept Left Chunk").Key("merge-accept-left").
+				ui.Button(a.L("Accept Left Chunk")).Key("merge-accept-left").
 					Disabled(func() bool { return a.unresolved() <= 0 }).
 					OnClick(func() { a.acceptChunk(git.AcceptOurs) })
-				ui.Button("Accept Both").Key("merge-accept-both").
+				ui.Button(a.L("Accept Both")).Key("merge-accept-both").
 					Disabled(func() bool { return a.unresolved() <= 0 }).
 					OnClick(func() { a.acceptChunk(git.AcceptBoth) })
-				ui.Button("Accept Right Chunk").Key("merge-accept-right").
+				ui.Button(a.L("Accept Right Chunk")).Key("merge-accept-right").
 					Disabled(func() bool { return a.unresolved() <= 0 }).
 					OnClick(func() { a.acceptChunk(git.AcceptTheirs) })
 			})
@@ -476,13 +477,13 @@ func (a *App) mergeEditorDialog() {
 			ui.Box().Style(s.Grow(1))
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Accept Yours (whole file)").Key("merge-accept-yours").
+			ui.Button(a.L("Accept Yours (whole file)")).Key("merge-accept-yours").
 				Label(func() string { _ = a.mergeRev.Get(); return "Accept Yours " + a.mergeDetail.Path }).
 				OnClick(func() { a.askAcceptSide(a.mergeDetail.Path, git.SideOurs) })
-			ui.Button("Accept Theirs (whole file)").Key("merge-accept-theirs").
+			ui.Button(a.L("Accept Theirs (whole file)")).Key("merge-accept-theirs").
 				Label(func() string { _ = a.mergeRev.Get(); return "Accept Theirs " + a.mergeDetail.Path }).
 				OnClick(func() { a.askAcceptSide(a.mergeDetail.Path, git.SideTheirs) })
-			ui.Button("Next Conflict File").Key("merge-next-file").
+			ui.Button(a.L("Next Conflict File")).Key("merge-next-file").
 				Label("Open the next conflicted file without resolving this one").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.conflictPaths()) < 2

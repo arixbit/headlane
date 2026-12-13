@@ -583,7 +583,7 @@ func (a *App) workingDiffPanel() {
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string { return a.wdSelected.Get() }).
 				Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1))
-			ui.Button("Unstaged").Key("wd-unstaged").Label("Unstaged diff, Index to Working Tree").
+			ui.Button(a.L("Unstaged")).Key("wd-unstaged").Label("Unstaged diff, Index to Working Tree").
 				Disabled(func() bool {
 					_ = a.tracked.Get() // re-evaluate as staging changes
 					_ = a.untracked.Get()
@@ -591,7 +591,7 @@ func (a *App) workingDiffPanel() {
 					return !ok || !hasUnstaged(c) ||
 						a.wdKind.Get() == int(git.WorkingUnstaged)
 				}).OnClick(func() { a.setWorkingKind(git.WorkingUnstaged) })
-			ui.Button("Staged").Key("wd-staged").Label("Staged diff, HEAD to Index").
+			ui.Button(a.L("Staged")).Key("wd-staged").Label("Staged diff, HEAD to Index").
 				Disabled(func() bool {
 					_ = a.tracked.Get()
 					_ = a.untracked.Get()
@@ -602,7 +602,7 @@ func (a *App) workingDiffPanel() {
 			ui.Button(a.L("Annotate")).Key("wd-annotate").
 				Label("Annotate this file").
 				OnClick(func() { a.openBlame(a.wdSelected.Peek(), "") })
-			ui.Button("History").Key("wd-history").
+			ui.Button(a.L("History")).Key("wd-history").
 				Label("File history of this file").
 				OnClick(func() { a.openHistory(a.wdSelected.Peek(), "") })
 			ui.Button("✕").Key("wd-exit").Label("Close local changes diff").
@@ -621,11 +621,11 @@ func (a *App) workingDiffPanel() {
 					ui.Show(func() bool {
 						return a.wdKind.Get() == int(git.WorkingUnstaged)
 					}, func() {
-						ui.Button("Stage hunk").Key(fmt.Sprintf("hunk-stage-%d", h.Index)).
+						ui.Button(a.L("Stage hunk")).Key(fmt.Sprintf("hunk-stage-%d", h.Index)).
 							Label(fmt.Sprintf("Stage hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
 							Disabled(func() bool { return a.busy.Get() || a.diffWS.Get() != "Show" }).
 							OnClick(func() { a.stageHunk(h) })
-						ui.Button("Discard hunk…").Key(fmt.Sprintf("hunk-discard-%d", h.Index)).
+						ui.Button(a.L("Discard hunk…")).Key(fmt.Sprintf("hunk-discard-%d", h.Index)).
 							Label(fmt.Sprintf("Discard hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
 							Disabled(func() bool { return a.busy.Get() || a.diffWS.Get() != "Show" }).
 							OnClick(func() { a.askDiscardHunk(h) })
@@ -633,7 +633,7 @@ func (a *App) workingDiffPanel() {
 					ui.Show(func() bool {
 						return a.wdKind.Get() == int(git.WorkingStaged)
 					}, func() {
-						ui.Button("Unstage hunk").Key(fmt.Sprintf("hunk-unstage-%d", h.Index)).
+						ui.Button(a.L("Unstage hunk")).Key(fmt.Sprintf("hunk-unstage-%d", h.Index)).
 							Label(fmt.Sprintf("Unstage hunk %d of %s", h.Index+1, a.wdSelected.Peek())).
 							Disabled(func() bool { return a.busy.Get() || a.diffWS.Get() != "Show" }).
 							OnClick(func() { a.unstageHunk(h) })
@@ -649,7 +649,7 @@ func (a *App) workingDiffPanel() {
 					return "Selected " + selectionSummary(sel) +
 						" · global lines, can span hunks"
 				}).Style(s.FontSize(11), muted, oneLine, s.Grow(1))
-				ui.Button("Clear selection").Key("wd-clear-lines").
+				ui.Button(a.L("Clear selection")).Key("wd-clear-lines").
 					Label("Clear line selection").
 					Disabled(func() bool {
 						return a.busy.Get() || a.wdSelection.Get().Empty()
@@ -664,7 +664,7 @@ func (a *App) workingDiffPanel() {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
 						}).
 						OnClick(a.stageSelectedLines)
-					ui.Button("Discard selected lines…").Key("wd-discard-lines").
+					ui.Button(a.L("Discard selected lines…")).Key("wd-discard-lines").
 						Label("Discard selected lines").
 						Disabled(func() bool {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
@@ -709,7 +709,7 @@ func (a *App) changesDialogs() {
 			}
 			return fmt.Sprintf("Rollback %d File(s)?", len(a.rollbackTargets))
 		}).Style(s.FontSize(14), s.FontWeight(s.Bold))
-		ui.Text("These uncommitted changes will be discarded. This cannot be undone — there is no safety stash.").
+		ui.Text(a.lt("These uncommitted changes will be discarded. This cannot be undone — there is no safety stash.")).
 			Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 		ui.List(a.rollbackList, func(c git.Change) string { return c.Path },
 			func(c git.Change, _ ui.ListRow) {

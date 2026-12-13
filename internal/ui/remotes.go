@@ -110,7 +110,7 @@ func (a *App) defineRemoteDialog() {
 		panel.Style(s.Width(520))
 		ui.Text(a.L("Define Remote")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Name:").Style(s.FontSize(12), muted, oneLine)
+			ui.Text(a.lt("Name:")).Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.remoteName).Placeholder("origin").
 				Label("Remote name").Style(s.Width(160))
 		})

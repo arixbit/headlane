@@ -368,11 +368,11 @@ func (a *App) diffOptionsBar(surface diffSurface) {
 			cur, _ := state.CurrentHunk()
 			return fmt.Sprintf("change %d of %d", cur+1, len(hunks))
 		}).Style(s.FontSize(11), muted, oneLine)
-		ui.Button("↑ Change").Key(key + "prev").Label("Previous change (Shift+F7)").
+		ui.Button(a.L("↑ Change")).Key(key + "prev").Label("Previous change (Shift+F7)").
 			OnClick(func() { a.gotoChange(surface, -1) })
-		ui.Button("↓ Change").Key(key + "next").Label("Next change (F7)").
+		ui.Button(a.L("↓ Change")).Key(key + "next").Label("Next change (F7)").
 			OnClick(func() { a.gotoChange(surface, 1) })
-		ui.Button("External").Key(key + "external").
+		ui.Button(a.L("External")).Key(key + "external").
 			Label("Open in external diff tool").
 			OnClick(func() { a.openExternalDiff(surface) })
 		if surface == surfWorking {
@@ -485,7 +485,7 @@ func (a *App) imageSide(surface diffSurface, old bool) {
 		bmp = img.oldBmp
 	}
 	if bmp == nil {
-		ui.Text("(no image on this side)").Style(s.FontSize(12), muted)
+		ui.Text(a.lt("(no image on this side)")).Style(s.FontSize(12), muted)
 		return
 	}
 	ui.Image(bmp).Style(s.MaxWidth(560), s.MaxHeight(420))

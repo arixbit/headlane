@@ -355,7 +355,7 @@ func (a *App) stashDialogs() {
 					s.Align(s.Center)).Children(func() {
 					ui.Text(f.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					if f.Binary {
-						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
 					} else {
 						ui.Textf("+%d −%d", f.Added, f.Deleted).
 							Style(s.FontSize(11), muted, oneLine)
@@ -381,7 +381,7 @@ func (a *App) stashDialogs() {
 		ui.Checkbox(a.stashReinstate, a.L("Reinstate index")).Label("Reinstate index").
 			Disabled(branchTyped)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("As new branch:").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("As new branch:")).Style(s.FontSize(12), muted)
 			ui.TextInput(a.stashBranchName).Placeholder("Branch name (optional)").
 				Label("As new branch").Style(s.Grow(1))
 		})

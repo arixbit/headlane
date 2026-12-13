@@ -782,7 +782,7 @@ func (a *App) logDialogs() {
 	})
 	ui.Dialog(a.amendOpen, func(panel ui.Element) {
 		panel.Style(s.Width(480))
-		ui.Text("Edit Commit Message").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Edit Commit Message")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text("Rewrites the latest commit (HEAD). Staged changes stay "+
 			"staged — only the message changes.").
 			Style(s.FontSize(12), muted)

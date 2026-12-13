@@ -1,11 +1,9 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -147,7 +145,10 @@ func (r *Repo) PreviewInteractiveRebase(ctx context.Context, base string, steps 
 // binary copy gets the binary header without content). A path
 // the shelf does not contain, an unknown shelf, or a patch
 // with no section for a tracked file is an error naming it —
-// never an empty diff that looks like "no changes".
+// never an empty diff that looks like "no changes". The preview
+// is capped at maxShelfFileDiffBytes: a larger section (or a
+// larger untracked copy, read only up to the cap) is truncated
+// with a marker rather than poured whole into the dialog.
 func (r *Repo) ShelfFileDiff(ctx context.Context, id, path string) (string, error) {
 	shelf, err := r.loadShelf(ctx, id)
 	if err != nil {
@@ -163,7 +164,7 @@ func (r *Repo) ShelfFileDiff(ctx context.Context, id, path string) (string, erro
 				return "", fmt.Errorf("shelf %q is missing its patch", shelf.Name)
 			}
 			if section, err := filterPatchFiles(patch, []FileChange{f}); err == nil {
-				return section, nil
+				return capShelfFileDiff(section), nil
 			}
 			// A mode-only change has no ---/+++ lines for
 			// filterPatchFiles to match; fall back to the
@@ -172,7 +173,7 @@ func (r *Repo) ShelfFileDiff(ctx context.Context, id, path string) (string, erro
 				header, _, _ := strings.Cut(section, "\n")
 				if header == "diff --git a/"+f.Path+" b/"+f.Path ||
 					(f.OrigPath != "" && header == "diff --git a/"+f.OrigPath+" b/"+f.Path) {
-					return section, nil
+					return capShelfFileDiff(section), nil
 				}
 			}
 			return "", fmt.Errorf("shelf patch has no section for %s — the shelf may be corrupt", f.Path)
@@ -187,13 +188,17 @@ func (r *Repo) ShelfFileDiff(ctx context.Context, id, path string) (string, erro
 			return "", err
 		}
 		if f.Link != "" {
-			return addedFileDiff(path, "120000", []byte(f.Link)), nil
+			return capShelfFileDiff(addedFileDiff(path, "120000", []byte(f.Link))), nil
 		}
 		stored, err := shelfCopyPath(dir, f.Path)
 		if err != nil {
 			return "", err
 		}
-		data, err := os.ReadFile(stored)
+		// Bounded read: past the preview cap the stored copy is
+		// never shown, so it is never loaded either; the diff
+		// synthesized from the prefix is truncated with the
+		// marker by capShelfFileDiff below.
+		data, _, err := readFilePrefix(stored, maxShelfFileDiffBytes)
 		if err != nil {
 			return "", fmt.Errorf("shelf %q untracked copy of %s: %w", shelf.Name, path, err)
 		}
@@ -201,7 +206,7 @@ func (r *Repo) ShelfFileDiff(ctx context.Context, id, path string) (string, erro
 		if f.Mode.Perm()&0o111 != 0 {
 			mode = "100755"
 		}
-		return addedFileDiff(path, mode, data), nil
+		return capShelfFileDiff(addedFileDiff(path, mode, data)), nil
 	}
 	return "", fmt.Errorf("shelf %q has no file %s", shelf.Name, path)
 }
@@ -216,7 +221,7 @@ func addedFileDiff(path, mode string, data []byte) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "diff --git a/%s b/%s\n", path, path)
 	fmt.Fprintf(&b, "new file mode %s\n", mode)
-	if bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
+	if isBinaryChunk(string(data[:min(len(data), binarySniffBytes)])) {
 		fmt.Fprintf(&b, "Binary files /dev/null and b/%s differ\n", path)
 		return b.String()
 	}
