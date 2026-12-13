@@ -582,8 +582,8 @@ func (a *App) workingDiffPanel() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string { return a.wdSelected.Get() }).
-				Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1))
-			ui.Button(a.L("Unstaged")).Key("wd-unstaged").Label("Unstaged diff, Index to Working Tree").
+				Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1), s.Shrink(1), s.MinWidth(0))
+			ui.Button(a.L("Unstaged")).Key("wd-unstaged").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).Label("Unstaged diff, Index to Working Tree").
 				Disabled(func() bool {
 					_ = a.tracked.Get() // re-evaluate as staging changes
 					_ = a.untracked.Get()
@@ -591,7 +591,7 @@ func (a *App) workingDiffPanel() {
 					return !ok || !hasUnstaged(c) ||
 						a.wdKind.Get() == int(git.WorkingUnstaged)
 				}).OnClick(func() { a.setWorkingKind(git.WorkingUnstaged) })
-			ui.Button(a.L("Staged")).Key("wd-staged").Label("Staged diff, HEAD to Index").
+			ui.Button(a.L("Staged")).Key("wd-staged").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).Label("Staged diff, HEAD to Index").
 				Disabled(func() bool {
 					_ = a.tracked.Get()
 					_ = a.untracked.Get()
@@ -599,13 +599,13 @@ func (a *App) workingDiffPanel() {
 					return !ok || !hasStaged(c) ||
 						a.wdKind.Get() == int(git.WorkingStaged)
 				}).OnClick(func() { a.setWorkingKind(git.WorkingStaged) })
-			ui.Button(a.L("Annotate")).Key("wd-annotate").
+			ui.Button(a.L("Annotate")).Key("wd-annotate").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
 				Label("Annotate this file").
 				OnClick(func() { a.openBlame(a.wdSelected.Peek(), "") })
-			ui.Button(a.L("History")).Key("wd-history").
+			ui.Button(a.L("History")).Key("wd-history").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
 				Label("File history of this file").
 				OnClick(func() { a.openHistory(a.wdSelected.Peek(), "") })
-			ui.Button("✕").Key("wd-exit").Label("Close local changes diff").
+			ui.Button("✕").Key("wd-exit").Style(s.Shrink(0)).Label("Close local changes diff").
 				OnClick(a.closeWorkingDiff)
 		})
 		ui.Text(a.wdNote).Style(s.FontSize(11), muted, oneLine, s.Padding(4, 8))

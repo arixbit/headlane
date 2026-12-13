@@ -41,21 +41,51 @@ func TestIsLFSPointer(t *testing.T) {
 	}
 }
 
-// gitOnlyPath restricts PATH to git's own directory, so a real
-// git-lfs elsewhere on the machine cannot leak into the
-// not-installed case.
+// gitOnlyPath returns a PATH containing only git itself (a
+// symlink in a temp dir), so a real git-lfs installed beside git
+// — /usr/bin on CI runners — cannot leak into the not-installed
+// case. Restricting PATH to git's own directory is not enough
+// there: git-lfs lives in that same directory.
 func gitOnlyPath(t *testing.T) string {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not on PATH")
 	}
-	return filepath.Dir(git)
+	dir := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(dir, "git")); err != nil {
+		t.Skipf("cannot symlink git for PATH isolation: %v", err)
+	}
+	// Prove the isolation works on this machine: git also searches
+	// its exec dir for subcommands, so a git-lfs installed there
+	// would still answer. That environment cannot stage the
+	// missing-tool case — skip with the reason, not a false fail.
+	probe := exec.Command(filepath.Join(dir, "git"), "lfs", "version")
+	probe.Env = append(os.Environ(), "PATH="+dir)
+	if out, err := probe.CombinedOutput(); err == nil {
+		t.Skipf("git-lfs reachable via git exec dir despite PATH isolation: %s", out)
+	}
+	return dir
+}
+
+// neutralizeLFSFilter pins the repo's lfs filter driver to a
+// pass-through, overriding any system/global git-lfs install
+// (CI runners ship one with filter.lfs.process configured).
+// Without this, git operations in the test repo invoke the real
+// filter-process — or the fake git-lfs stand-in, which does not
+// speak the protocol — and fail for environment reasons.
+func neutralizeLFSFilter(t *testing.T, dir string) {
+	t.Helper()
+	runGit(t, dir, "config", "filter.lfs.clean", "cat")
+	runGit(t, dir, "config", "filter.lfs.smudge", "cat")
+	runGit(t, dir, "config", "filter.lfs.process", "")
+	runGit(t, dir, "config", "filter.lfs.required", "false")
 }
 
 func TestLFSStatusAndMissingTool(t *testing.T) {
 	ctx := context.Background()
 	dir := initRepo(t)
+	neutralizeLFSFilter(t, dir)
 	write(t, dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	write(t, dir, "data.bin", lfsPointer)
 	write(t, dir, "real.bin", "not a pointer\n")

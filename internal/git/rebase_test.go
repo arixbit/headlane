@@ -472,11 +472,11 @@ func TestInteractiveRebasePathWithSpaceAndQuoteKeepsAuthorDate(t *testing.T) {
 	if err := repo.InteractiveRebase(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
-	out, err := repo.runner.Run(ctx, dir, "log", "--reverse", "--format=%s %aI", "HEAD")
+	out, err := repo.runner.Run(ctx, dir, "log", "--reverse", "--format=%s %at", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "base renamed 2020-01-02T03:04:05+00:00") {
+	if !strings.Contains(string(out), "base renamed 1577934245") {
 		t.Errorf("log = %q, want author date preserved through reword", out)
 	}
 }

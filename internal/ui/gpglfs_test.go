@@ -2,7 +2,6 @@ package mainpage
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,15 +88,13 @@ func TestLogSignatureBadgeInAuthorCell(t *testing.T) {
 func TestLFSDialogTrackLocksContent(t *testing.T) {
 	ownConfig(t)
 	dir := cleanRepo(t)
+	neutralizeLFSFilter(t, dir)
 	writeFile(t, dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	writeFile(t, dir, "data.bin", advLFSPointer)
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-m", "lfs pointer")
 
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git not on PATH")
-	}
+	gitDir := gitOnlyPath(t)
 	fakeDir := t.TempDir()
 	logFile := filepath.Join(fakeDir, "argv.log")
 	script := "#!/bin/sh\n" +
@@ -116,7 +113,7 @@ func TestLFSDialogTrackLocksContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LFS_FAKE_LOG", logFile)
-	t.Setenv("PATH", fakeDir+":"+filepath.Dir(gitPath))
+	t.Setenv("PATH", fakeDir+":"+gitDir)
 
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)

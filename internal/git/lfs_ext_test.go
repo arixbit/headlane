@@ -130,6 +130,7 @@ func TestLFSLocksTextFallbackAndMissingTool(t *testing.T) {
 func TestLFSContentDiff(t *testing.T) {
 	ctx := context.Background()
 	dir := initRepo(t)
+	neutralizeLFSFilter(t, dir)
 	write(t, dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	write(t, dir, "data.bin", lfsPointer)
 	write(t, dir, "plain.txt", "hello\n")

@@ -300,6 +300,40 @@ func TestWorktreesDialogAddOpenLockRemoveDirty(t *testing.T) {
 	}
 }
 
+// gitOnlyPath returns a PATH containing only git itself (a
+// symlink in a temp dir). PATH=git's own directory does not hide
+// git-lfs on CI runners, where both live in /usr/bin.
+func gitOnlyPath(t *testing.T) string {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(dir, "git")); err != nil {
+		t.Skipf("cannot symlink git for PATH isolation: %v", err)
+	}
+	probe := exec.Command(filepath.Join(dir, "git"), "lfs", "version")
+	probe.Env = append(os.Environ(), "PATH="+dir)
+	if out, err := probe.CombinedOutput(); err == nil {
+		t.Skipf("git-lfs reachable via git exec dir despite PATH isolation: %s", out)
+	}
+	return dir
+}
+
+// neutralizeLFSFilter pins the repo's lfs filter driver to a
+// pass-through, overriding any system/global git-lfs install
+// (CI runners ship one). Otherwise git operations invoke the
+// real filter-process — or the fake stand-in, which does not
+// speak the protocol — and fail for environment reasons.
+func neutralizeLFSFilter(t *testing.T, dir string) {
+	t.Helper()
+	runGit(t, dir, "config", "filter.lfs.clean", "cat")
+	runGit(t, dir, "config", "filter.lfs.smudge", "cat")
+	runGit(t, dir, "config", "filter.lfs.process", "")
+	runGit(t, dir, "config", "filter.lfs.required", "false")
+}
+
 const advLFSPointer = "version https://git-lfs.github.com/spec/v1\n" +
 	"oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n" +
 	"size 12345\n"
@@ -307,6 +341,7 @@ const advLFSPointer = "version https://git-lfs.github.com/spec/v1\n" +
 func TestLFSDialogMissingAndFakeInstalled(t *testing.T) {
 	ownConfig(t)
 	dir := cleanRepo(t)
+	neutralizeLFSFilter(t, dir)
 	writeFile(t, dir, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 	writeFile(t, dir, "data.bin", advLFSPointer)
 	runGit(t, dir, "add", ".")
@@ -315,11 +350,7 @@ func TestLFSDialogMissingAndFakeInstalled(t *testing.T) {
 	writeFile(t, dir, "data.bin",
 		strings.Replace(advLFSPointer, "size 12345", "size 999", 1))
 
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git not on PATH")
-	}
-	gitDir := filepath.Dir(gitPath)
+	gitDir := gitOnlyPath(t)
 	t.Setenv("PATH", gitDir) // no git-lfs reachable
 
 	a := NewApp(dir)

@@ -452,7 +452,7 @@ func TestExtractFromCommitSplitsNonHead(t *testing.T) {
 	if got := gitOut(t, dir, "log", "--reverse", "--format=%s", "HEAD"); got != "c1\nc2 subject\nc3" {
 		t.Fatalf("log = %q", got)
 	}
-	if got := gitOut(t, dir, "show", "--stat", "--format=%an %ae %aI%n%B", remainder); !strings.Contains(got, "carol carol@example.com 2026-01-02T03:04:05+00:00") ||
+	if got := gitOut(t, dir, "show", "--stat", "--format=%an %ae %at%n%B", remainder); !strings.Contains(got, "carol carol@example.com 1767323045") ||
 		!strings.Contains(got, "c2 body") || !strings.Contains(got, "y.txt") ||
 		strings.Contains(got, "x.txt") {
 		t.Fatalf("remainder show = %q", got)
@@ -635,7 +635,7 @@ func TestExtractHunksFromHead(t *testing.T) {
 	if got := gitOut(t, dir, "show", "HEAD:other.txt"); got != "other2" {
 		t.Fatalf("HEAD other.txt = %q", got)
 	}
-	if got := gitOut(t, dir, "log", "-1", "--format=%an %aI %s", "HEAD"); got != "carol 2026-01-02T03:04:05+00:00 c2" {
+	if got := gitOut(t, dir, "log", "-1", "--format=%an %at %s", "HEAD"); got != "carol 1767323045 c2" {
 		t.Fatalf("remainder identity = %q", got)
 	}
 	if got := readFile(t, dir, "f.txt"); got != content {

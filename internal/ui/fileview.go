@@ -502,23 +502,23 @@ func (a *App) fileViewPanel() {
 					title += " @ " + shortHash(rev)
 				}
 				return title
-			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1))
+			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1), s.Shrink(1), s.MinWidth(0))
 			for _, tab := range []struct {
 				label string
 				mode  int
 			}{{"View", fvViewer}, {"Annotate", fvBlame}, {"History", fvHistory}} {
 				mode := tab.mode
-				ui.Button(tab.label).Key("fv-" + strings.ToLower(tab.label)).
+				ui.Button(tab.label).Key("fv-" + strings.ToLower(tab.label)).Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
 					Label(tab.label + " " + a.fvPath.Peek()).
 					Disabled(func() bool { return a.fvMode.Get() == mode }).
 					OnClick(func() { a.setHistoryMode(mode) })
 			}
-			ui.Button(a.L("Lines…")).Key("fv-selection-history").
+			ui.Button(a.L("Lines…")).Key("fv-selection-history").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
 				Label("History for lines of " + a.fvPath.Peek()).
 				OnClick(a.openSelectionHistory)
-			ui.Button("↻").Key("fv-refresh").Label("Refresh file view").
+			ui.Button("↻").Key("fv-refresh").Style(s.Shrink(0)).Label("Refresh file view").
 				OnClick(a.loadFileView)
-			ui.Button("✕").Key("fv-exit").Label("Close file view").
+			ui.Button("✕").Key("fv-exit").Style(s.Shrink(0)).Label("Close file view").
 				OnClick(a.closeFileView)
 		})
 		ui.Text(func() string {
