@@ -82,6 +82,7 @@ func (a *App) loadSettings() {
 		a.diffWS.Set("Show")
 	}
 	a.loadDeepen4()
+	a.loadDeepen5()
 	a.diffWrap.Set(a.settings.DiffWrap)
 	a.diffExpand.Set(a.settings.DiffExpandAll)
 	a.applyDiffOptions(false)
@@ -102,6 +103,7 @@ func (a *App) saveSettings() bool {
 	// Deepen4 block lives under its own key; write it after
 	// Settings so neither save clobbers the other.
 	a.saveDeepen4()
+	a.saveDeepen5()
 	return true
 }
 
@@ -118,6 +120,7 @@ func (a *App) protectedWarning(branch string) string {
 // and remotes from the open repository when there is one.
 func (a *App) openSettings() {
 	a.writeDeepen3Signals()
+	a.writeDeepen5Signals()
 	a.settingsExtDiff.Set(a.settings.ExternalDiffCommand)
 	a.settingsExtEditor.Set(a.settings.ExternalEditorCommand)
 	a.settingsGraphOptIn.Set(a.settings.CommitGraphOptIn)
@@ -175,6 +178,7 @@ func (a *App) confirmSettings() {
 	a.settings.CommitGraphOptIn = a.settingsGraphOptIn.Peek()
 	a.applyDeepen3(draft)
 	a.collectDeepen4()
+	a.collectDeepen5()
 	a.readPresentationSignals()
 	a.updateMethod.Set(a.settings.UpdateMethod)
 	if a.saveSettings() {
@@ -248,6 +252,7 @@ func (a *App) settingsDialogs() {
 					Label("Maintain commit-graph after fetches")
 				a.presentationSettingsSection()
 				a.deepen4SettingsSection()
+				a.deepen5SettingsSection()
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(a.lt("Commit identity:")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 					ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)

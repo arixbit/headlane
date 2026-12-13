@@ -342,18 +342,18 @@ func (a *App) deepen3OpsDialogs() {
 		ui.Row().Style(s.Gap(12)).Children(func() {
 			ui.Checkbox(a.d3Check, "Option A (cone / --no-ff / push URL)").Label("Option A")
 			ui.Checkbox(a.d3Check2, "Option B (--squash)").Label("Option B")
-			ui.Checkbox(a.d3Confirm, "Confirm destructive action").Label("Confirm destructive action")
+			ui.Checkbox(a.d3Confirm, a.L("Confirm destructive action")).Label("Confirm destructive action")
 		})
 		ui.List(a.d3Rows, func(r d3Row) string { return r.Value },
 			func(r d3Row, _ ui.ListRow) {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(r.Label).Style(s.FontSize(12), oneLine, s.Grow(1))
-					ui.Button("Use").Key("d3-row-" + r.Value).Label("Use " + r.Value).
+					ui.Button(a.L("Use")).Key("d3-row-" + r.Value).Label("Use " + r.Value).
 						OnClick(func() { a.d3RowAction(r) })
 				})
 			}).RowHeight(24).Label("Entries").Style(s.Height(120), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Close").Key("d3-close").OnClick(func() { a.d3Open.Set(false) })
+			ui.Button(a.L("Close")).Key("d3-close").OnClick(func() { a.d3Open.Set(false) })
 			ui.Button("Disable / Remove").Key("d3-disable").
 				OnClick(func() { a.d3Action("disable") })
 			ui.Button("Rename / All").Key("d3-alt").
@@ -364,7 +364,7 @@ func (a *App) deepen3OpsDialogs() {
 						a.d3Action("rename")
 					}
 				})
-			ui.PrimaryButton("Apply").Key("d3-apply").
+			ui.PrimaryButton(a.L("Apply")).Key("d3-apply").
 				OnClick(func() { a.d3Action("primary") })
 		})
 	})

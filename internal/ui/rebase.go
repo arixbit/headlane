@@ -380,6 +380,8 @@ func (a *App) rebaseDialogs() {
 			_, reason := a.rebaseState()
 			return reason
 		}).Style(s.FontSize(12), muted)
+		ui.Text(func() string { return a.rebasePreviewText() }).
+			Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(a.lt("Cancel")).Key("rebase-cancel").
 				OnClick(func() { a.rebaseOpen.Set(false) })

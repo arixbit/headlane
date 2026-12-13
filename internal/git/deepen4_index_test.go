@@ -115,10 +115,10 @@ func TestSearchIndexSynthetic2000(t *testing.T) {
 	if hits := search("bob synthetic", 5); len(hits) != 5 || hits[0].Author != "bob" {
 		t.Fatalf("bob hits = %d author %q, want limit 5", len(hits), hits[0].Author)
 	}
-	// Whole-token semantics: a prefix is not a match, and the
-	// empty answer still counts as the index answering.
-	if hits := search("needl", 0); len(hits) != 0 {
-		t.Fatalf("prefix query hits = %d, want 0", len(hits))
+	// Substring semantics (index v2): a prefix matches, same
+	// 20 needle commits as the full word.
+	if hits := search("needl", 0); len(hits) != 20 {
+		t.Fatalf("substring query hits = %d, want 20", len(hits))
 	}
 	// Tokenless and hash-prefix queries decline to SearchLog.
 	for _, q := range []string{"", "   ", "!!!", "deadbeef"} {

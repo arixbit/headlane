@@ -382,6 +382,13 @@ func (a *App) doRename() {
 func (a *App) openDelete(name string, force bool) {
 	a.deleteName = name
 	a.deleteForce = force
+	// Confirmation off in Settings: safe delete runs at once.
+	// A force delete (unmerged) still confirms — that ask is
+	// about data loss git refused, not routine confirmation.
+	if !force && !a.d5s().settings.ConfirmDeleteBranch {
+		a.doDelete()
+		return
+	}
 	a.deleteOpen.Set(true)
 }
 
@@ -503,7 +510,7 @@ func (a *App) operationBanner() {
 func (a *App) branchDialogs() {
 	ui.Dialog(a.newBranchOpen, func(panel ui.Element) {
 		panel.Style(s.Width(380))
-		ui.Text("New Branch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("New Branch")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			if a.newBranchFromLabel != "" {
 				return a.newBranchFromLabel
@@ -515,11 +522,11 @@ func (a *App) branchDialogs() {
 		}).Style(s.FontSize(12), muted)
 		ui.TextInput(a.newBranchName).Placeholder("Branch name").
 			OnSubmit(a.doNewBranch).Label("Branch name")
-		ui.Checkbox(a.newBranchOut, "Checkout branch").Label("Checkout branch")
+		ui.Checkbox(a.newBranchOut, a.L("Checkout branch")).Label("Checkout branch")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("new-branch-cancel").
+			ui.Button(a.L("Cancel")).Key("new-branch-cancel").
 				OnClick(func() { a.newBranchOpen.Set(false) })
-			ui.PrimaryButton("Create").Key("new-branch-create").
+			ui.PrimaryButton(a.L("Create")).Key("new-branch-create").
 				Disabled(func() bool {
 					return strings.TrimSpace(a.newBranchName.Get()) == ""
 				}).OnClick(a.doNewBranch)
@@ -527,14 +534,14 @@ func (a *App) branchDialogs() {
 	})
 	ui.Dialog(a.renameOpen, func(panel ui.Element) {
 		panel.Style(s.Width(380))
-		ui.Text("Rename Branch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Rename Branch")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.TextInput(a.renameName).Placeholder("Branch name").
 			OnSubmit(a.doRename).Label("New branch name")
-		ui.Checkbox(a.renameUnset, "Unset upstream").Label("Unset upstream")
+		ui.Checkbox(a.renameUnset, a.L("Unset upstream")).Label("Unset upstream")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("rename-cancel").
+			ui.Button(a.L("Cancel")).Key("rename-cancel").
 				OnClick(func() { a.renameOpen.Set(false) })
-			ui.PrimaryButton("Rename").Key("rename-ok").
+			ui.PrimaryButton(a.L("Rename")).Key("rename-ok").
 				Disabled(func() bool {
 					return strings.TrimSpace(a.renameName.Get()) == ""
 				}).OnClick(a.doRename)

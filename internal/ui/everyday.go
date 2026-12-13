@@ -384,8 +384,8 @@ func (a *App) openFetchOptions() {
 		names[i] = r.Name
 	}
 	a.fetchRemotes.Set(names)
-	a.fetchPrune.Set(false)
-	a.fetchTags.Set(false)
+	a.fetchPrune.Set(a.d5s().settings.FetchPruneDefault)
+	a.fetchTags.Set(a.d5s().settings.FetchTagsDefault == "all")
 	a.staleList.Set(nil)
 	a.staleChecked.Set(false)
 	a.staleNote.Set("Preview lists remote-tracking branches whose branch " +
@@ -703,7 +703,7 @@ func (a *App) openExternalDiff(surface diffSurface) {
 func (a *App) everydayDialogs() {
 	ui.Dialog(a.ignoreOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Add to .gitignore").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Add to .gitignore")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string { return a.ignorePath }).
 			Style(s.FontSize(12), muted, oneLine)
 		ui.Show(func() bool { return a.ignoreNote.Get() != "" }, func() {
@@ -721,9 +721,9 @@ func (a *App) everydayDialogs() {
 		ui.Text("The pattern is appended to the named .gitignore; "+
 			"the file itself is not deleted.").Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("ignore-cancel").
+			ui.Button(a.L("Cancel")).Key("ignore-cancel").
 				OnClick(func() { a.ignoreOpen.Set(false) })
-			ui.PrimaryButton("Add to .gitignore").Key("ignore-confirm").
+			ui.PrimaryButton(a.L("Add to .gitignore")).Key("ignore-confirm").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.confirmIgnore)
 		})
@@ -756,8 +756,8 @@ func (a *App) everydayDialogs() {
 				s.TextColor(s.Palette.Accent))
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Refresh").Key("ignored-refresh").OnClick(a.refreshIgnored)
-			ui.PrimaryButton("Close").Key("ignored-close").
+			ui.Button(a.L("Refresh")).Key("ignored-refresh").OnClick(a.refreshIgnored)
+			ui.PrimaryButton(a.L("Close")).Key("ignored-close").
 				OnClick(func() { a.ignoredOpen.Set(false) })
 		})
 	})
@@ -803,7 +803,7 @@ func (a *App) everydayDialogs() {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok || a.opState.Get() != ""
 				}).OnClick(a.checkoutSelectedTag)
-			ui.Button("Merge…").Key("tag-merge").Label("Merge tag").
+			ui.Button(a.L("Merge…")).Key("tag-merge").Label("Merge tag").
 				Disabled(func() bool {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok || a.opState.Get() != ""
@@ -820,7 +820,7 @@ func (a *App) everydayDialogs() {
 					})
 			})
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Delete…").Key("tag-delete").Label("Delete tag").
+			ui.Button(a.L("Delete…")).Key("tag-delete").Label("Delete tag").
 				Disabled(func() bool {
 					_, ok := a.selectedTag()
 					return a.busy.Get() || !ok
@@ -833,8 +833,8 @@ func (a *App) everydayDialogs() {
 				}).OnClick(func() { a.askDeleteTag(true) })
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Refresh").Key("tags-refresh").OnClick(a.refreshTags)
-			ui.PrimaryButton("Close").Key("tags-close").
+			ui.Button(a.L("Refresh")).Key("tags-refresh").OnClick(a.refreshTags)
+			ui.PrimaryButton(a.L("Close")).Key("tags-close").
 				OnClick(func() { a.tagsOpen.Set(false) })
 		})
 	})
@@ -860,7 +860,7 @@ func (a *App) everydayDialogs() {
 
 	ui.Dialog(a.pullOpen, func(panel ui.Element) {
 		panel.Style(s.Width(540))
-		ui.Text("Pull").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Pull")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(a.pullNote).Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(a.pullRemote, func() []string {
@@ -892,9 +892,9 @@ func (a *App) everydayDialogs() {
 			return "Conflicts, if any, land in the Continue/Abort banner."
 		}).Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("pull-cancel").
+			ui.Button(a.L("Cancel")).Key("pull-cancel").
 				OnClick(func() { a.pullOpen.Set(false) })
-			ui.PrimaryButton("Pull").Key("pull-confirm").
+			ui.PrimaryButton(a.L("Pull")).Key("pull-confirm").
 				Disabled(func() bool {
 					ok, _ := a.pullValid()
 					return a.busy.Get() || !ok
@@ -904,7 +904,7 @@ func (a *App) everydayDialogs() {
 
 	ui.Dialog(a.fetchOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Fetch").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Fetch")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text("Fetch updates remote-tracking refs only; no local branch "+
 			"or working tree changes.").Style(s.FontSize(12), muted)
 		ui.Checkbox(a.fetchPrune,
@@ -914,12 +914,12 @@ func (a *App) everydayDialogs() {
 		ui.Text("Remote branch cleanup").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(a.staleRemote, a.staleRemoteOptions).Label("Cleanup remote")
-			ui.Button("Preview stale branches").Key("fetch-preview-stale").
+			ui.Button(a.L("Preview stale branches")).Key("fetch-preview-stale").
 				Label("Preview stale branches").
 				Disabled(func() bool {
 					return a.busy.Get() || a.staleRemote.Get() == ""
 				}).OnClick(a.previewStale)
-			ui.Button("Prune…").Key("fetch-prune-stale").Label("Prune stale branches").
+			ui.Button(a.L("Prune…")).Key("fetch-prune-stale").Label("Prune stale branches").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.staleChecked.Get() ||
 						len(a.staleList.Get()) == 0
@@ -932,9 +932,9 @@ func (a *App) everydayDialogs() {
 			}).RowHeight(22).Label("Stale remote branches").
 			Style(s.Height(110), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("fetch-cancel").
+			ui.Button(a.L("Cancel")).Key("fetch-cancel").
 				OnClick(func() { a.fetchOpen.Set(false) })
-			ui.PrimaryButton("Fetch").Key("fetch-confirm").
+			ui.PrimaryButton(a.L("Fetch")).Key("fetch-confirm").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.confirmFetchOptions)
 		})
@@ -988,7 +988,7 @@ func (a *App) everydayDialogs() {
 			OnSubmit(a.confirmGoTo).Label("Hash or ref")
 		ui.Text(a.gotoNote).Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("goto-cancel").
+			ui.Button(a.L("Cancel")).Key("goto-cancel").
 				OnClick(func() { a.gotoOpen.Set(false) })
 			ui.PrimaryButton("Go").Key("goto-confirm").
 				Disabled(func() bool {
@@ -1015,7 +1015,7 @@ func (a *App) everydayDialogs() {
 			"combines messages. Pushed commits in between will need a "+
 			"force push afterwards.").Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("squash-cancel").
+			ui.Button(a.L("Cancel")).Key("squash-cancel").
 				OnClick(func() { a.squashOpen.Set(false) })
 			ui.PrimaryButton("Fold In").Key("squash-confirm").
 				Disabled(func() bool {

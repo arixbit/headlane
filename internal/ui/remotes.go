@@ -108,7 +108,7 @@ func (a *App) cancelDefineRemote() {
 func (a *App) defineRemoteDialog() {
 	ui.Dialog(a.remoteOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Define Remote").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Define Remote")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Name:").Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.remoteName).Placeholder("origin").
@@ -121,13 +121,13 @@ func (a *App) defineRemoteDialog() {
 				OnSubmit(a.confirmDefineRemote).
 				Label("Remote URL").Style(s.Grow(1))
 		})
-		ui.Checkbox(a.remoteFetch, "Fetch after defining").
+		ui.Checkbox(a.remoteFetch, a.L("Fetch after defining")).
 			Label("Fetch after defining")
 		ui.Text("A duplicate name or an unreachable URL is git's error, "+
 			"shown as-is; nothing is overwritten.").
 			Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("remote-cancel").OnClick(a.cancelDefineRemote)
+			ui.Button(a.L("Cancel")).Key("remote-cancel").OnClick(a.cancelDefineRemote)
 			ui.PrimaryButton("Define").Key("remote-confirm").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.defineRemoteValid()

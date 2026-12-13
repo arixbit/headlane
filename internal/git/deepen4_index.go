@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,8 +24,11 @@ import (
 // Nothing here runs automatically. The index is built only when
 // BuildSearchIndex is called explicitly (a Settings action the
 // user opted into, like WriteCommitGraph); opening a repository
-// or searching never builds or refreshes it behind the user's
-// back. SearchLogIndexed serves only a fresh index and reports
+// or searching never builds it behind the user's back.
+// RefreshSearchIndexIfStale (deepen5_index.go) is the opt-in
+// auto-refresh half: it rebuilds an existing, stale index when
+// the caller — having the user's opt-in — asks, and never
+// creates one. SearchLogIndexed serves only a fresh index and reports
 // usedIndex=false otherwise — missing, corrupt, oversized,
 // wrong version, or stale — so the caller falls back to
 // SearchLog and the answer is never silently out of date.
@@ -36,20 +38,24 @@ import (
 // peeled target, and the worktree .mailmap (author names in the
 // stored rows are mailmap-rewritten). Any commit, branch, tag,
 // checkout or mailmap edit makes the index stale; it is then
-// ignored until the user rebuilds it. Stash entries are not
+// ignored until it is rebuilt (explicitly, or by an
+// opted-in RefreshSearchIndexIfStale). Stash entries are not
 // indexed: like SearchLog, results are raw branch-history
 // commits with no stash rows spliced in.
 //
-// Query semantics are whole-token AND, case-insensitive: every
-// token in the query must appear as a token in the commit's
-// subject, body or author (name or email). That is narrower
-// than SearchLog's substring search — "fix" does not match
-// "fixes", and there is no regex, hash-prefix, branch, path or
-// date filter here. A query with no tokens, or a bare hex
-// hash-prefix, reports usedIndex=false so the caller falls back
-// rather than answering a different question than was asked.
-// CJK text is indexed as unigrams+bigrams, so a Chinese query
-// matches without word spacing.
+// Query semantics (index v2) are substring AND,
+// case-insensitive: the query splits into whitespace-separated
+// terms, and every term must appear as a substring of the
+// commit's subject, body or author (name or email) — "fix"
+// matches "fixes". There is no regex, hash-prefix, branch,
+// path or date filter here. A term of 3+ runes is answered
+// from trigram postings plus substring verification; an
+// all-CJK term of any length from unigram/bigram postings
+// (CJK text has no word spacing) plus verification. A shorter
+// non-CJK term, a tokenless query, or a bare hex hash-prefix
+// reports usedIndex=false so the caller falls back to
+// SearchLog rather than answering a different question than
+// was asked. See deepen5_index.go.
 
 const (
 	// MaxSearchIndexCommits caps BuildSearchIndex: a history
@@ -63,7 +69,7 @@ const (
 	// unusable, never loaded into memory.
 	MaxSearchIndexBytes = 64 << 20
 
-	searchIndexVersion = 1
+	searchIndexVersion = 2
 	searchIndexName    = "searchindex.json"
 )
 
@@ -72,36 +78,46 @@ const (
 // cap and the measured size.
 var ErrSearchIndexTooLarge = errors.New("search index too large")
 
-// SearchIndexStats describes a built index: how many commits and
-// distinct tokens it holds, the persisted file's size, and when
-// it was built.
+// SearchIndexStats describes a built index: how many commits,
+// distinct tokens and distinct trigrams it holds, the
+// persisted file's size, and when it was built. Reused counts
+// the commits whose tokenization a build carried over from
+// the previous index unchanged (0 for a first build and for
+// status reads of an existing index).
 type SearchIndexStats struct {
-	Commits int
-	Tokens  int
-	Bytes   int64
-	BuiltAt time.Time
+	Commits  int
+	Tokens   int
+	Trigrams int
+	Reused   int
+	Bytes    int64
+	BuiltAt  time.Time
 }
 
 // searchIndexFile is the persisted form. Version gates format
 // changes: a file of any other version is ignored, not migrated
-// (rebuilding is the migration). Commits are stored whole, in
+// (rebuilding is the migration; a v1 file is simply unusable
+// until the user rebuilds). Commits are stored whole, in
 // the Log's --topo-order, so a hit needs no second git call and
 // results keep history order; Postings maps each token to the
-// ascending indices of commits containing it.
+// ascending indices of commits containing it, and Trigrams
+// (v2) does the same for each lowercase trigram of the indexed
+// fields, for substring candidate generation.
 type searchIndexFile struct {
 	Version     int              `json:"version"`
 	Fingerprint string           `json:"fingerprint"`
 	BuiltAt     time.Time        `json:"builtAt"`
 	Commits     []Commit         `json:"commits"`
 	Postings    map[string][]int `json:"postings"`
+	Trigrams    map[string][]int `json:"trigrams"`
 }
 
 func (f *searchIndexFile) stats(bytes int64) SearchIndexStats {
 	return SearchIndexStats{
-		Commits: len(f.Commits),
-		Tokens:  len(f.Postings),
-		Bytes:   bytes,
-		BuiltAt: f.BuiltAt,
+		Commits:  len(f.Commits),
+		Tokens:   len(f.Postings),
+		Trigrams: len(f.Trigrams),
+		Bytes:    bytes,
+		BuiltAt:  f.BuiltAt,
 	}
 }
 
@@ -154,16 +170,34 @@ func (r *Repo) BuildSearchIndex(ctx context.Context) (SearchIndexStats, error) {
 		}
 	}
 
+	// Reuse the previous index's tokenization for commits
+	// whose indexed text is unchanged, so a refresh after one
+	// new commit does not re-tokenize the whole history. An
+	// unusable previous index (missing, corrupt, older
+	// version) simply means no reuse.
+	var reuse searchIndexReuse
+	if old, _, ok, _ := r.loadSearchIndex(ctx); ok {
+		reuse = newSearchIndexReuse(old)
+	}
 	file := searchIndexFile{
 		Version:     searchIndexVersion,
 		Fingerprint: fingerprint,
 		BuiltAt:     time.Now().UTC(),
 		Commits:     commits,
 		Postings:    make(map[string][]int),
+		Trigrams:    make(map[string][]int),
 	}
+	reused := 0
 	for i, c := range commits {
-		for _, token := range commitTokens(c) {
+		tokens, trigrams, wasReused := reuse.forCommit(c)
+		if wasReused {
+			reused++
+		}
+		for _, token := range tokens {
 			file.Postings[token] = append(file.Postings[token], i)
+		}
+		for _, tri := range trigrams {
+			file.Trigrams[tri] = append(file.Trigrams[tri], i)
 		}
 	}
 	data, err := json.Marshal(file)
@@ -190,7 +224,9 @@ func (r *Repo) BuildSearchIndex(ctx context.Context) (SearchIndexStats, error) {
 	if info, err := os.Stat(path); err == nil {
 		cacheSearchIndex(path, info, &file)
 	}
-	return file.stats(int64(len(data))), nil
+	stats := file.stats(int64(len(data)))
+	stats.Reused = reused
+	return stats, nil
 }
 
 // SearchIndexStatus reports the persisted index and whether it
@@ -213,69 +249,21 @@ func (r *Repo) SearchIndexStatus(ctx context.Context) (SearchIndexStats, bool, e
 	return file.stats(bytes), fresh, nil
 }
 
-// SearchLogIndexed answers a whole-token AND query from the
+// SearchLogIndexed answers a substring-AND query from the
 // index, newest first in the Log's topo order, at most limit
-// commits (limit <= 0 means SearchLogDefaultLimit). usedIndex
+// commits (limit <= 0 means SearchLogDefaultLimit). Terms are
+// whitespace-separated and case-insensitive; each must be a
+// substring of the commit's subject, body or author. usedIndex
 // is false — with no results and no error — whenever the index
 // cannot honestly answer: missing, corrupt, oversized, wrong
-// version, stale, a tokenless query, or a bare hash-prefix. The
-// caller then falls back to SearchLog. A fresh index with no
-// matches returns usedIndex=true and no commits; that emptiness
-// is the answer, not a fallback signal.
+// version, stale, a tokenless query, a bare hash-prefix, or a
+// non-CJK term under 3 runes (no trigram to look up; all-CJK
+// terms of any length are answered from bigram/unigram
+// postings). The caller then falls back to SearchLog. A fresh
+// index with no matches returns usedIndex=true and no commits;
+// that emptiness is the answer, not a fallback signal.
 func (r *Repo) SearchLogIndexed(ctx context.Context, query string, limit int) ([]Commit, bool, error) {
-	if limit <= 0 {
-		limit = SearchLogDefaultLimit
-	}
-	tokens := queryTokens(query)
-	if len(tokens) == 0 || isHexPrefix(strings.TrimSpace(query)) {
-		return nil, false, nil
-	}
-	file, _, ok, err := r.loadSearchIndex(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	if !ok {
-		return nil, false, nil
-	}
-	fresh, err := r.searchIndexFresh(ctx, file)
-	if err != nil {
-		return nil, false, err
-	}
-	if !fresh {
-		return nil, false, nil
-	}
-
-	// Intersect postings, smallest first; every posting list is
-	// ascending, so the survivors sort back into history order.
-	lists := make([][]int, 0, len(tokens))
-	for _, token := range tokens {
-		list := file.Postings[token]
-		if len(list) == 0 {
-			return nil, true, nil
-		}
-		lists = append(lists, list)
-	}
-	sort.Slice(lists, func(i, j int) bool { return len(lists[i]) < len(lists[j]) })
-	var hits []int
-outer:
-	for _, idx := range lists[0] {
-		for _, list := range lists[1:] {
-			pos := sort.SearchInts(list, idx)
-			if pos >= len(list) || list[pos] != idx {
-				continue outer
-			}
-		}
-		hits = append(hits, idx)
-	}
-	sort.Ints(hits)
-	if len(hits) > limit {
-		hits = hits[:limit]
-	}
-	commits := make([]Commit, 0, len(hits))
-	for _, idx := range hits {
-		commits = append(commits, file.Commits[idx])
-	}
-	return commits, true, nil
+	return r.searchLogIndexed(ctx, query, limit)
 }
 
 // DeleteSearchIndex removes the persisted index — the opt-out
@@ -321,10 +309,12 @@ func (r *Repo) loadSearchIndex(ctx context.Context) (file *searchIndexFile, byte
 	}
 	// Posting indices must address stored commits; a file that
 	// fails this is corrupt however clean its JSON was.
-	for _, list := range decoded.Postings {
-		for _, idx := range list {
-			if idx < 0 || idx >= len(decoded.Commits) {
-				return nil, 0, false, nil
+	for _, postings := range []map[string][]int{decoded.Postings, decoded.Trigrams} {
+		for _, list := range postings {
+			for _, idx := range list {
+				if idx < 0 || idx >= len(decoded.Commits) {
+					return nil, 0, false, nil
+				}
 			}
 		}
 	}

@@ -403,7 +403,7 @@ func (a *App) logToolbar() {
 				return fmt.Sprintf("%d matches in full history",
 					len(a.filtered()))
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent), oneLine)
-			ui.Button("Clear filters").Key("log-clear-filters").
+			ui.Button(a.L("Clear filters")).Key("log-clear-filters").
 				Label("Clear filters").OnClick(a.clearLogFilter)
 		})
 	})

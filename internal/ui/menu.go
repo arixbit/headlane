@@ -326,6 +326,8 @@ func (a *App) registerShortcuts() {
 	bind("next-change", func() { a.gotoChange(a.activeDiffSurface(), 1) })
 	bind("prev-change", func() { a.gotoChange(a.activeDiffSurface(), -1) })
 	bind("settings", a.openSettings)
+	bind("cl-next", func() { a.moveSelectedToAdjacentChangelist(1) })
+	bind("cl-prev", func() { a.moveSelectedToAdjacentChangelist(-1) })
 }
 
 // shortcutHelpRows is the Help > Keyboard Shortcuts list with

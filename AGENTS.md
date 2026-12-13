@@ -403,3 +403,22 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   Local History scope, LFS migrate, packaging signing,
   cross-platform GUI, merge scroll sync, credentials keychain,
   Settings/i18n/presentation completeness, state persistence.
+- Deepen-shallow batch 5 (audit unchanged 97/17/3 — long-tail
+  narrowing, no row upgraded) is done: config/deepen5.go
+  (confirmations, fetch/push defaults, commit cleanup wired to
+  CommitOptions.Cleanup, graph colour themes/lane width/ref
+  label style/Log columns/density/font/tab width, index
+  auto-refresh, per-repo layouts; saveSettings writes deepen4
+  then deepen5 after Settings), git/deepen5_index.go (index v2
+  trigram substring, RefreshSearchIndexIfStale with tokenization
+  reuse; v1 files ignored until rebuild), git/deepen5_preview.go
+  (PreviewInteractiveRebase, ShelfFileDiff), monorepo probe
+  (100k files: Status clean 744ms, watcher cap truncates),
+  ui/deepen5.go (settings section, preview text, shelf diff
+  dialog, three-pane in-pane edit+save fingerprint-guarded,
+  per-repo layout restore, cl-next/cl-prev keymap actions),
+  i18n dictionary 318 keys with ~185 wired call sites.
+  Confirmation-off skips dialogs except force-delete and
+  untracked rollback, which always ask. Density/font apply on
+  next launch (Table built once). Still 浅: same structural
+  list as batch 4.

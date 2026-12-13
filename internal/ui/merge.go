@@ -388,7 +388,7 @@ func (a *App) conflictsDialog() {
 						Label("External merge tool " + c.Path).
 						Disabled(func() bool { return a.busy.Get() }).
 						OnClick(func() { a.doExternalMerge(c.Path) })
-					ui.PrimaryButton("Merge…").Key("merge-" + c.Path).
+					ui.PrimaryButton(a.L("Merge…")).Key("merge-" + c.Path).
 						Label("Merge " + c.Path).
 						OnClick(func() { a.openMerge(c.Path) })
 				})
@@ -415,7 +415,7 @@ func (a *App) conflictsDialog() {
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doApplyNonConflicting)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("conflicts-close").
+			ui.Button(a.L("Close")).Key("conflicts-close").
 				OnClick(func() { a.conflictsOpen.Set(false) })
 		})
 	})
@@ -489,9 +489,9 @@ func (a *App) mergeEditorDialog() {
 				}).
 				OnClick(a.openNextConflictFile)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Cancel").Key("merge-cancel").
+			ui.Button(a.L("Cancel")).Key("merge-cancel").
 				OnClick(func() { a.mergeOpen.Set(false) })
-			ui.PrimaryButton("Apply").Key("merge-apply").
+			ui.PrimaryButton(a.L("Apply")).Key("merge-apply").
 				Disabled(func() bool {
 					_ = a.mergeCenter.Version()
 					return !a.mergeDetail.Editable() || a.unresolved() < 0

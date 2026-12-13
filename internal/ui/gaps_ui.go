@@ -746,9 +746,9 @@ func (a *App) gapsDialogs() {
 			}).RowHeight(24).Label("Commits to push").
 			Style(s.Height(192), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("push-up-to-cancel").
+			ui.Button(a.L("Cancel")).Key("push-up-to-cancel").
 				OnClick(func() { a.pushUpToOpen.Set(false) })
-			ui.PrimaryButton("Push").Key("push-up-to-confirm").
+			ui.PrimaryButton(a.L("Push")).Key("push-up-to-confirm").
 				Disabled(func() bool { return len(a.pushUpToCommits.Get()) == 0 }).
 				OnClick(a.doPushUpTo)
 		})
@@ -786,7 +786,7 @@ func (a *App) gapsDialogs() {
 			Style(s.Grow(1), s.Width(s.Fill),
 				s.BorderColor(s.Palette.Border), s.BorderWidth(1))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.PrimaryButton("Close").Key("repo-rev-close").
+			ui.PrimaryButton(a.L("Close")).Key("repo-rev-close").
 				OnClick(func() { a.repoRevOpen.Set(false) })
 		})
 	})
@@ -800,7 +800,7 @@ func (a *App) gapsDialogs() {
 		ui.Text(func() string { return a.undoNote() }).
 			Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("undo-cancel").
+			ui.Button(a.L("Cancel")).Key("undo-cancel").
 				OnClick(func() { a.undoOpen.Set(false) })
 			ui.PrimaryButton("Undo Commit").Key("undo-confirm").
 				OnClick(a.doUndoLastCommit)
@@ -821,7 +821,7 @@ func (a *App) gapsDialogs() {
 			}).RowHeight(22).Label("Files to renormalize").
 			Style(s.Height(176), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("crlf-cancel").
+			ui.Button(a.L("Cancel")).Key("crlf-cancel").
 				OnClick(func() { a.crlfFixOpen.Set(false) })
 			ui.PrimaryButton("Renormalize").Key("crlf-confirm").
 				OnClick(a.doRenormalize)
@@ -837,7 +837,7 @@ func (a *App) gapsDialogs() {
 				ui.TextInput(a.selStart).Label("Start line").Style(s.Width(72))
 				ui.Text("to").Style(s.FontSize(12), muted, oneLine)
 				ui.TextInput(a.selEnd).Label("End line").Style(s.Width(72))
-				ui.Button("Search").Key("hist-search").
+				ui.Button(a.L("Search")).Key("hist-search").
 					Label("Search history for lines").
 					OnClick(func() {
 						a.histLimit = historyPageSize
@@ -874,7 +874,7 @@ func (a *App) gapsDialogs() {
 			Style(s.Height(288), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Show(a.histHasMore.Get, func() {
-				ui.Button("Load more").Key("hist-more").
+				ui.Button(a.L("Load more")).Key("hist-more").
 					Label("Load more history").
 					OnClick(func() {
 						a.histLimit += historyPageSize
@@ -882,7 +882,7 @@ func (a *App) gapsDialogs() {
 					})
 			})
 			ui.Box().Style(s.Grow(1))
-			ui.PrimaryButton("Close").Key("hist-close").
+			ui.PrimaryButton(a.L("Close")).Key("hist-close").
 				OnClick(func() { a.histOpen.Set(false) })
 		})
 	})

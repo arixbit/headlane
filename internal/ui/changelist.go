@@ -566,14 +566,14 @@ func (a *App) doDeleteShelf() {
 func (a *App) changelistDialogs() {
 	ui.Dialog(a.clNewOpen, func(panel ui.Element) {
 		panel.Style(s.Width(420))
-		ui.Text("New Changelist").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("New Changelist")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.TextInput(a.clNewName).Placeholder("Name").
 			OnSubmit(a.confirmNewChangelist).Label("Changelist name")
 		ui.Checkbox(a.clNewActive, "Set active").Label("Set active")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("cl-new-cancel").
+			ui.Button(a.L("Cancel")).Key("cl-new-cancel").
 				OnClick(func() { a.clNewOpen.Set(false) })
-			ui.PrimaryButton("Create").Key("cl-new-confirm").
+			ui.PrimaryButton(a.L("Create")).Key("cl-new-confirm").
 				Disabled(func() bool { return strings.TrimSpace(a.clNewName.Get()) == "" }).
 				OnClick(a.confirmNewChangelist)
 		})
@@ -584,9 +584,9 @@ func (a *App) changelistDialogs() {
 		ui.TextInput(a.clRenameName).Placeholder("Name").
 			OnSubmit(a.confirmRenameChangelist).Label("Changelist name")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("cl-rename-cancel").
+			ui.Button(a.L("Cancel")).Key("cl-rename-cancel").
 				OnClick(func() { a.clRenameOpen.Set(false) })
-			ui.PrimaryButton("Rename").Key("cl-rename-confirm").
+			ui.PrimaryButton(a.L("Rename")).Key("cl-rename-confirm").
 				Disabled(func() bool { return strings.TrimSpace(a.clRenameName.Get()) == "" }).
 				OnClick(a.confirmRenameChangelist)
 		})
@@ -606,7 +606,7 @@ func (a *App) changelistDialogs() {
 
 	ui.Dialog(a.shelveOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Shelve Changes").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Shelve Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return "On branch " + a.branchLabel.Get()
 		}).Style(s.FontSize(12), muted, oneLine)
@@ -625,9 +625,9 @@ func (a *App) changelistDialogs() {
 		ui.Text(func() string { _, reason := a.shelveState(); return reason }).
 			Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("shelve-cancel").
+			ui.Button(a.L("Cancel")).Key("shelve-cancel").
 				OnClick(func() { a.shelveOpen.Set(false) })
-			ui.PrimaryButton("Shelve Changes").Key("shelve-confirm").
+			ui.PrimaryButton(a.L("Shelve Changes")).Key("shelve-confirm").
 				Disabled(func() bool { ok, _ := a.shelveState(); return !ok }).
 				OnClick(a.confirmShelve)
 		})
@@ -635,7 +635,7 @@ func (a *App) changelistDialogs() {
 
 	ui.Dialog(a.unshelveOpen, func(panel ui.Element) {
 		panel.Style(s.Width(620))
-		ui.Text("Unshelve Changes").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Unshelve Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return "Apply to branch " + a.branchLabel.Get()
 		}).Style(s.FontSize(12), muted, oneLine)
@@ -684,7 +684,10 @@ func (a *App) changelistDialogs() {
 						OnClick(func() {
 							a.shelfPicked.Toggle(f.Path)
 						})
-					ui.Text(f.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
+					ui.Button(f.Path).Key("shelf-diff-" + f.Path).
+						Label("Show shelf diff for " + f.Path).
+						Style(s.Grow(1)).
+						OnClick(func() { a.openShelfFileDiff(f.Path) })
 					if f.Binary {
 						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
 					} else if f.Added != 0 || f.Deleted != 0 {
@@ -709,24 +712,24 @@ func (a *App) changelistDialogs() {
 			}
 			return ""
 		}).Style(s.FontSize(12), muted)
-		ui.Checkbox(a.shelfRemove, "Remove shelf after successful unshelve").
+		ui.Checkbox(a.shelfRemove, a.L("Remove shelf after successful unshelve")).
 			Label("Remove shelf after successful unshelve")
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Rename…").Key("shelf-rename").Label("Rename shelf").
+			ui.Button(a.L("Rename…")).Key("shelf-rename").Label("Rename shelf").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.shelfList.Get()) == 0
 				}).OnClick(func() {
 				a.shelfRenameName.Set(a.selectedShelf().Name)
 				a.shelfRenameOpen.Set(true)
 			})
-			ui.Button("Delete…").Key("shelf-delete").Label("Delete shelf").
+			ui.Button(a.L("Delete…")).Key("shelf-delete").Label("Delete shelf").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.shelfList.Get()) == 0
 				}).OnClick(func() { a.deleteShelfOpen.Set(true) })
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Cancel").Key("unshelve-cancel").
+			ui.Button(a.L("Cancel")).Key("unshelve-cancel").
 				OnClick(func() { a.unshelveOpen.Set(false) })
-			ui.PrimaryButton("Unshelve Changes").Key("unshelve-confirm").
+			ui.PrimaryButton(a.L("Unshelve Changes")).Key("unshelve-confirm").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.shelfList.Get()) == 0 ||
 						a.opState.Get() != "" || a.shelfPicked.Len() == 0
@@ -745,9 +748,9 @@ func (a *App) changelistDialogs() {
 		ui.TextInput(a.shelfRenameName).Placeholder("Name").
 			OnSubmit(a.confirmRenameShelf).Label("Shelf name")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("shelf-rename-cancel").
+			ui.Button(a.L("Cancel")).Key("shelf-rename-cancel").
 				OnClick(func() { a.shelfRenameOpen.Set(false) })
-			ui.PrimaryButton("Rename").Key("shelf-rename-confirm").
+			ui.PrimaryButton(a.L("Rename")).Key("shelf-rename-confirm").
 				Disabled(func() bool { return strings.TrimSpace(a.shelfRenameName.Get()) == "" }).
 				OnClick(a.confirmRenameShelf)
 		})

@@ -136,7 +136,7 @@ func (a *App) smartCheckoutDialogs() {
 				Label("Force Checkout").
 				OnClick(func() { a.smartForceOpen.Set(true) })
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Cancel").Key("smart-cancel").
+			ui.Button(a.L("Cancel")).Key("smart-cancel").
 				OnClick(func() { a.smartOpen.Set(false) })
 			ui.PrimaryButton("Smart Checkout").Key("smart-checkout").
 				OnClick(a.doSmartCheckout)

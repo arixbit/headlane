@@ -601,7 +601,7 @@ func (a *App) historyPanel() {
 			Label("File history versions").
 			Style(s.Height(168), s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Button("Compare with Local").Key("fh-compare-local").
+			ui.Button(a.L("Compare with Local")).Key("fh-compare-local").
 				Label("Compare selected version with local").
 				Disabled(func() bool { return a.fhSelected.Get() == "" }).
 				OnClick(func() {
@@ -632,7 +632,7 @@ func (a *App) historyPanel() {
 					return a.busy.Get() || a.fhSelected.Get() == ""
 				}).OnClick(a.askRestore)
 			ui.Show(func() bool { return a.fhHasMore.Get() }, func() {
-				ui.Button("Load more versions").Key("fh-more").
+				ui.Button(a.L("Load more versions")).Key("fh-more").
 					Label("Load more versions").
 					OnClick(func() {
 						a.fhLimit += historyPageSize

@@ -157,7 +157,7 @@ func (a *App) repoMaintDialog() {
 			})
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.PrimaryButton("Close").Key("rm-close").
+			ui.PrimaryButton(a.L("Close")).Key("rm-close").
 				Label("Close repository maintenance").
 				OnClick(func() { a.rmOpen.Set(false) })
 		})
@@ -301,16 +301,16 @@ func (a *App) treeOpsDialog() {
 		ui.Text(a.toNote).Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return a.toPath != "" && !a.toIsDir }, func() {
-				ui.Button("Open in External Editor").Key("to-editor").
+				ui.Button(a.L("Open in External Editor")).Key("to-editor").
 					Label("Open in external editor").OnClick(a.doOpenExternalEditor)
 			})
 			ui.Show(func() bool { return a.toPath != "" }, func() {
-				ui.Button("Delete…").Key("to-delete").Label("Delete").
+				ui.Button(a.L("Delete…")).Key("to-delete").Label("Delete").
 					Disabled(func() bool { return a.busy.Get() }).
 					OnClick(func() { a.toDeleteOpen.Set(true) })
 			})
 			ui.Box().Style(s.Grow(1))
-			ui.PrimaryButton("Close").Key("to-close").Label("Close file operations").
+			ui.PrimaryButton(a.L("Close")).Key("to-close").Label("Close file operations").
 				OnClick(func() { a.toOpen.Set(false) })
 		})
 	})
@@ -453,7 +453,7 @@ func (a *App) folderSyncDialog() {
 			}).RowHeight(24).Label("Sync actions").
 			Style(s.Height(360), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("fs-cancel").Label("Cancel sync").
+			ui.Button(a.L("Cancel")).Key("fs-cancel").Label("Cancel sync").
 				OnClick(func() { a.fsOpen.Set(false) })
 			ui.PrimaryButton("Apply Checked…").Key("fs-apply").
 				Label("Apply checked sync actions").OnClick(a.askFolderSync)
@@ -578,7 +578,7 @@ func (a *App) batchBranchDialog() {
 			ui.Text("Remote").Style(s.FontSize(12), muted, oneLine)
 			ui.TextInput(a.bbRemote).Label("Push remote").Style(s.Width(140))
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Update (ff-only)").Key("bb-update").
+			ui.Button(a.L("Update (ff-only)")).Key("bb-update").
 				Label("Update checked branches fast-forward only").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() { a.doBatchBranches(false) })
@@ -586,7 +586,7 @@ func (a *App) batchBranchDialog() {
 				Label("Push checked branches").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() { a.doBatchBranches(true) })
-			ui.Button("Close").Key("bb-close").Label("Close batch branches").
+			ui.Button(a.L("Close")).Key("bb-close").Label("Close batch branches").
 				OnClick(func() { a.bbOpen.Set(false) })
 		})
 	})
@@ -676,7 +676,7 @@ func (a *App) extractHunksDialog() {
 			}).RowHeight(24).Label("Hunks in this file").
 			Style(s.Height(300), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("eh-cancel").Label("Cancel extract hunks").
+			ui.Button(a.L("Cancel")).Key("eh-cancel").Label("Cancel extract hunks").
 				OnClick(func() { a.ehOpen.Set(false) })
 			ui.PrimaryButton("Extract Checked Hunks").Key("eh-confirm").
 				Label("Extract checked hunks").

@@ -521,6 +521,14 @@ func (a *App) openRollback(targets []git.Change) {
 	// Never pre-checked: deleting untracked files is its own
 	// explicit choice every time.
 	a.rollbackDeleteUntracked.Set(false)
+	// Confirmation off: tracked rollback runs at once; any
+	// untracked target keeps the dialog (its delete checkbox
+	// is a per-operation choice, never a remembered default).
+	if !a.d5s().settings.ConfirmRollback &&
+		!slices.ContainsFunc(targets, func(c git.Change) bool { return c.Untracked() }) {
+		a.doRollback()
+		return
+	}
 	a.rollbackOpen.Set(true)
 }
 
@@ -591,7 +599,7 @@ func (a *App) workingDiffPanel() {
 					return !ok || !hasStaged(c) ||
 						a.wdKind.Get() == int(git.WorkingStaged)
 				}).OnClick(func() { a.setWorkingKind(git.WorkingStaged) })
-			ui.Button("Annotate").Key("wd-annotate").
+			ui.Button(a.L("Annotate")).Key("wd-annotate").
 				Label("Annotate this file").
 				OnClick(func() { a.openBlame(a.wdSelected.Peek(), "") })
 			ui.Button("History").Key("wd-history").
@@ -650,7 +658,7 @@ func (a *App) workingDiffPanel() {
 				ui.Show(func() bool {
 					return a.wdKind.Get() == int(git.WorkingUnstaged)
 				}, func() {
-					ui.Button("Stage selected lines").Key("wd-stage-lines").
+					ui.Button(a.L("Stage selected lines")).Key("wd-stage-lines").
 						Label("Stage selected lines").
 						Disabled(func() bool {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
@@ -666,7 +674,7 @@ func (a *App) workingDiffPanel() {
 				ui.Show(func() bool {
 					return a.wdKind.Get() == int(git.WorkingStaged)
 				}, func() {
-					ui.Button("Unstage selected lines").Key("wd-unstage-lines").
+					ui.Button(a.L("Unstage selected lines")).Key("wd-unstage-lines").
 						Label("Unstage selected lines").
 						Disabled(func() bool {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
@@ -720,7 +728,7 @@ func (a *App) changesDialogs() {
 		ui.Text(func() string { _, reason := a.rollbackState(); return reason }).
 			Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("rollback-cancel").
+			ui.Button(a.L("Cancel")).Key("rollback-cancel").
 				OnClick(func() { a.rollbackOpen.Set(false) })
 			ui.PrimaryButton(func() string {
 				if allUntracked(a.rollbackTargets) {

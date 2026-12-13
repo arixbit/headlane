@@ -50,6 +50,9 @@ type CommitOptions struct {
 	// this in advanced options behind a warning; the UI does
 	// the same and never persists it.
 	NoVerify bool
+	// Cleanup is git commit --cleanup mode ("default", "strip",
+	// "whitespace", "verbatim"); "" leaves git's default.
+	Cleanup string
 }
 
 // Validate checks the options that can be wrong before git runs,
@@ -91,6 +94,10 @@ func (o CommitOptions) args(message string) []string {
 	}
 	if o.SignOff {
 		args = append(args, "-s")
+	}
+	switch strings.TrimSpace(o.Cleanup) {
+	case "default", "strip", "whitespace", "verbatim":
+		args = append(args, "--cleanup="+strings.TrimSpace(o.Cleanup))
 	}
 	switch {
 	case o.Signing == SigningOff:

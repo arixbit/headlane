@@ -420,7 +420,7 @@ func (a *App) mergedDeleteDialogs() {
 			return text
 		}).Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("merged-delete-cancel").
+			ui.Button(a.L("Cancel")).Key("merged-delete-cancel").
 				OnClick(func() { st.mergedOpen.Set(false) })
 			ui.PrimaryButton(func() string {
 				return fmt.Sprintf("Delete %d Branch(es)…",

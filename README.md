@@ -239,7 +239,14 @@ grew from 112: worktree/LFS/bisect/reflog were previously excluded
 as unverified on the Rebased side; they are implemented now and
 counted against current IntelliJ/standard git behavior, with the
 Rebased side still noted unverified in the audit.)
-The PNG icons are also not pushed yet.
+Batch 5 (long-tail) narrowed the shallow rows without upgrading
+any: confirmation toggles, fetch/push defaults, commit cleanup,
+graph colour themes/columns/density, a 318-key zh-CN dictionary
+with ~185 wired call sites, substring search index v2 with
+incremental/auto refresh, rebase graph preview, shelve per-file
+diff, changelist move shortcuts, editable three-pane panes,
+per-repository layouts, and a 100k-file monorepo probe
+(Status clean 744ms). The PNG icons are also not pushed yet.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup, submenu and branch-compare inspector feel,

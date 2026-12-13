@@ -689,7 +689,7 @@ func (a *App) logDialogs() {
 	ui.Dialog(a.checkoutOpen, func(panel ui.Element) {
 		panel.Style(s.Width(460))
 		c := a.checkoutTarget
-		ui.Text("Checkout Revision").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Checkout Revision")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(fmt.Sprintf("Check out %s '%s'? HEAD will be detached — "+
 			"you will not be on any branch, and commits made here belong to no branch "+
 			"until you create one.", c.Short, c.Subject)).
@@ -704,15 +704,15 @@ func (a *App) logDialogs() {
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("checkout-cancel").
+			ui.Button(a.L("Cancel")).Key("checkout-cancel").
 				OnClick(func() { a.checkoutOpen.Set(false) })
-			ui.PrimaryButton("Checkout").Key("checkout-confirm").
+			ui.PrimaryButton(a.L("Checkout")).Key("checkout-confirm").
 				OnClick(a.doCheckoutRevision)
 		})
 	})
 	ui.Dialog(a.tagOpen, func(panel ui.Element) {
 		panel.Style(s.Width(420))
-		ui.Text("New Tag").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("New Tag")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(fmt.Sprintf("Tag commit %s '%s'",
 			a.tagTarget.Short, a.tagTarget.Subject)).Style(s.FontSize(12), muted)
 		ui.TextInput(a.tagName).Placeholder("Tag name").Label("Tag name")
@@ -735,9 +735,9 @@ func (a *App) logDialogs() {
 			"lightweight. Push it from Tags… or the Push… dialog.").
 			Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("tag-cancel").
+			ui.Button(a.L("Cancel")).Key("tag-cancel").
 				OnClick(func() { a.tagOpen.Set(false) })
-			ui.PrimaryButton("Create Tag").Key("tag-create").
+			ui.PrimaryButton(a.L("Create Tag")).Key("tag-create").
 				Disabled(func() bool {
 					return strings.TrimSpace(a.tagName.Get()) == ""
 				}).OnClick(a.doNewTag)
@@ -750,7 +750,7 @@ func (a *App) logDialogs() {
 		if branch == "" {
 			branch = "detached HEAD"
 		}
-		ui.Text("Reset Current Branch to Here").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Reset Current Branch to Here")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(fmt.Sprintf("Reset '%s' to %s '%s'?", branch, c.Short, c.Subject)).
 			Style(s.FontSize(12), muted)
 		ui.RadioGroup(func() {
@@ -770,7 +770,7 @@ func (a *App) logDialogs() {
 		ui.Text(func() string { return a.resetWarning() }).
 			Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("reset-cancel").
+			ui.Button(a.L("Cancel")).Key("reset-cancel").
 				OnClick(func() { a.resetOpen.Set(false) })
 			ui.PrimaryButton(func() string {
 				if git.ResetMode(a.resetMode.Get()) == git.ResetHard {
@@ -789,9 +789,9 @@ func (a *App) logDialogs() {
 		ui.TextArea(a.amendMsg).Placeholder("Commit message").
 			Label("Commit message").Style(s.Height(96), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("amend-cancel").
+			ui.Button(a.L("Cancel")).Key("amend-cancel").
 				OnClick(func() { a.amendOpen.Set(false) })
-			ui.PrimaryButton("Save").Key("amend-save").
+			ui.PrimaryButton(a.L("Save")).Key("amend-save").
 				Disabled(func() bool {
 					return strings.TrimSpace(a.amendMsg.Get()) == ""
 				}).OnClick(a.doAmend)
@@ -818,7 +818,7 @@ func (a *App) logDialogs() {
 			}
 		}).Label("Mainline parent")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("parent-cancel").
+			ui.Button(a.L("Cancel")).Key("parent-cancel").
 				OnClick(func() { a.parentOpen.Set(false) })
 			ui.PrimaryButton(verb).Key("parent-confirm").OnClick(func() {
 				a.parentOpen.Set(false)

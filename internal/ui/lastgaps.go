@@ -200,6 +200,11 @@ func (a *App) loadThreePane(path string) bool {
 		a.tpPath = path
 	}
 	a.tpTitle.Set("Compare HEAD / Index / Working Tree — " + a.tpPath)
+	a.d5s().tpBinary = tp.Binary
+	a.d5s().tpStagedFP = git.StagedFingerprint(tp.Staged)
+	a.d5s().tpWorkingFP = git.StagedFingerprint(tp.Working)
+	a.tpStaged.ReadOnly = tp.Binary || !tp.StagedExists
+	a.tpWorking.ReadOnly = tp.Binary || !tp.WorkingExists
 	a.tpHead.Buffer.Reset(paneText(tp.Head, tp.HeadExists, tp.Binary, "HEAD"))
 	a.tpStaged.Buffer.Reset(paneText(tp.Staged, tp.StagedExists, tp.Binary, "the index"))
 	a.tpWorking.Buffer.Reset(paneText(tp.Working, tp.WorkingExists, tp.Binary, "the working tree"))
@@ -220,8 +225,9 @@ func (a *App) loadThreePane(path string) bool {
 		notes = append(notes, "Missing from the working tree (deleted).")
 	}
 	notes = append(notes,
-		"Panes are read-only; Stage All / Unstage All act on the whole file. "+
-			"Per-hunk staging stays in the Changes diff.")
+		"Index and Working Tree panes are editable (Save buttons below, "+
+			"fingerprint-guarded); HEAD is read-only. Per-hunk staging "+
+			"stays in the Changes diff.")
 	a.tpNote.Set(strings.Join(notes, " "))
 	return true
 }
@@ -810,8 +816,16 @@ func (a *App) lastGapsDialogs() {
 				Label("Unstage the whole file").
 				Disabled(func() bool { return !a.tpCanUnstage() }).
 				OnClick(func() { a.tpStageAll(false) })
+			ui.Button(a.lt("Save Index Pane")).Key("tp-save-staged").
+				Label("Save index pane to the index").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.tpSaveStaged)
+			ui.Button(a.lt("Save Working Pane")).Key("tp-save-working").
+				Label("Save working tree pane to disk").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.tpSaveWorking)
 			ui.Box().Style(s.Grow(1))
-			ui.PrimaryButton("Close").Key("tp-close").
+			ui.PrimaryButton(a.L("Close")).Key("tp-close").
 				Label("Close three-pane compare").
 				OnClick(func() { a.tpOpen.Set(false) })
 		})
@@ -883,7 +897,7 @@ func (a *App) lastGapsDialogs() {
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.openFolderSync)
 			ui.Box().Style(s.Grow(1))
-			ui.PrimaryButton("Close").Key("fc-close").
+			ui.PrimaryButton(a.L("Close")).Key("fc-close").
 				Label("Close folder compare").
 				OnClick(func() { a.fcOpen.Set(false) })
 		})
@@ -917,7 +931,7 @@ func (a *App) lastGapsDialogs() {
 			}).RowHeight(24).Label("Files in this commit").
 			Style(s.Height(240), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("extract-cancel").
+			ui.Button(a.L("Cancel")).Key("extract-cancel").
 				Label("Cancel extract").
 				OnClick(func() { a.exOpen.Set(false) })
 			ui.Show(func() bool {
@@ -985,11 +999,11 @@ func (a *App) lastGapsDialogs() {
 				Disabled(func() bool {
 					return a.busy.Get() || a.wdSelected.Get() == ""
 				}).OnClick(a.snapshotNow)
-			ui.Button("Refresh").Key("lh-refresh").
+			ui.Button(a.L("Refresh")).Key("lh-refresh").
 				Label("Refresh Local History").
 				OnClick(a.refreshLocalHistory)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("lh-close").
+			ui.Button(a.L("Close")).Key("lh-close").
 				Label("Close Local History").
 				OnClick(func() { a.lhOpen.Set(false) })
 			ui.PrimaryButton("Restore…").Key("lh-restore").
@@ -1034,7 +1048,7 @@ func (a *App) tpPane(title string, state *editor.State, key string) {
 // presentation block (settings.go hosts it).
 func (a *App) presentationSettingsSection() {
 	ui.Text(a.lt("Presentation")).Style(s.FontSize(12), s.FontWeight(s.Bold))
-	ui.Checkbox(a.settingsCompactRefs, "Compact ref labels").
+	ui.Checkbox(a.settingsCompactRefs, a.L("Compact ref labels")).
 		Label("Compact ref labels")
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Text(a.lt("Branch sort")).Style(s.FontSize(12), muted, oneLine)

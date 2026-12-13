@@ -51,6 +51,7 @@ func (a *App) commitOptions() git.CommitOptions {
 		AuthorEmail: strings.TrimSpace(a.optAuthorEmail.Peek()),
 		SignOff:     a.optSignOff.Peek(),
 		NoVerify:    a.optNoVerify.Peek(),
+		Cleanup:     a.d5s().settings.CommitCleanup,
 	}
 	// Signing: untouched means git config decides. Once the
 	// user has opened the dialog, the checkbox shows the
@@ -221,7 +222,7 @@ func (a *App) commitOptionsDialogs() {
 	ui.Dialog(a.commitOptsOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
 		ui.Text("Commit Options").Style(s.FontSize(14), s.FontWeight(s.Bold))
-		ui.Checkbox(a.optAmend, "Amend commit").Label("Amend commit").
+		ui.Checkbox(a.optAmend, a.L("Amend commit")).Label("Amend commit").
 			OnClick(a.toggleAmend)
 		ui.Show(func() bool { return a.optAmend.Get() && a.optHeadPushed }, func() {
 			ui.Text("⚠ HEAD is already pushed. Amending rewrites published "+
@@ -247,8 +248,8 @@ func (a *App) commitOptionsDialogs() {
 				return ""
 			}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 		})
-		ui.Checkbox(a.optSignOff, "Sign-off").Label("Sign-off")
-		ui.Checkbox(a.optSign, "Sign commit").Label("Sign commit").
+		ui.Checkbox(a.optSignOff, a.L("Sign-off")).Label("Sign-off")
+		ui.Checkbox(a.optSign, a.L("Sign commit")).Label("Sign commit").
 			OnClick(func() {
 				a.optSignTouched = true
 				a.optSign.Set(!a.optSign.Peek())
@@ -277,7 +278,7 @@ func (a *App) commitOptionsDialogs() {
 				"remembered; the next commit runs hooks again.").
 				Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 		})
-		ui.Text("Commit message").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Text(a.L("Commit message")).Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Select(a.optHistoryPick, func() []string {
 				options := []string{"Message history…"}
@@ -287,7 +288,7 @@ func (a *App) commitOptionsDialogs() {
 				}
 				return options
 			}).Label("Commit message history").Style(s.Grow(1))
-			ui.Button("Use").Key("opt-history-use").Label("Use history message").
+			ui.Button(a.L("Use")).Key("opt-history-use").Label("Use history message").
 				Disabled(func() bool {
 					return a.optHistoryPick.Get() == "" ||
 						a.optHistoryPick.Get() == "Message history…"

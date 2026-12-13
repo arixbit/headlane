@@ -370,7 +370,7 @@ func (a *App) confirmSubmoduleRemove() {
 func (a *App) submoduleDialogs() {
 	ui.Dialog(a.subOpen, func(panel ui.Element) {
 		panel.Style(s.Width(780))
-		ui.Text("Submodules").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Submodules")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text("Opening this repository never initialises a submodule; "+
 			"Init registers it, Update clones and checks out the recorded commit.").
 			Style(s.FontSize(11), muted)
@@ -442,18 +442,18 @@ func (a *App) submoduleDialogs() {
 				}).OnClick(func() { a.doSubmoduleUpdate("") })
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Add…").Key("sub-add").Label("Add submodule").
+			ui.Button(a.L("Add…")).Key("sub-add").Label("Add submodule").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() {
 					a.subAddURL.Set("")
 					a.subAddPath.Set("")
 					a.subAddOpen.Set(true)
 				})
-			ui.Button("Remove…").Key("sub-remove").Label("Remove submodule").
+			ui.Button(a.L("Remove…")).Key("sub-remove").Label("Remove submodule").
 				Disabled(func() bool { return !selected() }).
 				OnClick(a.openSubmoduleRemove)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("sub-close").
+			ui.Button(a.L("Close")).Key("sub-close").
 				OnClick(func() { a.subOpen.Set(false) })
 		})
 		ui.Show(func() bool {
@@ -467,7 +467,7 @@ func (a *App) submoduleDialogs() {
 	})
 	ui.Dialog(a.subAddOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Add Submodule").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Add Submodule")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text("Clones the URL into the path and stages .gitmodules plus "+
 			"the gitlink; commit afterwards to record it.").
 			Style(s.FontSize(11), muted)
@@ -477,9 +477,9 @@ func (a *App) submoduleDialogs() {
 			Label("Submodule path")
 		ui.Text(a.subProgress).Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("sub-add-cancel").
+			ui.Button(a.L("Cancel")).Key("sub-add-cancel").
 				OnClick(func() { a.subAddOpen.Set(false) })
-			ui.PrimaryButton("Add Submodule").Key("sub-add-confirm").
+			ui.PrimaryButton(a.L("Add Submodule")).Key("sub-add-confirm").
 				Disabled(func() bool {
 					return a.busy.Get() ||
 						strings.TrimSpace(a.subAddURL.Get()) == "" ||
@@ -499,7 +499,7 @@ func (a *App) submoduleDialogs() {
 			"changes inside the submodule are lost.").
 			Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("sub-remove-cancel").
+			ui.Button(a.L("Cancel")).Key("sub-remove-cancel").
 				OnClick(func() { a.subRemoveOpen.Set(false) })
 			ui.PrimaryButton("Remove Submodule").Key("sub-remove-confirm").
 				Disabled(func() bool { return a.busy.Get() }).
@@ -809,7 +809,7 @@ func (a *App) confirmWorktreePrune() {
 func (a *App) worktreeDialogs() {
 	ui.Dialog(a.wtOpen, func(panel ui.Element) {
 		panel.Style(s.Width(780))
-		ui.Text("Worktrees").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Worktrees")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text("Linked working trees of this repository. Open switches "+
 			"Headlane to that worktree; changelists and shelves are per-worktree.").
 			Style(s.FontSize(11), muted)
@@ -853,16 +853,16 @@ func (a *App) worktreeDialogs() {
 			ui.Text(a.wtPruneReport).Style(s.FontSize(11), muted, s.Height(64))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Add…").Key("wt-add").Label("Add worktree").
+			ui.Button(a.L("Add…")).Key("wt-add").Label("Add worktree").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.openWorktreeAdd)
-			ui.Button("Open").Key("wt-open").Label("Open worktree").
+			ui.Button(a.L("Open")).Key("wt-open").Label("Open worktree").
 				Disabled(func() bool {
 					tree, ok := a.selectedWorktree()
 					return !ok || tree.Current || tree.Bare ||
 						tree.Prunable != "" || a.busy.Get()
 				}).OnClick(a.openSelectedWorktree)
-			ui.Button("Remove…").Key("wt-remove").Label("Remove worktree").
+			ui.Button(a.L("Remove…")).Key("wt-remove").Label("Remove worktree").
 				Disabled(func() bool {
 					tree, ok := a.selectedWorktree()
 					return !ok || tree.Main || tree.Current || a.busy.Get()
@@ -876,14 +876,14 @@ func (a *App) worktreeDialogs() {
 				a.wtLockReason.Set("")
 				a.wtLockOpen.Set(true)
 			})
-			ui.Button("Unlock").Key("wt-unlock").Label("Unlock worktree").
+			ui.Button(a.L("Unlock")).Key("wt-unlock").Label("Unlock worktree").
 				Disabled(func() bool {
 					tree, ok := a.selectedWorktree()
 					return !ok || !tree.Locked || a.busy.Get()
 				}).OnClick(a.doWorktreeUnlock)
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Prune…").Key("wt-prune-preview").
+			ui.Button(a.L("Prune…")).Key("wt-prune-preview").
 				Label("Preview worktree prune").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.previewWorktreePrune)
@@ -892,19 +892,19 @@ func (a *App) worktreeDialogs() {
 					return a.busy.Get() || !a.wtPruneReady.Get()
 				}).OnClick(a.confirmWorktreePrune)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("wt-close").
+			ui.Button(a.L("Close")).Key("wt-close").
 				OnClick(func() { a.wtOpen.Set(false) })
 		})
 	})
 	ui.Dialog(a.wtAddOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Add Worktree").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Add Worktree")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Path:").Style(s.FontSize(12), muted)
 			ui.TextInput(a.wtAddPath).
 				Placeholder("New worktree directory").
 				Label("Worktree path").Style(s.Grow(1))
-			ui.Button("Browse…").Key("wt-add-browse").
+			ui.Button(a.L("Browse…")).Key("wt-add-browse").
 				Label("Browse for worktree path").
 				OnClick(func() {
 					a.browseInto("Choose worktree folder", a.wtAddPath)
@@ -941,9 +941,9 @@ func (a *App) worktreeDialogs() {
 			return reason
 		}).Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("wt-add-cancel").
+			ui.Button(a.L("Cancel")).Key("wt-add-cancel").
 				OnClick(func() { a.wtAddOpen.Set(false) })
-			ui.PrimaryButton("Add Worktree").Key("wt-add-confirm").
+			ui.PrimaryButton(a.L("Add Worktree")).Key("wt-add-confirm").
 				Disabled(func() bool {
 					ok, _ := a.wtAddValid()
 					return !ok || a.busy.Get()
@@ -964,7 +964,7 @@ func (a *App) worktreeDialogs() {
 				Label("Force remove worktree")
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("wt-remove-cancel").
+			ui.Button(a.L("Cancel")).Key("wt-remove-cancel").
 				OnClick(func() { a.wtRemoveOpen.Set(false) })
 			ui.PrimaryButton("Remove Worktree").Key("wt-remove-confirm").
 				Disabled(func() bool {
@@ -984,9 +984,9 @@ func (a *App) worktreeDialogs() {
 		ui.TextInput(a.wtLockReason).Placeholder("Reason (optional)").
 			Label("Lock reason")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("wt-lock-cancel").
+			ui.Button(a.L("Cancel")).Key("wt-lock-cancel").
 				OnClick(func() { a.wtLockOpen.Set(false) })
-			ui.PrimaryButton("Lock").Key("wt-lock-confirm").
+			ui.PrimaryButton(a.L("Lock")).Key("wt-lock-confirm").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.confirmWorktreeLock)
 		})
@@ -1235,7 +1235,7 @@ func (a *App) lfsDialog() {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
 					s.Align(s.Center)).Children(func() {
 					ui.Text(p).Style(s.FontSize(12), oneLine, s.Grow(1))
-					ui.Button("Untrack").Key("lfs-untrack-" + p).
+					ui.Button(a.L("Untrack")).Key("lfs-untrack-" + p).
 						Label("Untrack LFS pattern " + p).
 						Disabled(func() bool {
 							return a.busy.Get() || !a.lfsInstalled.Get()
@@ -1255,7 +1255,7 @@ func (a *App) lfsDialog() {
 					return a.busy.Get() || !a.lfsInstalled.Get() ||
 						strings.TrimSpace(a.lfsTrackPattern.Get()) == ""
 				}).OnClick(func() { a.doLFSTrack(false) })
-			ui.Button("Untrack").Key("lfs-untrack").
+			ui.Button(a.L("Untrack")).Key("lfs-untrack").
 				Label("Untrack LFS pattern").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.lfsInstalled.Get() ||
@@ -1281,7 +1281,7 @@ func (a *App) lfsDialog() {
 					ui.Text(p).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text("LFS pointer").Style(s.FontSize(11),
 						s.TextColor(s.Palette.Accent), oneLine)
-					ui.Button("Pointer vs content").
+					ui.Button(a.L("Pointer vs content")).
 						Key("lfs-content-" + p).
 						Label("Show LFS pointer vs content for " + p).
 						OnClick(func() { a.openLFSContent(p) })
@@ -1313,7 +1313,7 @@ func (a *App) lfsDialog() {
 					}
 					return owner
 				}).Style(s.FontSize(11), muted, oneLine)
-				ui.Button("Unlock").Key("lfs-unlock-" + l.Path).
+				ui.Button(a.L("Unlock")).Key("lfs-unlock-" + l.Path).
 					Label("Unlock LFS file " + l.Path).
 					Disabled(func() bool {
 						return a.busy.Get() || !a.lfsInstalled.Get()
@@ -1333,19 +1333,19 @@ func (a *App) lfsDialog() {
 			ui.TextInput(a.lfsLockPath).
 				Placeholder("File path to lock / unlock / compare").
 				Label("LFS lock file path").Style(s.Grow(1))
-			ui.Button("Lock").Key("lfs-lock").Label("Lock LFS file").
+			ui.Button(a.L("Lock")).Key("lfs-lock").Label("Lock LFS file").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.lfsInstalled.Get() ||
 						strings.TrimSpace(a.lfsLockPath.Get()) == ""
 				}).OnClick(a.doLFSLock)
-			ui.Button("Unlock").Key("lfs-unlock").Label("Unlock LFS file").
+			ui.Button(a.L("Unlock")).Key("lfs-unlock").Label("Unlock LFS file").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.lfsInstalled.Get() ||
 						strings.TrimSpace(a.lfsLockPath.Get()) == ""
 				}).OnClick(func() {
 				a.doLFSUnlock(a.lfsLockPath.Peek(), false)
 			})
-			ui.Button("Pointer vs content").Key("lfs-content-path").
+			ui.Button(a.L("Pointer vs content")).Key("lfs-content-path").
 				Label("Show LFS pointer vs content for path").
 				Disabled(func() bool {
 					return strings.TrimSpace(a.lfsLockPath.Get()) == ""
@@ -1357,7 +1357,7 @@ func (a *App) lfsDialog() {
 		})
 		disabled := func() bool { return a.busy.Get() || !a.lfsInstalled.Get() }
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Pull").Key("lfs-pull").Label("LFS Pull").
+			ui.Button(a.L("Pull")).Key("lfs-pull").Label("LFS Pull").
 				Disabled(disabled).
 				OnClick(func() {
 					a.lfsOp("Pulling LFS objects", "Pulled LFS objects",
@@ -1365,7 +1365,7 @@ func (a *App) lfsDialog() {
 							return repo.LFSPull(ctx, progress)
 						})
 				})
-			ui.Button("Fetch").Key("lfs-fetch").Label("LFS Fetch").
+			ui.Button(a.L("Fetch")).Key("lfs-fetch").Label("LFS Fetch").
 				Disabled(disabled).
 				OnClick(func() {
 					a.lfsOp("Fetching LFS objects", "Fetched LFS objects",
@@ -1373,7 +1373,7 @@ func (a *App) lfsDialog() {
 							return repo.LFSFetch(ctx, progress)
 						})
 				})
-			ui.Button("Prune…").Key("lfs-prune-preview").
+			ui.Button(a.L("Prune…")).Key("lfs-prune-preview").
 				Label("Preview LFS prune").
 				Disabled(disabled).OnClick(a.previewLFSPrune)
 			ui.Button("Prune").Key("lfs-prune").Label("Prune LFS objects").
@@ -1381,7 +1381,7 @@ func (a *App) lfsDialog() {
 					return disabled() || !a.lfsPruneReady.Get()
 				}).OnClick(a.confirmLFSPrune)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("lfs-close").
+			ui.Button(a.L("Close")).Key("lfs-close").
 				OnClick(func() { a.lfsOpen.Set(false) })
 		})
 	})
@@ -1396,7 +1396,7 @@ func (a *App) lfsDialog() {
 			"this when you know the lock is stale.").
 			Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("lfs-force-unlock-cancel").
+			ui.Button(a.L("Cancel")).Key("lfs-force-unlock-cancel").
 				OnClick(func() { a.lfsUnlockOpen.Set(false) })
 			ui.PrimaryButton("Force Unlock").Key("lfs-force-unlock-confirm").
 				Disabled(func() bool { return a.busy.Get() }).
@@ -1425,7 +1425,7 @@ func (a *App) lfsDialog() {
 			})
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Close").Key("lfs-content-close").
+			ui.Button(a.L("Close")).Key("lfs-content-close").
 				OnClick(func() { a.lfsContentOpen.Set(false) })
 		})
 	})
@@ -1545,7 +1545,7 @@ func (a *App) bisectBanner() {
 				ui.Button("Skip").Key("bisect-skip").Label("Bisect Skip").
 					Disabled(markDisabled).
 					OnClick(func() { a.doBisectMark("skip") })
-				ui.Button("Reset Bisect").Key("bisect-reset").
+				ui.Button(a.L("Reset Bisect")).Key("bisect-reset").
 					Label("Reset Bisect").
 					Disabled(func() bool { return a.busy.Get() }).
 					OnClick(a.doBisectReset)
@@ -1556,7 +1556,7 @@ func (a *App) bisectBanner() {
 func (a *App) bisectDialog() {
 	ui.Dialog(a.bisectOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Start Bisect").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Start Bisect")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text("Binary-searches history for the commit that introduced a "+
 			"bug: git checks out a commit halfway between the bad and good "+
 			"revisions, you test it and mark it Good or Bad in the banner, "+
@@ -1575,9 +1575,9 @@ func (a *App) bisectDialog() {
 				Label("Good revision").Style(s.Grow(1))
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("bisect-cancel").
+			ui.Button(a.L("Cancel")).Key("bisect-cancel").
 				OnClick(func() { a.bisectOpen.Set(false) })
-			ui.PrimaryButton("Start Bisect").Key("bisect-confirm").
+			ui.PrimaryButton(a.L("Start Bisect")).Key("bisect-confirm").
 				Disabled(func() bool {
 					return a.busy.Get() ||
 						strings.TrimSpace(a.bisectGood.Get()) == ""
@@ -1702,7 +1702,7 @@ func (a *App) reflogDialog() {
 			return !ok || a.busy.Get() || a.opState.Get() != ""
 		}
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Checkout Revision…").Key("reflog-checkout").
+			ui.Button(a.L("Checkout Revision…")).Key("reflog-checkout").
 				Label("Checkout reflog revision").
 				Disabled(mutating).
 				OnClick(func() {
@@ -1711,7 +1711,7 @@ func (a *App) reflogDialog() {
 						a.openCheckoutRevision(c)
 					}
 				})
-			ui.Button("Reset Current Branch to Here…").Key("reflog-reset").
+			ui.Button(a.L("Reset Current Branch to Here…")).Key("reflog-reset").
 				Label("Reset current branch to reflog entry").
 				Disabled(mutating).
 				OnClick(func() {
@@ -1720,7 +1720,7 @@ func (a *App) reflogDialog() {
 						a.openReset(c)
 					}
 				})
-			ui.Button("Cherry-Pick").Key("reflog-pick").
+			ui.Button(a.L("Cherry-Pick")).Key("reflog-pick").
 				Label("Cherry-pick reflog entry").
 				Disabled(mutating).
 				OnClick(func() {
@@ -1740,7 +1740,7 @@ func (a *App) reflogDialog() {
 				}
 			})
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Close").Key("reflog-close").
+			ui.Button(a.L("Close")).Key("reflog-close").
 				OnClick(func() { a.reflogOpen.Set(false) })
 		})
 	})

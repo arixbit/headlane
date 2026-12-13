@@ -380,7 +380,7 @@ func (a *App) diffOptionsBar(surface diffSurface) {
 				_ = a.wdEditor.Hunks() // reactive: edits move hunks
 				return a.wdEditor.New.Modified()
 			}, func() {
-				ui.PrimaryButton("Save").Key(key + "save").
+				ui.PrimaryButton(a.L("Save")).Key(key + "save").
 					Label("Save edited working tree file").
 					OnClick(a.saveWorkingEdit)
 			})

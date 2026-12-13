@@ -2,19 +2,25 @@ package mainpage
 
 import "strings"
 
-// UI localisation — deliberately shallow, but wider than the
-// main menus now: Settings (headings, buttons, appearance/
-// keymap/auto-fetch block), About/update, the Git Operations
-// popup, shortcut help, and the operation/error banners go
-// through L()/lt(); most other dialog bodies, git's own error
-// text, and the long tail of labels stay English, exactly as
-// the parity audit's "i18n/a11y 浅" line says. The dictionary
-// is keyed by the English label itself (including the trailing
-// "…" where the menu shows one), so call sites read
-// tr(lang, "Commit…") and an untranslated string degrades to
-// the English it already was instead of a raw key. Settings.
-// Language carries the choice ("", "en", "zh-CN"); "" and "en"
-// are English, the long-standing UI language.
+// UI localisation — deliberately shallow, but the dictionary
+// is wide now (300+ keys, batch 5): main menus, Settings
+// (headings, buttons, appearance/keymap/auto-fetch block),
+// About/update, the Git Operations popup, shortcut help, the
+// operation/error banners, plus dialog titles, buttons,
+// section headings and common status strings swept from the
+// UI source. Call-site wiring is only partial, though: the
+// swept keys match source literals exactly, but many sites
+// still pass the bare English string until they are wired
+// through L()/lt(), so a key existing here does not mean the
+// label renders in Chinese yet. Git's own error text stays
+// English (shown verbatim, by design), as does the long tail
+// of dialog body copy. The dictionary is keyed by the English
+// label itself (including the trailing "…" where the menu
+// shows one), so call sites read tr(lang, "Commit…") and an
+// untranslated string degrades to the English it already was
+// instead of a raw key. Settings.Language carries the choice
+// ("", "en", "zh-CN"); "" and "en" are English, the
+// long-standing UI language.
 
 // Lang is a UI language code, matching config.Language's values.
 type Lang string
@@ -93,8 +99,45 @@ func a11yLabel(text, shortcut string) string {
 	}
 }
 
-// zhCN is the Simplified Chinese dictionary for the main menus
-// and key actions, keyed by English label. "Git" and "Headlane"
+// zhCNKeyCount reports how many English labels the Simplified
+// Chinese dictionary covers. It counts dictionary keys, not
+// wired call sites — wiring is partial (see the package
+// comment), so this is an upper bound on what can render in
+// Chinese, useful for tests and coverage reporting.
+func zhCNKeyCount() int { return len(zhCN) }
+
+// a11yState composes a control's label with its disabled state
+// and reason for Label()/Tooltip use: an enabled control is
+// just its label (any reason is ignored — it does not apply),
+// a disabled one reads "Push… (disabled: nothing to push)",
+// or "Push… (disabled)" with no reason. An empty label yields
+// the state alone. Callers pass already-localised label/reason
+// text; the "disabled" marker itself stays English, matching
+// git's verbatim error text. A label already carrying the
+// composed suffix is returned unchanged.
+func a11yState(label string, disabled bool, reason string) string {
+	label = strings.TrimSpace(label)
+	reason = strings.TrimSpace(reason)
+	if !disabled {
+		return label
+	}
+	state := "disabled"
+	if reason != "" {
+		state += ": " + reason
+	}
+	if label == "" {
+		return state
+	}
+	suffix := " (" + state + ")"
+	if strings.HasSuffix(label, suffix) {
+		return label
+	}
+	return label + suffix
+}
+
+// zhCN is the Simplified Chinese dictionary for the main menus,
+// key actions, dialog titles/buttons/headings and common
+// status strings, keyed by English label. "Git" and "Headlane"
 // stay untranslated proper nouns. Adding a key here is the whole
 // cost of localising another label; anything absent renders in
 // English (see the package comment above — shallow by design).
@@ -278,4 +321,172 @@ var zhCN = map[string]string{
 	"Dialog widths are remembered per dialog (−/+ in the dialog; MyGo dialogs cannot be drag-resized yet).":                                                      "对话框宽度按对话框记住（用对话框里的 −/+ 调整；MyGo 对话框暂时不能拖拽缩放）。",
 	"Stash local changes first (including untracked) and keep the stash entry":                                                                                   "先贮藏本地更改（含未跟踪文件）并保留贮藏条目",
 	"Reset to remote discards local commits on this branch and makes it exactly match its upstream (fetch + reset --hard).":                                      "重置到远程会丢弃本分支的本地提交，使其与上游完全一致（fetch + reset --hard）。",
+	// Batch 5 widening: dialog titles, buttons, headings and
+	// common status strings swept from internal/ui source.
+	// Keys match source literals exactly; call-site wiring is
+	// partial — parent wires L()/lt() at these sites.
+	"+ New Branch…":                        "+ 新建分支…",
+	"Group by Prefix":                      "按前缀分组",
+	"Delete Merged Branches…":              "删除已合并分支…",
+	"Favourites":                           "收藏",
+	"Recent":                               "最近",
+	"Local Branches":                       "本地分支",
+	"Remote Branches":                      "远程分支",
+	"No branches match":                    "没有匹配的分支",
+	"Add to Favourites":                    "添加到收藏",
+	"Remove from Favourites":               "从收藏中移除",
+	"Delete Remote Branch…":                "删除远程分支…",
+	"This is the current branch":           "这是当前分支",
+	"The current branch cannot be deleted": "当前分支不能删除",
+	"Search branches":                      "搜索分支",
+	"Checkout":                             "检出",
+	"Checkout branch":                      "检出分支",
+	"Compare with Current":                 "与当前分支比较",
+	"Show Diff with Working Tree":          "显示与工作区的差异",
+	"Update (ff-only)":                     "更新（仅快进）",
+	"Unset upstream":                       "取消上游跟踪",
+	"Rename…":                              "重命名…",
+	"Delete…":                              "删除…",
+	"Branch name":                          "分支名",
+	"New branch name":                      "新分支名",
+	"Force Checkout":                       "强制检出",
+	"It is not fully merged. Its commits will no longer be reachable from any branch.": "它尚未完全合并。其提交将无法再从任何分支到达。",
+	"Copy Revision Number":                      "复制修订号",
+	"Checkout Revision…":                        "检出修订版本…",
+	"Checkout Revision":                         "检出修订版本",
+	"Reset Current Branch to Here…":             "将当前分支重置到此处…",
+	"Reset Current Branch to Here":              "将当前分支重置到此处",
+	"New Tag…":                                  "新建标签…",
+	"New Tag":                                   "新建标签",
+	"Create Tag":                                "创建标签",
+	"Tag name":                                  "标签名",
+	"Tag message":                               "标签消息",
+	"Tag message (optional)":                    "标签消息（可选）",
+	"Sign tag":                                  "签署标签",
+	"Force tag":                                 "强制创建标签",
+	"Push All up to Here…":                      "推送截至此处的所有提交…",
+	"Show Repository at Revision…":              "显示该修订版本下的仓库…",
+	"Undo Last Commit…":                         "撤销上一个提交…",
+	"Extract Changes from This Commit…":         "从此提交中提取更改…",
+	"Edit Commit Message…":                      "编辑提交消息…",
+	"Interactively Rebase from Here…":           "从此处开始交互式变基…",
+	"Fixup Staged Changes into This Commit…":    "将已暂存更改 fixup 到此提交…",
+	"Squash Staged Changes into This Commit…":   "将已暂存更改 squash 到此提交…",
+	"Start Bisect (this commit good)…":          "开始二分查找（此提交为 good）…",
+	"Select a single commit for this operation": "请选择单个提交来执行此操作",
+	"Drop Stash…":                               "丢弃贮藏…",
+	"Revert Commit":                             "还原提交",
+	"Compare with Local":                        "与本地比较",
+	"Changes vs Local":                          "与本地的差异",
+	"Compare with Base":                         "与基线比较",
+	"Compare with Working Tree":                 "与工作区比较",
+	"Search commits":                            "搜索提交",
+	"All users":                                 "所有用户",
+	"Clear filters":                             "清除筛选",
+	"Last 7 days":                               "最近 7 天",
+	"Last 30 days":                              "最近 30 天",
+	"Last 90 days":                              "最近 90 天",
+	"Last year":                                 "最近一年",
+	"Changed files":                             "已更改文件",
+	"Load more":                                 "加载更多",
+	"Stash Changes":                             "贮藏更改",
+	"Unstash Changes":                           "恢复贮藏",
+	"Create Stash":                              "创建贮藏",
+	"No stashes":                                "没有贮藏",
+	"Stashes":                                   "贮藏列表",
+	"Stash message":                             "贮藏消息",
+	"Keep index":                                "保留索引",
+	"Include untracked files":                   "包含未跟踪文件",
+	"Pop Stash":                                 "弹出贮藏",
+	"Apply Stash":                               "应用贮藏",
+	"Reinstate index":                           "恢复索引",
+	"As new branch":                             "作为新分支",
+	"Branch name (optional)":                    "分支名（可选）",
+	"Drop…":                                     "丢弃…",
+	"Drop stash":                                "丢弃贮藏",
+	"Clear…":                                    "清空…",
+	"Clear stashes":                             "清空贮藏",
+	"Create Branch":                             "创建分支",
+	"Files in selected stash":                   "所选贮藏中的文件",
+	"Nothing to stash: the working tree is clean": "没有可贮藏的内容：工作区是干净的",
+	"Open a repository first":                     "请先打开一个仓库",
+	"Resolve conflicts first":                     "请先解决冲突",
+	"Force Push…":                                 "强制推送…",
+	"Set upstream":                                "设置上游",
+	"Push tags:":                                  "推送标签：",
+	"Current branch":                              "当前分支",
+	"Update by merge":                             "通过合并更新",
+	"Update by rebase":                            "通过变基更新",
+	"Check Incoming (no fetch)":                   "检查传入更改（不获取）",
+	"Remote branch":                               "远程分支",
+	"Commits to push":                             "待推送提交",
+	"Type a valid remote branch name.":            "请输入有效的远程分支名。",
+	"Merge the incoming changes into the current branch":       "将传入的更改合并到当前分支",
+	"Rebase the current branch on top of the incoming changes": "将当前分支变基到传入更改之上",
+	"Define Remote":               "定义远程仓库",
+	"Fetch after defining":        "定义后获取",
+	"Annotate":                    "标注",
+	"Open File":                   "打开文件",
+	"File History":                "文件历史",
+	"Stage selected lines":        "暂存所选行",
+	"Unstage selected lines":      "取消暂存所选行",
+	"Side by side":                "并排",
+	"Open in External Editor":     "在外部编辑器中打开",
+	"Deleted in the working tree": "已在工作区中删除",
+	"File content":                "文件内容",
+	"Load more versions":          "加载更多版本",
+	"Working Tree":                "工作区",
+	"Left folder":                 "左侧文件夹",
+	"Right folder":                "右侧文件夹",
+	"Filter paths":                "筛选路径",
+	"Merge…":                      "合并…",
+	"Apply Anyway":                "仍然应用",
+	"Rebase in progress — Continue or Abort": "变基进行中——继续或中止",
+	"Commit message":                         "提交消息",
+	"Shelve Changes":                         "搁置更改",
+	"Unshelve Changes":                       "恢复搁置",
+	"New Changelist":                         "新建变更列表",
+	"Changelist name":                        "变更列表名称",
+	"Shelf name":                             "搁置名称",
+	"Set Active":                             "设为活动",
+	"Remove shelf after successful unshelve": "恢复搁置成功后删除搁置",
+	"Amend commit":                           "修订提交",
+	"Author name":                            "作者名",
+	"Sign-off":                               "添加 Signed-off-by",
+	"Sign commit":                            "签署提交",
+	"Message history…":                       "消息历史…",
+	"Recent Projects":                        "最近的项目",
+	"Open Repository":                        "打开仓库",
+	"Shallow clone":                          "浅克隆",
+	"Browse…":                                "浏览…",
+	"Submodules":                             "子模块",
+	"Worktrees":                              "工作树",
+	"Add…":                                   "添加…",
+	"Remove…":                                "移除…",
+	"Add Submodule":                          "添加子模块",
+	"Add Worktree":                           "添加工作树",
+	"Lock":                                   "锁定",
+	"Unlock":                                 "解锁",
+	"Prune…":                                 "清理…",
+	"Untrack":                                "取消跟踪",
+	"Pointer vs content":                     "指针与内容",
+	"Reset Bisect":                           "重置二分查找",
+	"Start Bisect":                           "开始二分查找",
+	"Apply Patch":                            "应用补丁",
+	"Patch files":                            "补丁文件",
+	"Stage applied changes":                  "暂存已应用的更改",
+	"Nothing was pruned.":                    "没有清理任何内容。",
+	"Cherry-Pick":                            "挑选提交",
+	"Add to .gitignore":                      "添加到 .gitignore",
+	"Preview stale branches":                 "预览过期分支",
+	"Pushing":                                "正在推送",
+	"Committing":                             "正在提交",
+	"Updating":                               "正在更新",
+	"Fetching":                               "正在获取",
+	"Fetched":                                "已获取",
+	"Auto-fetched":                           "已自动获取",
+	"Stashing":                               "正在贮藏",
+	"Stashed changes":                        "已贮藏更改",
+	"Confirm destructive action":             "确认破坏性操作",
+	"Reset to remote":                        "重置到远程",
 }

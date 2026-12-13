@@ -64,7 +64,7 @@ func (a *App) openPushDialog(committed string) {
 	a.pushRemoteNames.Set(names)
 	a.pushRemote.Set(info.DefaultRemote)
 	a.pushBranch.Set(info.DefaultBranch)
-	a.pushTags.Set(string(git.PushTagsNone))
+	a.pushTags.Set(pushTagsDefault(a.d5s().settings.PushTagsDefault))
 	a.refreshPushPreview()
 	a.pushOpen.Set(true)
 }
@@ -77,7 +77,8 @@ func (a *App) refreshPushPreview() {
 	info := a.pushInfo
 	remote, branch := a.pushRemote.Peek(), strings.TrimSpace(a.pushBranch.Peek())
 	if !a.pushUpstreamTouched {
-		a.pushSetUpstream.Set(!info.HasUpstream() ||
+		a.pushSetUpstream.Set(a.d5s().settings.PushSetUpstreamDefault ||
+			!info.HasUpstream() ||
 			remote != info.UpstreamRemote || branch != info.UpstreamBranch)
 	}
 	a.pushPreviewErr = false
@@ -351,7 +352,7 @@ func (a *App) doFetchWithStatus(status string) {
 func (a *App) syncDialogs() {
 	ui.Dialog(a.pushOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Push Commits").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Push Commits")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Show(func() bool { return a.pushCommitted != "" }, func() {
 			ui.Text(func() string {
 				return "Committed " + shortHash(a.pushCommitted) + ". Push it now?"
@@ -374,7 +375,7 @@ func (a *App) syncDialogs() {
 		})
 		ui.Text(a.pushNote).Style(s.FontSize(12), muted)
 		ui.Show(func() bool { return len(a.pushInfo.Remotes) == 0 }, func() {
-			ui.PrimaryButton("Define Remote…").Key("push-define-remote").
+			ui.PrimaryButton(a.L("Define Remote…")).Key("push-define-remote").
 				Label("Define Remote").
 				OnClick(func() { a.openDefineRemote(true) })
 		})
@@ -400,7 +401,7 @@ func (a *App) syncDialogs() {
 			}).Style(s.FontSize(12), oneLine)
 		})
 		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Text("Push tags:").Style(s.FontSize(12), muted)
+			ui.Text(a.L("Push tags:")).Style(s.FontSize(12), muted)
 			ui.RadioGroup(func() {
 				ui.Radio(a.pushTags, string(git.PushTagsNone), "None").
 					Label("Push tags none")
@@ -411,15 +412,21 @@ func (a *App) syncDialogs() {
 			})
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Force Push…").Key("push-force").Label("Force Push").
+			ui.Button(a.L("Force Push…")).Key("push-force").Label("Force Push").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.pushInfo.Remotes) == 0 ||
 						a.pushInfo.Branch == "" ||
 						!validBranchName(strings.TrimSpace(a.pushBranch.Get()))
-				}).OnClick(func() { a.forceOpen.Set(true) })
+				}).OnClick(func() {
+				if a.d5s().settings.ConfirmForcePush {
+					a.forceOpen.Set(true)
+				} else {
+					a.confirmPush(true)
+				}
+			})
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Cancel").Key("push-cancel").OnClick(a.cancelPush)
-			ui.PrimaryButton("Push").Key("push-confirm").
+			ui.Button(a.L("Cancel")).Key("push-cancel").OnClick(a.cancelPush)
+			ui.PrimaryButton(a.L("Push")).Key("push-confirm").
 				Disabled(func() bool { return a.busy.Get() || !a.pushTargetValid() }).
 				OnClick(func() { a.confirmPush(false) })
 		})
@@ -441,7 +448,7 @@ func (a *App) syncDialogs() {
 			OnClick: func() { a.confirmPush(true) }})
 	ui.Dialog(a.updateOpen, func(panel ui.Element) {
 		panel.Style(s.Width(520))
-		ui.Text("Update Project").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Update Project")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(a.updateNote).Style(s.FontSize(12), muted)
 		ui.RadioGroup(func() {
 			ui.Radio(a.updateMethod, string(git.UpdateMerge),
@@ -452,13 +459,13 @@ func (a *App) syncDialogs() {
 				Label("Update by rebase")
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Check Incoming (no fetch)").Key("update-incoming").
+			ui.Button(a.L("Check Incoming (no fetch)")).Key("update-incoming").
 				Label("Check incoming without fetching").
 				OnClick(func() { a.updateOpen.Set(false); a.openIncoming() })
 			ui.Text(a.d4s().incomingLabel).Style(s.FontSize(11), muted, oneLine)
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("update-cancel").
+			ui.Button(a.L("Cancel")).Key("update-cancel").
 				OnClick(func() { a.updateOpen.Set(false) })
 			ui.PrimaryButton("Update").Key("update-confirm").
 				Disabled(func() bool {

@@ -53,7 +53,14 @@ func (a *App) displayRows() []logRow {
 // clamped so a linear history stays narrow and a many-branch one
 // cannot eat the Description column (spacing shrinks instead).
 func graphColumnWidth(lanes int) float32 {
-	w := float32(24 + max(lanes-1, 0)*14)
+	return graphColumnWidthFor(lanes, 14)
+}
+
+func graphColumnWidthFor(lanes, laneWidth int) float32 {
+	if laneWidth <= 0 {
+		laneWidth = 14
+	}
+	w := float32(24 + max(lanes-1, 0)*laneWidth)
 	return min(max(w, 36), 240)
 }
 
@@ -67,6 +74,15 @@ var laneColors = []s.Color{
 
 func laneColor(color int) s.Color {
 	return laneColors[((color%len(laneColors))+len(laneColors))%len(laneColors)]
+}
+
+// laneColorFor is laneColor in a configured graph colour theme
+// (Settings, deepen5); an empty palette keeps the default.
+func laneColorFor(palette []string, color int) s.Color {
+	if len(palette) == 0 {
+		return laneColor(color)
+	}
+	return s.Hex(palette[((color%len(palette))+len(palette))%len(palette)])
 }
 
 // graphCell draws one row's lanes with the Painter: pass-through
@@ -84,13 +100,20 @@ func (a *App) graphCell(captured logRow) {
 			if current, ok := a.display[hash]; ok {
 				row = current
 			}
-			drawGraphRow(p, r, row)
+			drawGraphRowThemed(p, r, row, a.d5s().settings.GraphColors(), a.d5s().settings.GraphLaneWidth)
 		})
 }
 
 func drawGraphRow(p *ui.Painter, r ui.Rect, row logRow) {
+	drawGraphRowThemed(p, r, row, nil, 14)
+}
+
+func drawGraphRowThemed(p *ui.Painter, r ui.Rect, row logRow, palette []string, laneWidth int) {
 	const pad = 12
-	spacing := float32(14)
+	spacing := float32(laneWidth)
+	if spacing <= 0 {
+		spacing = 14
+	}
 	if row.lanes > 1 {
 		spacing = min(spacing, (r.W-pad-8)/float32(row.lanes-1))
 		spacing = max(spacing, 4)
@@ -102,7 +125,7 @@ func drawGraphRow(p *ui.Painter, r ui.Rect, row logRow) {
 		nodeX = x(0)
 	} else {
 		for _, seg := range row.row.Segs {
-			color := laneColor(seg.Color)
+			color := laneColorFor(palette, seg.Color)
 			path := &ui.Path{}
 			switch seg.Kind {
 			case graph.Pass:
@@ -135,5 +158,5 @@ func drawGraphRow(p *ui.Painter, r ui.Rect, row logRow) {
 	}
 	p.Fill(ui.Rect{
 		X: nodeX - radius, Y: cy - radius, W: radius * 2, H: radius * 2,
-	}, laneColor(row.row.Color), radius)
+	}, laneColorFor(palette, row.row.Color), radius)
 }

@@ -277,33 +277,33 @@ func (a *App) doClearStashes() {
 func (a *App) stashDialogs() {
 	ui.Dialog(a.stashOpen, func(panel ui.Element) {
 		panel.Style(s.Width(480))
-		ui.Text("Stash Changes").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Stash Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return "On branch " + a.branchLabel.Get()
 		}).Style(s.FontSize(12), muted, oneLine)
 		ui.TextInput(a.stashMsg).Placeholder("Message").
 			OnSubmit(a.confirmStash).Label("Stash message")
-		ui.Checkbox(a.stashKeepIndex, "Keep index").Label("Keep index")
-		ui.Checkbox(a.stashUntracked, "Include untracked files").
+		ui.Checkbox(a.stashKeepIndex, a.L("Keep index")).Label("Keep index")
+		ui.Checkbox(a.stashUntracked, a.L("Include untracked files")).
 			Label("Include untracked files")
 		ui.Text(func() string { _, reason := a.stashState(); return reason }).
 			Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("stash-cancel").
+			ui.Button(a.L("Cancel")).Key("stash-cancel").
 				OnClick(func() { a.stashOpen.Set(false) })
-			ui.PrimaryButton("Create Stash").Key("stash-confirm").
+			ui.PrimaryButton(a.L("Create Stash")).Key("stash-confirm").
 				Disabled(func() bool { ok, _ := a.stashState(); return !ok }).
 				OnClick(a.confirmStash)
 		})
 	})
 	ui.Dialog(a.unstashOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Unstash Changes").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.L("Unstash Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			return "Apply to branch " + a.branchLabel.Get()
 		}).Style(s.FontSize(12), muted, oneLine)
 		ui.Show(func() bool { return len(a.stashList.Get()) == 0 }, func() {
-			ui.Text("No stashes").Style(s.FontSize(12), muted)
+			ui.Text(a.L("No stashes")).Style(s.FontSize(12), muted)
 		})
 		ui.List(a.stashList, func(st git.Stash) string { return st.Hash },
 			func(st git.Stash, _ ui.ListRow) {
@@ -378,7 +378,7 @@ func (a *App) stashDialogs() {
 		}
 		ui.Checkbox(a.stashPop, "Pop stash").Label("Pop stash").
 			Disabled(branchTyped)
-		ui.Checkbox(a.stashReinstate, "Reinstate index").Label("Reinstate index").
+		ui.Checkbox(a.stashReinstate, a.L("Reinstate index")).Label("Reinstate index").
 			Disabled(branchTyped)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("As new branch:").Style(s.FontSize(12), muted)
@@ -386,16 +386,16 @@ func (a *App) stashDialogs() {
 				Label("As new branch").Style(s.Grow(1))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Drop…").Key("unstash-drop").Label("Drop stash").
+			ui.Button(a.L("Drop…")).Key("unstash-drop").Label("Drop stash").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.stashList.Get()) == 0
-				}).OnClick(func() { a.dropStashOpen.Set(true) })
-			ui.Button("Clear…").Key("unstash-clear").Label("Clear stashes").
+				}).OnClick(func() { a.askDropStash() })
+			ui.Button(a.L("Clear…")).Key("unstash-clear").Label("Clear stashes").
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.stashList.Get()) == 0
 				}).OnClick(func() { a.clearStashOpen.Set(true) })
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Cancel").Key("unstash-cancel").
+			ui.Button(a.L("Cancel")).Key("unstash-cancel").
 				OnClick(func() { a.unstashOpen.Set(false) })
 			ui.PrimaryButton(func() string {
 				if strings.TrimSpace(a.stashBranchName.Get()) != "" {
@@ -472,7 +472,7 @@ func (a *App) openDropStashFromLog(c git.Commit) {
 		return
 	}
 	a.stashSelected.Set(ref)
-	a.dropStashOpen.Set(true)
+	a.askDropStash()
 }
 
 // resolveStashRef maps a Log stash row back to its current ref by

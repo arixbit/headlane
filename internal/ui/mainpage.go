@@ -736,6 +736,7 @@ type App struct {
 	renameUnset *ui.Signal[bool]
 
 	d4 *d4State // deepen batch 4 (deepen4.go), lazily built
+	d5 *d5State // deepen batch 5 (deepen5.go), lazily built
 
 	winW, winH         int // remembered window size, 0 = default
 	winSaveTimer       *time.Timer
@@ -1292,6 +1293,7 @@ func (a *App) load() {
 		a.resolvedList.Set(nil)
 	}
 	a.repo = repo
+	a.rememberRepoLayout(repo.Root)
 	a.opened.Set(true)
 	a.errMsg.Set("")
 	a.loadChangelists(repo)
@@ -1425,6 +1427,7 @@ func (a *App) load() {
 		a.runFilterSearch()
 	}
 	a.startWatcher()
+	a.maybeAutoRefreshIndex()
 	a.recordRecent(repo.Root)
 	a.notifyMenu()
 }
@@ -2082,6 +2085,7 @@ func (a *App) View() {
 		a.deepen2Dialogs()
 		a.deepen3OpsDialogs()
 		a.deepen4Dialogs()
+		a.deepen5Dialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.
@@ -2126,7 +2130,7 @@ func (a *App) topBar() {
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
 		ui.Button("↗").Key("push").Label("Push").
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openPush)
-		ui.Button("Fetch").Key("fetch").Label("Fetch").
+		ui.Button(a.L("Fetch")).Key("fetch").Label("Fetch").
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doFetch)
 		// The branch button is the Branches popup entry point, as in
 		// Rebased/IntelliJ: click opens recent/local/remote branches,
@@ -2177,7 +2181,7 @@ func (a *App) commitPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text("Commit").Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+			ui.Text(a.L("Commit")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
@@ -2214,7 +2218,7 @@ func (a *App) commitPanel() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d modified", len(a.tracked.Get()))
 			}).Style(s.FontSize(11), muted)
-			ui.Button("New Changelist…").Key("cl-new").Label("New Changelist").
+			ui.Button(a.L("New Changelist…")).Key("cl-new").Label("New Changelist").
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openNewChangelist)
 		})
@@ -2233,7 +2237,7 @@ func (a *App) commitPanel() {
 							return fmt.Sprintf("%s  %d file(s)", name, r.count)
 						}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1))
 						ui.Show(func() bool { return list.ID != a.clState.ActiveID }, func() {
-							ui.Button("Set Active").Key("cl-active-" + list.ID).
+							ui.Button(a.L("Set Active")).Key("cl-active-" + list.ID).
 								Label("Set changelist " + list.Name + " active").
 								Disabled(func() bool { return a.busy.Get() }).
 								OnClick(func() { a.setActiveChangelist(list.ID) })
@@ -2303,10 +2307,10 @@ func (a *App) commitPanel() {
 		a.msgEl.Placeholder("Commit message").Label("Commit message").
 			Style(s.Height(72), s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.PrimaryButton("Commit").Key("commit").
+			ui.PrimaryButton(a.L("Commit")).Key("commit").
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
 				OnClick(a.doCommit)
-			ui.Button("Commit and Push…").Key("commit-push").
+			ui.Button(a.L("Commit and Push…")).Key("commit-push").
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
 				OnClick(a.doCommitAndPush)
 			// Why Commit is disabled, or what it will take.
@@ -2420,7 +2424,7 @@ func (a *App) logPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text("Log").Style(s.FontSize(12), s.FontWeight(s.Bold))
+			ui.Text(a.L("Log")).Style(s.FontSize(12), s.FontWeight(s.Bold))
 			ui.Box().Style(s.Grow(1))
 			ui.Text(func() string {
 				if a.logFilterActive() {
@@ -2487,7 +2491,7 @@ func (a *App) logPanel() {
 					}).Style(s.FontSize(12), muted, oneLine)
 				}
 			}).Sort(a.sort).SelectMany(a.selectedMany).Select(a.selected).
-			CellMenu(a.logMenu).RowHeight(24).
+			CellMenu(a.logMenu).RowHeight(float32(a.d5s().settings.RowHeight())).
 			Columns(a.tableLayout).
 			RowLabel(func(r logRow) string { return r.commit.Subject }).
 			Label("Commit log").Style(s.Grow(1), s.Width(s.Fill))
@@ -2523,8 +2527,8 @@ func (a *App) description(c git.Commit) string {
 		if ref == "" || ref == "HEAD" {
 			continue
 		}
-		labels = append(labels,
-			config.CompactRefLabel(ref, a.settings.CompactRefs))
+		labels = append(labels, a.d5s().settings.RefLabel(
+			config.CompactRefLabel(ref, a.settings.CompactRefs)))
 	}
 	if len(labels) == 0 {
 		return c.Subject
@@ -2605,7 +2609,7 @@ func (a *App) changesOutline() {
 			ui.Show(func() bool {
 				return a.compareTitle.Get() == "" && a.selectedFile.Get() != ""
 			}, func() {
-				ui.Button("Annotate").Key("outline-annotate").
+				ui.Button(a.L("Annotate")).Key("outline-annotate").
 					Label("Annotate selected file at selected revision").
 					OnClick(func() {
 						a.openBlame(a.selectedFile.Peek(), a.selected.Peek())
