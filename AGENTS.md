@@ -10,15 +10,23 @@ not worth doing.** Rebased parity is the product definition, not a
 reference. Before inventing any UX, check what Rebased does and match
 it; a deliberate difference needs YiYi's explicit OK.
 
-Reference evidence: Rebased 1.1.13 structure alignment (18 items,
-all aligned in the predecessor Arbor) — top bar project menu,
-Update Project… / Push…, branch menu, search, settings; activity rail
-Commit / Project / Git, Terminal / Log at the bottom; Commit panel
-with Changes list, `N modified` counter, fixed Commit /
-Commit and Push… footer; project tree with M / M↓ badges; Log table
-Graph / Description / Author / Date with a collapsible Branches strip;
-right side Changes over commit details at a 70/30 split; empty
-inspector state until a commit is selected.
+**Rebased's structure is the yardstick; Arbor is not a reference.**
+YiYi's 2026-12-13 verdict: the page had followed Arbor (Commit and
+Project stacked in one left column, Log permanently beside a
+squeezed inspector diff) and was not Rebased restored. The frame
+now follows Rebased/IntelliJ (docs/entry-points.md is the map):
+top bar project menu, branch widget, Update Project… / Push…,
+Search, Settings; rail switching ONE left tool window at a time
+(Project or Commit, click again to collapse; Log at the bottom
+returns to the Log tab); the main editor area is editor tabs —
+Log permanent and default (Branches pane | Commits graph |
+Changed Files over Commit Details), diff/source/compare/merge
+tabs replacing it full-area. Single click opens a preview tab
+(italic, replaced by the next preview); double-click/Enter,
+Diff, ⌘D and context-menu Open/Show Diff pin. Selecting a
+commit updates Changed Files + Details only and never closes a
+diff tab. Do not reintroduce stacked tool windows, a permanent
+inspector, or dead rail buttons.
 
 ## Stack decisions
 
@@ -30,8 +38,9 @@ inspector state until a commit is selected.
 - Git engine: pure Go calling the system `git` CLI (plumbing, `-z`
   parsing, streaming reads). No go-git: merge/rebase/stash/hooks/
   credentials/LFS compatibility only holds with real git.
-- Arbor (Rust + Swift predecessor) code does not carry over; its
-  rules, tests and structure findings do.
+- Arbor (Rust + Swift predecessor) code does not carry over, and
+  its page structure is explicitly NOT a reference (see above);
+  only its operation rules and tests carry.
 
 ## Icon
 
@@ -66,12 +75,12 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   per-branch submenu; merge/rebase conflicts leave a Continue/Abort
   banner, Mark as Resolved on the conflicted checkbox.
   Compare with Current and Show Diff with Working Tree are done
-  in the same submenu (local and remote): read-only, hosted in
-  the inspector like Compare with Local, tip-against-tip (not
+  in the same submenu (local and remote): read-only compare
+  editor tab like Compare with Local, tip-against-tip (not
   merge-base — that would hide the current branch's post-fork
   changes) with only-in-each commit counts, working-tree form
-  includes uncommitted/untracked; ✕ or selecting another commit
-  exits, deleting the compared branch ends it quietly.)
+  includes uncommitted/untracked; ✕ Compare closes the tab,
+  deleting the compared branch ends it quietly.)
   (Push…/Update Project… dialogs and Fetch are done: editable
   remote/target, ahead-commit list, explicit set-upstream checkbox,
   Push Tags none/all/current, Force Push… = --force-with-lease
@@ -79,7 +88,7 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   Push dialog with committed-but-not-pushed honesty, Update offers
   merge/rebase remembered for the session, dirty trees are warned
   about and refused by git verbatim — never silently stashed.
-  Push-rejected Update-and-retry is done, see everyday bundle below.) (Stash/Unstash are done: Commit-panel header entry points
+  Push-rejected Update-and-retry is done, see everyday bundle below.) (Stash/Unstash are done: Commit tool-window overflow entry points
   Stash Changes… with message / Keep
   index / Include untracked, Unstash Changes… with stack list,
   files preview, Pop / Reinstate index / As new branch /
@@ -90,7 +99,7 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   new branch/tag from a commit, cherry-pick/revert multi in
   application order with mainline-parent dialog for a merge commit,
   reset soft/mixed/hard/keep with preview counts, compare with
-  local hosted in the inspector, HEAD message amend via
+  local as an editor tab, HEAD message amend via
   commit --amend --only so staged work is never swept in, copy
   revision number via the clipboard. Cherry-pick/revert conflicts
   join merge/rebase in OperationState and the Continue/Abort
@@ -113,10 +122,11 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   dropdown lists loaded-page authors only. 50k-commit probe in
   internal/git/probe_test.go behind HEADLANE_PROBE=1: first page
   ~610ms on the Linux VM, no commit-graph/index.)
-- Commit-panel diff + Rollback + partial staging are done:
-  selecting a Changes/Unversioned row hosts its diff in the
-  inspector (Unstaged Index→Working Tree / Staged HEAD→Index,
-  labelled, ✕ or selecting a Log commit returns); hunk
+- Commit diff + Rollback + partial staging are done:
+  selecting a Changes/Unversioned row opens its diff as a
+  preview editor tab (Unstaged Index→Working Tree / Staged
+  HEAD→Index, labelled; double-click/Diff/⌘D pins, ✕ closes
+  back to the previous tab); hunk
   stage/unstage/discard and gutter line-selection stage/unstage
   via generated patches + git apply --cached/--reverse with
   diff fingerprints (stale diff refuses), mixed checkbox =
@@ -128,8 +138,8 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   untracked deletion only via its own unchecked-by-default box;
   conflicted and mid-operation rollback refuse. Watcher refresh
   reloads the open diff or closes it when the file goes clean.
-- Blame/Annotate + File History are done: inspector-hosted file
-  viewer (project-tree double-click, tree/Changes context menus,
+- Blame/Annotate + File History are done: file editor tab
+  (project-tree click preview / double-click pin, context menus,
   outline Annotate/History at the selected revision, working-diff
   header buttons); git/blame.go --line-porcelain -M -C (rename
   following, uncommitted lines, -w toggle, binary/>4MiB guards),

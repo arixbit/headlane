@@ -467,9 +467,9 @@ func (a *App) copyRevisions(targets []git.Commit) {
 	})
 }
 
-// --- compare mode (inspector-hosted)
+// --- compare mode (editor tab)
 
-// Compare mode hosts three IntelliJ comparisons in the inspector,
+// Compare mode hosts three IntelliJ comparisons in an editor tab,
 // all with the compared thing as the old side and the current
 // state as the new side: the Log's Compare with Local (a commit
 // against the working tree), and the Branches popup's Compare with
@@ -477,23 +477,38 @@ func (a *App) copyRevisions(targets []git.Commit) {
 // Diff with Working Tree (a branch against the working tree,
 // uncommitted and untracked included). The Changes outline lists
 // the differing files; ✕ or selecting another commit leaves the
-// mode. Everything here is read-only.
+// mode. Everything here is read-only. The Log tab's Changed
+// Files are untouched (separate outline), so returning to Log
+// shows the selected commit exactly as it was.
 
 // enterCompare is Compare with Local for commit c.
 func (a *App) enterCompare(c git.Commit) {
-	a.closeWorkingDiff()
-	a.compareKind = "local"
-	a.compareRef, a.compareName, a.compareCurrent = "", "", ""
-	a.compareTitle.Set("Changes vs Local")
-	a.compareNote.Set("")
-	a.compareEmpty = "No differences between " + c.Short + " and the working tree."
-	a.compareSuffix = "(vs local)"
-	a.compareHash.Set(c.Hash)
-	a.selectedFile.Set("")
-	a.selected.Set(c.Hash)
-	a.compareEntering = true
-	a.refreshCompare()
-	a.compareEntering = false
+	a.openEditorTab(editorTab{kind: tabCompare, ckind: "local",
+		hash: c.Hash, name: "Changes vs Local"})
+}
+
+// enterCompareTab drives the compare panel behind its tab.
+func (a *App) enterCompareTab(t editorTab) {
+	if t.ckind == "local" {
+		short := shortHash(t.hash)
+		if c, ok := commitByHash(a.commits.Peek(), t.hash); ok {
+			short = c.Short
+		}
+		a.compareKind = "local"
+		a.compareRef, a.compareName, a.compareCurrent = "", "", ""
+		a.compareTitle.Set("Changes vs Local")
+		a.compareNote.Set("Compare " + short + " with Local")
+		a.compareEmpty = "No differences between " + short + " and the working tree."
+		a.compareSuffix = "(vs local)"
+		a.compareHash.Set(t.hash)
+		a.compareSelectedFile.Set("")
+		a.selected.Set(t.hash)
+		a.compareEntering = true
+		a.refreshCompare()
+		a.compareEntering = false
+		return
+	}
+	a.enterBranchCompareTab(t)
 }
 
 // enterBranchCompare is Compare with Current (workingTree false)
@@ -501,27 +516,40 @@ func (a *App) enterCompare(c git.Commit) {
 // Selection lands on HEAD, the current side; selecting another
 // commit or ✕ leaves the compare.
 func (a *App) enterBranchCompare(ref, name string, workingTree bool) {
+	kind := "branch"
+	if workingTree {
+		kind = "branch-worktree"
+	}
+	a.openEditorTab(editorTab{kind: tabCompare, ckind: kind,
+		ref: ref, name: name})
+}
+
+func (a *App) enterBranchCompareTab(t editorTab) {
 	if a.repo == nil {
 		return
 	}
-	a.closeWorkingDiff()
-	a.compareKind = "branch"
-	if workingTree {
-		a.compareKind = "branch-worktree"
-	}
-	a.compareRef, a.compareName = ref, name
+	a.compareKind = t.ckind
+	a.compareRef, a.compareName = t.ref, t.name
 	a.compareHash.Set("") // not established until refresh succeeds
-	a.selectedFile.Set("")
+	a.compareSelectedFile.Set("")
 	a.compareEntering = true
 	a.refreshCompare()
 	a.compareEntering = false
 	if a.compareKind == "" {
-		return // refresh failed and said why; no compare entered
+		return // refresh failed and said why; tab shows the banner state
 	}
 	a.opStatus.Set(a.compareTitle.Peek())
 	if a.repo.Head != "" {
 		a.selected.Set(a.repo.Head)
 	}
+	// The tab title follows the resolved compare title.
+	tabs := slices.Clone(a.tabs.Peek())
+	for i := range tabs {
+		if tabs[i].kind == tabCompare && tabs[i].ref == t.ref {
+			tabs[i].name = a.compareTitle.Peek()
+		}
+	}
+	a.setTabs(tabs)
 }
 
 func (a *App) clearCompare() {
@@ -532,11 +560,18 @@ func (a *App) clearCompare() {
 	a.compareTitle.Set("")
 	a.compareNote.Set("")
 	a.compareFiles = nil
+	a.compareOutlineRows.Set(nil)
+	a.compareSelectedFile.Set("")
 }
 
+// exitCompare closes the compare tab, returning to the
+// previous tab (usually Log).
 func (a *App) exitCompare() {
-	if a.compareKind == "" {
-		return
+	for _, t := range a.tabs.Peek() {
+		if t.kind == tabCompare {
+			a.closeEditorTab(t.id())
+			return
+		}
 	}
 	a.clearCompare()
 	a.loadCommitFiles(a.selected.Peek())
@@ -546,7 +581,7 @@ func (a *App) exitCompare() {
 // and branch tips are mutable, unlike a commit's files), keeping
 // the selected file when it still differs. A branch that vanished
 // or a current branch that lost its commit ends the compare and
-// puts the inspector back on the selected commit — never a stale
+// puts the Log back on the selected commit — never a stale
 // file list. Failing to enter banners the error; a compare that
 // ends under a later refresh does so quietly.
 func (a *App) refreshCompare() {
@@ -583,10 +618,16 @@ func (a *App) refreshCompare() {
 			a.errMsg.Set(err.Error())
 		}
 		a.loadCommitFiles(a.selected.Peek())
+		// No empty compare tab left behind.
+		for _, t := range a.tabs.Peek() {
+			if t.kind == tabCompare {
+				a.closeEditorTab(t.id())
+			}
+		}
 		return
 	}
 	a.compareFiles = files
-	a.outline.Set(buildOutline(files))
+	a.compareOutlineRows.Set(buildOutline(files))
 	var dirs []string
 	for _, f := range files {
 		parts := strings.Split(f.Path, "/")
@@ -596,18 +637,18 @@ func (a *App) refreshCompare() {
 	}
 	a.outlineOpen.Replace(dirs...)
 	if !slices.ContainsFunc(files, func(f git.FileChange) bool {
-		return f.Path == a.selectedFile.Peek()
+		return f.Path == a.compareSelectedFile.Peek()
 	}) {
 		if len(files) > 0 {
-			a.selectedFile.Set(files[0].Path)
+			a.compareSelectedFile.Set(files[0].Path)
 		} else {
-			a.selectedFile.Set("")
+			a.compareSelectedFile.Set("")
 		}
 	}
 	a.loadDiff()
 }
 
-// describeBranchCompare sets the inspector title, the divergence
+// describeBranchCompare sets the compare tab title, the divergence
 // note and the empty/suffix lines for a branch comparison. The
 // current side is named as it stands now, so a compare refreshed
 // after a checkout never claims the old current branch.

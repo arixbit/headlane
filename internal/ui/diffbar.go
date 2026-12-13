@@ -14,8 +14,8 @@ import (
 )
 
 // The shared diff viewer options — IntelliJ's diff toolbar,
-// applied to every diff surface (commit/compare inspector,
-// Commit-panel local diff, file-history diff) so the whole class
+// applied to every diff surface (commit/compare tab,
+// Commit local diff tab, file-history diff) so the whole class
 // behaves one way: side-by-side/unified, intra-line highlight
 // granularity (MyGo editor Inline), whitespace mode (git -w/-b
 // semantics via git.NormalizeDiffPair), soft wrap, unchanged
@@ -258,14 +258,16 @@ func (a *App) gotoChange(surface diffSurface, dir int) {
 	a.diffRev.Set(a.diffRev.Peek() + 1)
 }
 
-// activeDiffSurface is where F7 acts: the working diff when
-// open, else file history when showing, else the inspector.
+// activeDiffSurface is where F7 acts: the active editor tab's
+// diff surface.
 func (a *App) activeDiffSurface() diffSurface {
-	if a.wdSelected.Peek() != "" {
+	switch a.activeEditorTab().kind {
+	case tabWorkingDiff:
 		return surfWorking
-	}
-	if a.fvPath.Peek() != "" && a.fvMode.Peek() == fvHistory {
-		return surfHistory
+	case tabFile:
+		if a.fvMode.Peek() == fvHistory {
+			return surfHistory
+		}
 	}
 	return surfMain
 }
@@ -387,27 +389,15 @@ func (a *App) diffOptionsBar(surface diffSurface) {
 			})
 		}
 	})
-	// Option edits apply immediately (Select/Checkbox write the
-	// signals). One watch, registered by the main surface which
-	// is always built; applyDiffOptions covers all surfaces.
-	if surface != surfMain {
-		if surface == surfWorking {
-			ui.Show(func() bool { return a.diffWS.Get() != "Show" }, func() {
-				ui.Text("Whitespace ignored — display only; partial staging is disabled "+
-					"until whitespace is shown.").Style(s.FontSize(11),
-					s.TextColor(s.Palette.Accent), s.Padding(2, 8))
-			})
-		}
-		return
+	// Option edits apply immediately via the watch in View
+	// (no diff surface is always mounted in the tab model).
+	if surface == surfWorking {
+		ui.Show(func() bool { return a.diffWS.Get() != "Show" }, func() {
+			ui.Text("Whitespace ignored — display only; partial staging is disabled "+
+				"until whitespace is shown.").Style(s.FontSize(11),
+				s.TextColor(s.Palette.Accent), s.Padding(2, 8))
+		})
 	}
-	ui.Watch(func() string {
-		return a.diffInline.Get() + "\x00" + a.diffWS.Get() + "\x00" +
-			fmt.Sprint(a.diffWrap.Get(), a.diffExpand.Get())
-	}, func(_, prev string) {
-		if prev != "" {
-			a.applyDiffOptions(true)
-		}
-	})
 }
 
 // diffBody renders the diff or, for images, the image diff.

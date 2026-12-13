@@ -31,15 +31,20 @@ import (
 // shelf and says so.
 
 // changeRow is one row of the grouped Changes list: a changelist
-// header or a changed file under it.
+// header, a directory header (Group by Directory), or a changed
+// file under it.
 type changeRow struct {
 	header bool
 	list   git.Changelist
-	count  int // files in the list, header rows only
+	dir    string // directory header label, "" for other rows
+	count  int    // files in the group, header rows only
 	change git.Change
 }
 
 func (r changeRow) key() string {
+	if r.dir != "" {
+		return "dir:" + r.list.ID + ":" + r.dir
+	}
 	if r.header {
 		return "cl:" + r.list.ID
 	}
@@ -101,6 +106,31 @@ func (a *App) rebuildChangeRows() {
 			continue
 		}
 		rows = append(rows, changeRow{header: true, list: list, count: len(files)})
+		if a.commitGroupByDir != nil && a.commitGroupByDir.Peek() {
+			// Group by Directory: directory sub-headers inside
+			// each changelist, files sorted under them.
+			dirs := map[string][]git.Change{}
+			var order []string
+			for _, c := range files {
+				dir := "."
+				if i := strings.LastIndex(c.Path, "/"); i >= 0 {
+					dir = c.Path[:i]
+				}
+				if _, ok := dirs[dir]; !ok {
+					order = append(order, dir)
+				}
+				dirs[dir] = append(dirs[dir], c)
+			}
+			slices.Sort(order)
+			for _, dir := range order {
+				rows = append(rows, changeRow{list: list, dir: dir,
+					count: len(dirs[dir])})
+				for _, c := range dirs[dir] {
+					rows = append(rows, changeRow{change: c})
+				}
+			}
+			continue
+		}
 		for _, c := range files {
 			rows = append(rows, changeRow{change: c})
 		}

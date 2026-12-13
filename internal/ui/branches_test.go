@@ -245,9 +245,10 @@ func TestMergeConflictResolveMarkContinue(t *testing.T) {
 }
 
 // Compare with Current from the Branches popup: diverged branches
-// list tip-against-tip files in the inspector with divergence
-// counts, the diff's old side is the branch and the new side the
-// current branch, and ✕ / selecting another commit leaves it.
+// list tip-against-tip files in a compare editor tab with
+// divergence counts, the diff's old side is the branch and the
+// new side the current branch, and ✕ Compare closes the tab.
+// Selecting another commit in the Log does not disturb it.
 func TestCompareWithCurrentFromPopup(t *testing.T) {
 	dir := makeBranchRepo(t) // feature: +feature.txt, on main
 	writeFile(t, dir, "main.txt", "main\n")
@@ -284,7 +285,7 @@ func TestCompareWithCurrentFromPopup(t *testing.T) {
 		"feature.txt", "main.txt",
 	} {
 		if !tt.HasText(want) {
-			t.Errorf("compare inspector missing %q; texts=%q", want, tt.Texts())
+			t.Errorf("compare tab missing %q; texts=%q", want, tt.Texts())
 		}
 	}
 	if a.compareKind != "branch" || a.selected.Peek() != a.repo.Head {
@@ -292,8 +293,8 @@ func TestCompareWithCurrentFromPopup(t *testing.T) {
 			a.compareKind, a.selected.Peek())
 	}
 	// feature.txt exists on feature (old) and not on main (new).
-	if a.selectedFile.Peek() != "feature.txt" {
-		t.Fatalf("selectedFile = %q, want feature.txt", a.selectedFile.Peek())
+	if a.compareSelectedFile.Peek() != "feature.txt" {
+		t.Fatalf("compareSelectedFile = %q, want feature.txt", a.compareSelectedFile.Peek())
 	}
 	if got := a.diff.Old.String(); got != "feature\n" {
 		t.Errorf("diff old = %q, want feature side", got)
@@ -305,14 +306,14 @@ func TestCompareWithCurrentFromPopup(t *testing.T) {
 		t.Errorf("detailLine = %q, want vs-main suffix", a.detailLine.Peek())
 	}
 	// main.txt is the mirror image.
-	a.selectedFile.Set("main.txt")
+	a.compareSelectedFile.Set("main.txt")
 	tt.Frame()
 	if a.diff.Old.String() != "" || a.diff.New.String() != "main\n" {
 		t.Errorf("main.txt diff = %q -> %q, want added on main",
 			a.diff.Old.String(), a.diff.New.String())
 	}
 
-	// ✕ leaves the compare and the inspector is HEAD's files again.
+	// ✕ closes the compare tab and returns to the Log.
 	if err := tt.Click("✕ Compare"); err != nil {
 		t.Fatal(err)
 	}
@@ -321,17 +322,18 @@ func TestCompareWithCurrentFromPopup(t *testing.T) {
 		t.Errorf("after ✕ kind=%q title=%q, want compare cleared",
 			a.compareKind, a.compareTitle.Peek())
 	}
-	if a.selectedFile.Peek() != "main.txt" {
-		t.Errorf("selectedFile = %q after exit, want HEAD commit's main.txt",
-			a.selectedFile.Peek())
+	if a.activeTab.Peek() != "log" {
+		t.Errorf("activeTab = %q after exit, want log", a.activeTab.Peek())
 	}
 
-	// Re-enter, then selecting another commit leaves it too.
+	// Re-enter, then selecting another commit in the Log leaves
+	// the compare tab untouched (separate outline/selection).
 	a.enterBranchCompare("refs/heads/feature", "feature", false)
 	tt.Frame()
 	if a.compareKind != "branch" {
 		t.Fatal("re-entering compare failed")
 	}
+	a.showLogTab()
 	for _, c := range a.commits.Peek() {
 		if c.Hash != a.repo.Head {
 			a.selected.Set(c.Hash)
@@ -339,14 +341,15 @@ func TestCompareWithCurrentFromPopup(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if a.compareKind != "" {
-		t.Error("selecting another commit should exit branch compare")
+	if a.compareKind != "branch" {
+		t.Error("selecting another commit disturbed the compare tab")
 	}
+	a.exitCompare()
 }
 
 // Show Diff with Working Tree includes uncommitted and untracked
 // files; Compare with Current on identical tips is an explicit
-// empty state, not a blank inspector.
+// empty state, not a blank diff.
 func TestShowDiffWithWorkingTreeAndIdentical(t *testing.T) {
 	dir := makeBranchRepo(t)
 	writeFile(t, dir, "README.md", "# demo\n\ndirty\n")
@@ -372,7 +375,7 @@ func TestShowDiffWithWorkingTreeAndIdentical(t *testing.T) {
 	if !tt.HasText("'feature' vs Working Tree") {
 		t.Errorf("title missing; texts=%q", tt.Texts())
 	}
-	a.selectedFile.Set("README.md")
+	a.compareSelectedFile.Set("README.md")
 	tt.Frame()
 	if !strings.Contains(a.diff.New.String(), "dirty") {
 		t.Errorf("diff new = %q, want dirty working-tree content", a.diff.New.String())

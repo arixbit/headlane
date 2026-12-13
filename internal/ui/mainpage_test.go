@@ -65,14 +65,14 @@ func TestMainPageShowsRealRepo(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1642, 1015)
 	for _, want := range []string{
-		"Commit", "Project", "Log", "Changes", "Commit Details",
+		"Commit", "Project", "Log", "Branches", "Commits",
+		"Changed Files", "Commit Details",
 		"2 commits", "Commit and Push…",
 		"main  second commit", // branch label + real subject
 		"first commit",
 		"1 modified",           // README.md
 		"Unversioned Files  1", // notes.txt
-		"README.md   M",        // project tree badge
-		"git.go",               // Changes outline of selected commit
+		"git.go",               // Changed Files of selected commit
 		"+2 −0",                // its line counts
 		"with a body",          // commit body in details
 	} {
@@ -83,7 +83,14 @@ func TestMainPageShowsRealRepo(t *testing.T) {
 	if tt.HasText("fake data") {
 		t.Errorf("fake-data marker still shown")
 	}
-	// Selected commit is HEAD; its diff is loaded.
+	// Selected commit is HEAD; no file is auto-selected and no
+	// diff tab opens until a Changed File is clicked.
+	if a.selectedFile.Peek() != "" || len(a.tabs.Peek()) != 1 {
+		t.Errorf("selectedFile=%q tabs=%v, want none/Log only",
+			a.selectedFile.Peek(), a.tabs.Peek())
+	}
+	a.selectedFile.Set("internal/git/git.go")
+	tt.Frame()
 	if got := a.diff.New.String(); !strings.Contains(got, "func Log()") {
 		t.Errorf("diff new side = %q, want second commit content", got)
 	}

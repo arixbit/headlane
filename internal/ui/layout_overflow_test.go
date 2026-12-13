@@ -7,11 +7,12 @@ import (
 )
 
 // TestToolbarsReachableAtDefaultWidth is the Mac-check
-// 2026-12-13 regression: at the default three-pane widths the
-// Log toolbar's range input was half cut and its path filter
+// 2026-12-13 regression: at the default widths the Log
+// toolbar's range input was half cut and its path filter
 // invisible, and the side-by-side diff toolbar ran ~470px past
-// the inspector. Every toolbar control must lie inside the
-// window (wrapped onto a second row is fine, clipped is not).
+// its pane. Every toolbar control must lie inside the window
+// (wrapped onto a second row is fine, clipped is not). The
+// Rebased frame keeps barWrap/shrinky on every toolbar.
 func TestToolbarsReachableAtDefaultWidth(t *testing.T) {
 	for _, size := range [][2]float32{{1642, 1015}, {1180, 820}} {
 		a := NewApp(makeChangesRepo(t))
@@ -22,15 +23,29 @@ func TestToolbarsReachableAtDefaultWidth(t *testing.T) {
 			"Regex search", "Case-sensitive search",
 			"Revision range filter", "Path filter",
 			"Go to hash or ref",
-			"Commit", "Stash Changes", "Unstash Changes",
-			"Shelve Changes", "Unshelve Changes",
-			"Refresh changes", "New Changelist",
+			"Commit", "Show Diff", "Add to VCS", "Rollback",
+			"Stash Silently", "Group changes by",
+			"More commit actions", "Refresh changes",
 			"Commit and Push…", "Commit options",
+			"Editor tab Log", "Hide Branches pane",
 		}
 		for _, label := range logLabels {
 			assertReachable(t, tt, label, size[0])
 		}
-		// Side-by-side diff in the inspector (the narrow pane).
+		// Overflow menu items reachable too.
+		if err := tt.Click("More commit actions"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		for _, label := range []string{
+			"Stash Changes…", "Unstash Changes…",
+			"Shelve Changes…", "Unshelve Changes…", "New Changelist…",
+		} {
+			assertReachable(t, tt, label, size[0])
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		// Side-by-side diff as a full-area editor tab.
 		a.openWorkingDiff("a.txt")
 		a.diffSplit.Set(true)
 		a.applyDiffOptions(false)

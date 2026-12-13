@@ -99,13 +99,13 @@ func TestWorkingDiffPanelAndStageHunk(t *testing.T) {
 			a.wdKind.Peek(), len(a.wdHunks.Peek()))
 	}
 
-	// ✕ returns the inspector to the commit.
+	// ✕ closes the diff tab and returns to the Log tab.
 	if err := tt.Click("✕"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.wdSelected.Peek() != "" || !tt.HasText("Commit Details") {
-		t.Errorf("inspector did not return to commit; wdSelected=%q", a.wdSelected.Peek())
+		t.Errorf("did not return to Log; wdSelected=%q active=%q", a.wdSelected.Peek(), a.activeTab.Peek())
 	}
 }
 
@@ -352,7 +352,7 @@ func TestWorkingDiffRefreshesOnExternalEditAndClosesWhenClean(t *testing.T) {
 	}
 }
 
-func TestSelectingCommitClosesWorkingDiff(t *testing.T) {
+func TestSelectingCommitKeepsWorkingDiffTab(t *testing.T) {
 	dir := makeRepo(t) // two commits
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
@@ -362,9 +362,15 @@ func TestSelectingCommitClosesWorkingDiff(t *testing.T) {
 		t.Fatal("working diff did not open")
 	}
 	commits := a.commits.Peek()
+	a.showLogTab()
 	a.selected.Set(commits[1].Hash)
 	tt.Frame()
-	if a.wdSelected.Peek() != "" {
-		t.Errorf("wdSelected = %q, want closed after selecting a commit", a.wdSelected.Peek())
+	// Selecting a commit updates Changed Files + Details only;
+	// the pinned diff tab stays.
+	if a.wdSelected.Peek() != "README.md" {
+		t.Errorf("wdSelected = %q, want diff tab kept", a.wdSelected.Peek())
+	}
+	if _, ok := a.tabByID("wd:README.md"); !ok {
+		t.Errorf("working diff tab closed by commit selection: %v", a.tabs.Peek())
 	}
 }

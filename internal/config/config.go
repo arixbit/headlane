@@ -106,6 +106,91 @@ type WindowState struct {
 	Tab            string  `json:"tab,omitempty"`
 	SelectedCommit string  `json:"selectedCommit,omitempty"`
 	RepoPath       string  `json:"repoPath,omitempty"`
+	// Rebased-structure frame state (2026-12-13): which left
+	// tool window is open ("commit", "project", "none" =
+	// collapsed; "" = never recorded, the UI picks Commit),
+	// the editor tabs and the active one, the Log Branches
+	// pane, and the Commit panel's group-by-directory toggle.
+	// Tabs belong to RepoPath and restore only for it.
+	LeftTool         string           `json:"leftTool,omitempty"`
+	EditorTabs       []EditorTabState `json:"editorTabs,omitempty"`
+	ActiveTab        string           `json:"activeTab,omitempty"`
+	BranchesPane     string           `json:"branchesPane,omitempty"` // "show"/"hide"
+	BranchesWidth    float32          `json:"branchesWidth,omitempty"`
+	CommitGroupByDir bool             `json:"commitGroupByDir,omitempty"`
+}
+
+// EditorTabState is one remembered editor tab. Kind is "log",
+// "working-diff", "commit-diff", "compare", "file" or "merge";
+// the remaining fields are that kind's parameters (path, commit
+// hash, revision, compare ref/name, file-view mode, diff side).
+// Preview tabs restore as preview. The Log tab is permanent in
+// the UI and may be absent here.
+type EditorTabState struct {
+	Kind    string `json:"kind"`
+	Path    string `json:"path,omitempty"`
+	Hash    string `json:"hash,omitempty"`
+	Rev     string `json:"rev,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Mode    int    `json:"mode,omitempty"`
+	Preview bool   `json:"preview,omitempty"`
+}
+
+// MaxEditorTabs caps remembered tabs so a hand-edited file
+// cannot restore an unbounded strip.
+const MaxEditorTabs = 32
+
+// CleanEditorTabs trims, drops unknown/empty kinds, caps the
+// count and keeps at most one preview tab (the first).
+func CleanEditorTabs(tabs []EditorTabState) []EditorTabState {
+	var out []EditorTabState
+	previewSeen := false
+	for _, t := range tabs {
+		t.Kind = strings.TrimSpace(t.Kind)
+		t.Path = strings.TrimSpace(t.Path)
+		t.Hash = strings.TrimSpace(t.Hash)
+		t.Rev = strings.TrimSpace(t.Rev)
+		t.Ref = strings.TrimSpace(t.Ref)
+		t.Name = strings.TrimSpace(t.Name)
+		switch t.Kind {
+		case "log":
+		case "working-diff", "file", "merge":
+			if t.Path == "" {
+				continue
+			}
+		case "commit-diff":
+			if t.Path == "" || t.Hash == "" {
+				continue
+			}
+		case "compare":
+			if t.Name == "" && t.Hash == "" {
+				continue
+			}
+		default:
+			continue
+		}
+		if t.Preview {
+			if previewSeen || t.Kind == "log" {
+				t.Preview = false
+			}
+			previewSeen = true
+		}
+		out = append(out, t)
+		if len(out) == MaxEditorTabs {
+			break
+		}
+	}
+	return out
+}
+
+// CleanLeftTool keeps only the known left tool-window values.
+func CleanLeftTool(v string) string {
+	switch strings.TrimSpace(v) {
+	case "commit", "project", "none":
+		return strings.TrimSpace(v)
+	}
+	return ""
 }
 
 // Settings is the persisted configuration. UpdateMethod is
@@ -636,17 +721,30 @@ func (w *WindowState) normalized() *WindowState {
 		return nil
 	}
 	out := &WindowState{
-		Width:          clampInt(w.Width, 480, 20000),
-		Height:         clampInt(w.Height, 320, 20000),
-		LeftWidth:      clampFloat(w.LeftWidth, 160, 4000),
-		LeftSplit:      clampFloat(w.LeftSplit, 5, 95),
-		RightPct:       clampFloat(w.RightPct, 5, 95),
-		DetailPct:      clampFloat(w.DetailPct, 5, 95),
-		Tab:            strings.TrimSpace(w.Tab),
-		SelectedCommit: strings.TrimSpace(w.SelectedCommit),
-		RepoPath:       strings.TrimSpace(w.RepoPath),
+		Width:            clampInt(w.Width, 480, 20000),
+		Height:           clampInt(w.Height, 320, 20000),
+		LeftWidth:        clampFloat(w.LeftWidth, 160, 4000),
+		LeftSplit:        clampFloat(w.LeftSplit, 5, 95),
+		RightPct:         clampFloat(w.RightPct, 5, 95),
+		DetailPct:        clampFloat(w.DetailPct, 5, 95),
+		Tab:              strings.TrimSpace(w.Tab),
+		SelectedCommit:   strings.TrimSpace(w.SelectedCommit),
+		RepoPath:         strings.TrimSpace(w.RepoPath),
+		LeftTool:         CleanLeftTool(w.LeftTool),
+		EditorTabs:       CleanEditorTabs(w.EditorTabs),
+		ActiveTab:        strings.TrimSpace(w.ActiveTab),
+		BranchesWidth:    clampFloat(w.BranchesWidth, 150, 420),
+		CommitGroupByDir: w.CommitGroupByDir,
 	}
-	if *out == (WindowState{}) {
+	if w.BranchesPane == "show" || w.BranchesPane == "hide" {
+		out.BranchesPane = w.BranchesPane
+	}
+	if out.Width == 0 && out.Height == 0 && out.LeftWidth == 0 &&
+		out.LeftSplit == 0 && out.RightPct == 0 && out.DetailPct == 0 &&
+		out.Tab == "" && out.SelectedCommit == "" && out.RepoPath == "" &&
+		out.LeftTool == "" && len(out.EditorTabs) == 0 &&
+		out.ActiveTab == "" && out.BranchesPane == "" &&
+		out.BranchesWidth == 0 && !out.CommitGroupByDir {
 		return nil
 	}
 	return out

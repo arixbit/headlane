@@ -205,6 +205,11 @@ func TestPushRejectedThenForceWithLease(t *testing.T) {
 	a := NewApp(one)
 	tt := ui.NewTester(a.View, 1642, 1015)
 	// Fetch first so the dialog can warn and the lease is current.
+	// Fetch lives in the Branches popup (top bar is Update/Push).
+	if err := tt.Click("Branch main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Fetch"); err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +394,11 @@ func TestFetchButtonUpdatesLogAndBehind(t *testing.T) {
 	if tt.HasText("fetched commit") {
 		t.Fatal("commit visible before fetch")
 	}
+	// Fetch lives in the Branches popup (top bar is Update/Push).
+	if err := tt.Click("Branch main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Fetch"); err != nil {
 		t.Fatal(err)
 	}

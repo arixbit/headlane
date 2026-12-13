@@ -3,6 +3,8 @@ package mainpage
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,13 +17,16 @@ import (
 )
 
 // File viewer, Annotate (blame) and File History — IntelliJ's
-// read-side surfaces, hosted in the inspector like the local diff
-// and compare modes (✕ returns to the commit inspector).
+// read-side surfaces as editor tabs (editor.go): clicking a
+// project file opens its source as a preview tab replacing the
+// Log view, double-click/menu Open pins it, and the working-tree
+// source is editable with a guarded Save (a revision view stays
+// read-only). Annotate and History are modes of the same tab,
+// retitled in the strip.
 //
-// Entry points follow IntelliJ: double-click (or Enter) a project
-// tree file opens it read-only; the tree and Changes row context
-// menus carry Open / Annotate / File History; the commit Changes
-// outline header annotates the selected file at the selected
+// Entry points follow IntelliJ: the tree and Changes row context
+// menus carry Open / Annotate / File History; the Log's Changed
+// Files header annotates the selected file at the selected
 // revision. Annotate shows the gutter annotation IntelliJ puts
 // beside the code — author, date, short hash, grouped by commit
 // with age shading, uncommitted lines labelled — as a line list,
@@ -44,6 +49,16 @@ const (
 const historyPageSize = 200
 
 func (a *App) openFile(path string) { a.openFileView(path, "", fvViewer) }
+
+// openFilePreview is the project-tree single click: a preview
+// source tab the next preview replaces.
+func (a *App) openFilePreview(path string) {
+	if a.repo == nil || path == "" {
+		return
+	}
+	a.openEditorTab(editorTab{kind: tabFile, path: path,
+		mode: fvViewer, preview: true})
+}
 func (a *App) openBlame(path, rev string) {
 	a.openFileView(path, rev, fvBlame)
 }
@@ -51,13 +66,21 @@ func (a *App) openHistory(path, rev string) {
 	a.openFileView(path, rev, fvHistory)
 }
 
+// openFileView opens a pinned file tab (menu Open / Annotate /
+// File History, double-click).
 func (a *App) openFileView(path, rev string, mode int) {
 	if a.repo == nil || path == "" {
 		return
 	}
+	a.openEditorTab(editorTab{kind: tabFile, path: path, rev: rev, mode: mode})
+}
+
+// loadFileViewFor drives the file panel behind a tab.
+func (a *App) loadFileViewFor(path, rev string, mode int) {
 	if a.fvPath.Peek() != path || a.fvRev.Peek() != rev {
 		a.fhSelected.Set("")
 		a.fhCompare.Set("")
+		a.fhCompareLocal.Set(false)
 		a.fhLimit = historyPageSize
 	}
 	a.fvPath.Set(path)
@@ -67,7 +90,18 @@ func (a *App) openFileView(path, rev string, mode int) {
 	a.loadFileView()
 }
 
+// closeFileView closes the file tab; clearFileView only clears
+// the panel state behind it.
 func (a *App) closeFileView() {
+	id := "file:" + a.fvPath.Peek() + "@" + a.fvRev.Peek()
+	if _, ok := a.tabByID(id); ok {
+		a.closeEditorTab(id)
+		return
+	}
+	a.clearFileView()
+}
+
+func (a *App) clearFileView() {
 	a.fvGen++
 	if a.fvCancel != nil {
 		a.fvCancel()
@@ -84,6 +118,12 @@ func (a *App) closeFileView() {
 // immutable and stays; a worktree view and history follow disk.
 func (a *App) refreshFileView() {
 	if a.fvPath.Peek() == "" {
+		return
+	}
+	if a.fvMode.Peek() == fvViewer && a.fvRev.Peek() == "" &&
+		a.fvEditor.Buffer.Modified() {
+		// Unsaved source edit: never clobber it on refresh.
+		a.fvNote.Set(a.fvPath.Peek() + " — unsaved edit; Save before refreshing")
 		return
 	}
 	if a.fvRev.Peek() != "" && a.fvMode.Peek() != fvHistory {
@@ -153,7 +193,7 @@ func (a *App) loadFileView() {
 			res.content, res.err = readForViewer(ctx, repo, rev, path)
 			if res.err == nil {
 				if rev == "" {
-					res.note = "Working tree · read-only"
+					res.note = "Working tree · editable, Save writes the file"
 				} else {
 					res.note = "At " + shortHash(rev) + " · read-only"
 				}
@@ -175,8 +215,10 @@ func (a *App) loadFileView() {
 			a.fvLines.Set(res.lines)
 			a.fvHistory.Set(res.history)
 			a.fhHasMore.Set(res.hasMore)
+			a.fvLoadedText = res.content
 			a.fvEditor.Buffer.Reset(res.content)
 			a.fvEditor.Buffer.SetLanguage(editor.LanguageForText(path, res.content))
+			a.fvEditor.ReadOnly = !(mode == fvViewer && rev == "")
 			if mode == fvHistory {
 				if !slices.ContainsFunc(res.history, func(e git.FileHistoryEntry) bool {
 					return e.Commit.Hash == a.fhSelected.Peek()
@@ -377,9 +419,86 @@ func (a *App) setHistoryMode(mode int) {
 	if a.fvMode.Peek() == mode {
 		return
 	}
+	if a.fvMode.Peek() == fvViewer && a.fvRev.Peek() == "" &&
+		a.fvEditor.Buffer.Modified() {
+		a.errMsg.Set("Unsaved edit in " + a.fvPath.Peek() +
+			" — Save it (or undo) before switching to Annotate/History.")
+		return
+	}
 	a.fvMode.Set(mode)
 	a.fvDetail.Set("")
+	// The tab retitles with its mode (annotate/history).
+	tabs := slices.Clone(a.tabs.Peek())
+	for i := range tabs {
+		if tabs[i].kind == tabFile && tabs[i].path == a.fvPath.Peek() &&
+			tabs[i].rev == a.fvRev.Peek() {
+			tabs[i].mode = mode
+		}
+	}
+	a.setTabs(tabs)
 	a.loadFileView()
+}
+
+// saveSourceEdit writes the edited working-tree source tab back,
+// refusing when the file changed on disk since load — the same
+// guard as the diff's Save (diffbar.go).
+func (a *App) saveSourceEdit() {
+	path := a.fvPath.Peek()
+	if path == "" || a.repo == nil || a.fvRev.Peek() != "" ||
+		a.fvMode.Peek() != fvViewer || !a.fvEditor.Buffer.Modified() {
+		return
+	}
+	full := filepath.Join(a.repo.Root, filepath.FromSlash(path))
+	if info, err := os.Lstat(full); err == nil &&
+		info.Mode()&os.ModeSymlink != 0 {
+		a.errMsg.Set(path + " is a symlink — edit its target instead; " +
+			"saving here would replace the link with a regular file.")
+		return
+	}
+	disk, err := os.ReadFile(full)
+	if err != nil {
+		a.errMsg.Set("Saving " + path + ": " + err.Error())
+		return
+	}
+	if string(disk) != a.fvLoadedText {
+		a.errMsg.Set(path + " changed on disk since this tab loaded — " +
+			"your edit is kept in the tab; copy it out, refresh, and reapply.")
+		return
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(full); err == nil {
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(full), ".headlane-*.tmp")
+	if err != nil {
+		a.errMsg.Set("Saving " + path + ": " + err.Error())
+		return
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.WriteString(a.fvEditor.Buffer.String()); err != nil {
+		tmp.Close()
+		a.errMsg.Set("Saving " + path + ": " + err.Error())
+		return
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		a.errMsg.Set("Saving " + path + ": " + err.Error())
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		a.errMsg.Set("Saving " + path + ": " + err.Error())
+		return
+	}
+	if err := os.Rename(tmpName, full); err != nil {
+		a.errMsg.Set("Saving " + path + ": " + err.Error())
+		return
+	}
+	a.fvEditor.Buffer.MarkSaved()
+	a.fvLoadedText = a.fvEditor.Buffer.String()
+	a.snapshotLocalHistory(path, "edit", false)
+	a.opStatus.Set("Saved " + path)
+	a.refreshStatus()
 }
 
 // askRestore confirms Get This Version: replacing the working
@@ -490,10 +609,9 @@ func ageColor(l git.BlameLine) s.Color {
 	}
 }
 
-// fileViewPanel is the inspector while a file is open.
+// fileViewPanel is the file editor tab (source/annotate/history).
 func (a *App) fileViewPanel() {
-	ui.Column().Style(fill, s.Background(s.Palette.Background),
-		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string {
@@ -516,6 +634,16 @@ func (a *App) fileViewPanel() {
 			ui.Button(a.L("Lines…")).Key("fv-selection-history").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
 				Label("History for lines of " + a.fvPath.Peek()).
 				OnClick(a.openSelectionHistory)
+			// Always shown for a working-tree source tab: buffer
+			// edits are not a reactive signal the Show could follow,
+			// and Save no-ops when unmodified (⌘S likewise).
+			ui.Show(func() bool {
+				return a.fvMode.Get() == fvViewer && a.fvRev.Get() == ""
+			}, func() {
+				ui.PrimaryButton(a.L("Save")).Key("fv-save").Style(shrinky).
+					Label("Save edited file").
+					OnClick(a.saveSourceEdit)
+			})
 			ui.Button("↻").Key("fv-refresh").Style(s.Shrink(0)).Label("Refresh file view").
 				OnClick(a.loadFileView)
 			ui.Button("✕").Key("fv-exit").Style(s.Shrink(0)).Label("Close file view").

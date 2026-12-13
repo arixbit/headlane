@@ -24,9 +24,7 @@ func TestChangelistGroupingDraftsAndScopedCommit(t *testing.T) {
 	}
 
 	// Create a feature list and make it active via the dialog.
-	if err := tt.Click("New Changelist"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "New Changelist…")
 	tt.Frame()
 	a.clNewName.Set("feature")
 	a.clNewActive.Set(true)
@@ -110,9 +108,7 @@ func TestShelveUnshelveDialogs(t *testing.T) {
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
 
-	if err := tt.Click("Shelve Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Shelve Changes…")
 	tt.Frame()
 	for _, want := range []string{
 		"Shelve Changes", "README.md", "notes.txt",
@@ -139,9 +135,7 @@ func TestShelveUnshelveDialogs(t *testing.T) {
 		t.Fatalf("status = %q", a.opStatus.Peek())
 	}
 
-	if err := tt.Click("Unshelve Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Unshelve Changes…")
 	tt.Frame()
 	for _, want := range []string{
 		"Unshelve Changes", "parked", "Files in shelf  2",

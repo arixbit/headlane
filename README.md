@@ -19,8 +19,15 @@ the product definition, not a reference.
 ## How it works
 
 - **UI**: Go + MyGo native UI (MyGo 1.0 line). One main window shaped
-  like Rebased: Commit panel and project tree on the left, Log in the
-  middle, Changes and commit details on the right.
+  like Rebased: top bar (project, branch widget, Update Project…,
+  Push…), a rail switching one left tool window at a time (Project
+  or Commit), and the main editor area where the Git Log is the
+  permanent default tab — Branches pane, Commits graph, Changed
+  Files and Commit Details — and clicking a changed or project
+  file replaces it full-area with that file's diff/source tab
+  (single-click preview, double-click pins). See
+  [docs/entry-points.md](docs/entry-points.md) for where every
+  feature lives.
 - **Git engine**: pure Go driving the system `git` CLI (plumbing
   commands, `-z` parsing). No go-git — hooks, credentials, LFS,
   worktrees, merge and rebase only behave exactly like your terminal
@@ -37,9 +44,10 @@ Early. What exists today:
   +Shift+K push, Alt+` operations popup, …) are wired in
   `internal/ui/menu.go`.
 - `internal/ui` — the main page wired to a real repository: Log with
-  branch labels, Commit panel with real Changes/Unversioned lists,
-  project tree with status badges, and the selected commit's files
-  and diff in the inspector. Opening a non-repository or an empty
+  branch labels, Commit tool window with real Changes/Unversioned
+  lists, project tree with status badges, and the selected
+  commit's Changed Files and details beside the Log; a file's
+  diff opens as its own editor tab. Opening a non-repository or an empty
   repository shows that state plainly; there is no placeholder data.
   The write operations work the Rebased way: a Changes checkbox
   stages/unstages that file (unversioned files included), Commit
@@ -49,7 +57,7 @@ Early. What exists today:
   by default exactly when there is no upstream or the target
   differs), Push Tags (none / all / current branch), and Force
   Push… behind its own warning confirm — `--force-with-lease`
-  only, never the default. The Commit panel gear opens Commit
+  only, never the default. The Commit tool window ⚙ opens Commit
   Options: Amend (checked changes fold into HEAD through the
   changelist temp index, message prefilled from HEAD, pushed-HEAD
   warning), author override, sign-off, Sign commit starting from
@@ -86,7 +94,7 @@ Early. What exists today:
   Tree, Rename…, Delete… (safe delete first; an unmerged branch
   asks again before forcing; the current branch cannot be
   deleted), Merge into Current and Rebase Current onto…. The two
-  comparisons are read-only and live in the inspector, like
+  comparisons are read-only editor tabs, like
   Compare with Local: Compare with Current diffs the branch tip
   against the current branch tip — the net difference between the
   branches as they stand, not a merge-base diff that would hide
@@ -94,8 +102,8 @@ Early. What exists today:
   commit counts only in each branch beside it, and Show Diff with
   Working Tree diffs the branch against the working tree,
   uncommitted and untracked files included. Identical branches
-  say so instead of showing a blank inspector; ✕ or selecting
-  another commit leaves the comparison.
+  say so instead of showing a blank diff; ✕ Compare closes the
+  comparison tab and returns to the previous tab.
   A dirty tree that blocks checkout opens IntelliJ's Smart
   Checkout dialog naming the conflicting files: Smart Checkout
   stashes everything (untracked included), checks out and
@@ -120,10 +128,11 @@ Early. What exists today:
   confirmed; Cancel writes nothing. Binary, symlink, submodule,
   deleted-side and over-4MB conflicts resolve by choosing a side,
   with the reason shown. Mark as Resolved on the conflicted
-  file's checkbox remains for hand-resolved files. The Commit panel header carries
-  Stash Changes… (message, Keep index, Include untracked files;
-  tracked changes only by default), Stash Silently (Git menu,
-  tracked + untracked, auto message) and Unstash Changes… (the stash
+  file's checkbox remains for hand-resolved files. The Commit tool
+  window toolbar (Diff, Refresh, Add, Rollback…, Stash Silently,
+  Group by, overflow) carries Stash Changes… (message, Keep index,
+  Include untracked files; tracked changes only by default),
+  Stash Silently (tracked + untracked, auto message) and Unstash Changes… (the stash
   stack with branch and date, the selected stash's files, Pop stash
   and Reinstate index options, As new branch, Drop…/Clear… behind
   confirms); a conflicting apply or pop keeps its stash entry and
@@ -265,7 +274,7 @@ caps, three-pane binary detection, shelf-diff cap), and a
 shallow; audit 97/18/2.
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
-look, graph lane rendering, Branches popup, submenu and branch-compare inspector feel,
+look, graph lane rendering, Branches popup, submenu and branch-compare tab feel,
 Push/Update/Stash/Unstash dialog feel, Log context menu and its
 dialogs, interactive rebase dialog feel, merge tool three-pane
 look and chunk navigation, Log filter toolbar and search focus,

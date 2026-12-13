@@ -116,3 +116,38 @@ func TestGapsSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("round trip = %+v, want %+v", got, want.Normalized())
 	}
 }
+
+func TestCleanEditorTabsAndLeftTool(t *testing.T) {
+	in := []EditorTabState{
+		{Kind: "log"},
+		{Kind: "working-diff", Path: " a.go ", Preview: true},
+		{Kind: "file", Path: "b.go", Mode: 1, Preview: true},
+		{Kind: "bogus", Path: "c.go"},
+		{Kind: "commit-diff", Path: "d.go"}, // no hash: dropped
+		{Kind: "merge", Path: "e.go"},
+	}
+	out := CleanEditorTabs(in)
+	if len(out) != 4 {
+		t.Fatalf("CleanEditorTabs = %+v, want 4", out)
+	}
+	if out[1].Path != "a.go" || !out[1].Preview {
+		t.Errorf("second = %+v, want trimmed preview a.go", out[1])
+	}
+	if out[2].Preview {
+		t.Errorf("second preview kept: %+v", out[2])
+	}
+	if CleanLeftTool("project") != "project" ||
+		CleanLeftTool("none") != "none" ||
+		CleanLeftTool("terminal") != "" {
+		t.Error("CleanLeftTool wrong")
+	}
+	ws := (&WindowState{Width: 1400, Height: 900, LeftTool: "bogus",
+		BranchesPane: "maybe", BranchesWidth: 9999,
+		EditorTabs: in}).normalized()
+	if ws.LeftTool != "" || ws.BranchesPane != "" || ws.BranchesWidth != 420 {
+		t.Errorf("normalized frame fields = %+v", ws)
+	}
+	if len(ws.EditorTabs) != 4 {
+		t.Errorf("normalized tabs = %+v", ws.EditorTabs)
+	}
+}

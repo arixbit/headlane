@@ -305,11 +305,18 @@ func TestCompareWithLocalAndCopy(t *testing.T) {
 	if !paths["README.md"] || !paths["notes.txt"] {
 		t.Errorf("compare files = %+v, want modified README + untracked notes", a.compareFiles)
 	}
-	// Selecting the other commit leaves compare mode.
+	// Selecting another commit in the Log does not disturb the
+	// compare tab; ✕ Compare closes it.
+	a.showLogTab()
 	a.selected.Set(a.commits.Peek()[0].Hash)
 	tt.Frame()
-	if a.compareHash.Peek() != "" {
-		t.Error("selecting another commit should exit compare")
+	if a.compareHash.Peek() == "" {
+		t.Error("selecting another commit disturbed compare tab")
+	}
+	a.exitCompare()
+	tt.Frame()
+	if a.compareHash.Peek() != "" || a.activeTab.Peek() != "log" {
+		t.Error("exitCompare did not close tab back to Log")
 	}
 
 	// Copy puts the full hash on the clipboard and says so.

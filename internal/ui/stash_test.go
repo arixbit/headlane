@@ -14,9 +14,7 @@ func TestStashDialogCreatesAndUnstashPops(t *testing.T) {
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
 
-	if err := tt.Click("Stash Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Stash Changes…")
 	tt.Frame()
 	for _, want := range []string{
 		"Stash Changes", "On branch main", "Keep index",
@@ -50,9 +48,7 @@ func TestStashDialogCreatesAndUnstashPops(t *testing.T) {
 	}
 
 	// Unstash: list, files preview, pop.
-	if err := tt.Click("Unstash Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Unstash Changes…")
 	tt.Frame()
 	for _, want := range []string{
 		"Unstash Changes", "stash@{0}", "wip readme", "main",
@@ -94,9 +90,7 @@ func TestUnstashDropClearAndBranch(t *testing.T) {
 	if a.stashCount.Peek() != 2 {
 		t.Fatalf("stashCount = %d, want 2", a.stashCount.Peek())
 	}
-	if err := tt.Click("Unstash Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Unstash Changes…")
 	tt.Frame()
 	if !tt.HasText("second stash") || !tt.HasText("first stash") {
 		t.Fatalf("stash list incomplete; texts=%q", tt.Texts())
@@ -156,9 +150,7 @@ func TestUnstashClearAndEmpty(t *testing.T) {
 	runGit(t, dir, "stash", "push", "-m", "only stash")
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
-	if err := tt.Click("Unstash Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Unstash Changes…")
 	tt.Frame()
 	if err := tt.Click("Clear stashes"); err != nil {
 		t.Fatal(err)
@@ -185,9 +177,7 @@ func TestPopConflictBannerSaysStashKept(t *testing.T) {
 
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
-	if err := tt.Click("Unstash Changes"); err != nil {
-		t.Fatal(err)
-	}
+	clickCommitMore(t, tt, "Unstash Changes…")
 	tt.Frame()
 	a.stashPop.Set(true)
 	tt.Frame()

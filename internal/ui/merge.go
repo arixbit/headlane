@@ -13,7 +13,8 @@ import (
 
 // The merge tool, IntelliJ/Rebased shape: a Conflicts dialog lists
 // every unmerged file with Accept Yours / Accept Theirs / Merge…,
-// and Merge… opens the three-pane editor — left is stage 2, center
+// and Merge… opens the three-pane editor as an editor tab
+// (editor.go) — left is stage 2, center
 // is the result (the working-tree file as git left it: auto-merged
 // parts in place, conflict chunks carrying their markers), right
 // is stage 3. Pane headers name the actual sides, because in a
@@ -72,10 +73,19 @@ func (a *App) openConflicts() {
 	a.conflictsOpen.Set(true)
 }
 
-// openMerge loads one conflict into the three panes. A conflict
+// openMerge opens one conflict's merge editor tab. A conflict
 // that is not text-editable still opens — showing why, with the
 // side choices — rather than dead-ending the click.
 func (a *App) openMerge(path string) {
+	if a.repo == nil || a.busy.Peek() {
+		return
+	}
+	a.conflictsOpen.Set(false)
+	a.openEditorTab(editorTab{kind: tabMerge, path: path})
+}
+
+// loadMerge loads one conflict into the three panes behind its tab.
+func (a *App) loadMerge(path string) {
 	if a.repo == nil || a.busy.Peek() {
 		return
 	}
@@ -99,7 +109,6 @@ func (a *App) openMerge(path string) {
 		a.mergeRight.Buffer.SetLanguage(lang)
 	}
 	a.refreshMergeHighlights()
-	a.conflictsOpen.Set(false)
 	a.mergeOpen.Set(true)
 	a.scrollToChunk(0)
 }
@@ -270,7 +279,7 @@ func (a *App) doApplyMerge(allowMarkers bool) {
 	path := a.mergeDetail.Path
 	result := a.mergeCenter.Buffer.String()
 	repo := a.repo
-	a.mergeOpen.Set(false)
+	a.closeEditorTab("merge:" + path)
 	a.runOp("Applying resolution", writeTimeout, func(ctx context.Context) (opResult, error) {
 		if err := repo.ApplyResolution(ctx, path, result, allowMarkers); err != nil {
 			return opResult{}, err
@@ -312,7 +321,7 @@ func (a *App) doAcceptSide() {
 	path, side := a.acceptPath, a.acceptSide
 	repo := a.repo
 	a.acceptOpen.Set(false)
-	a.mergeOpen.Set(false)
+	a.closeEditorTab("merge:" + path)
 	a.conflictsOpen.Set(false)
 	a.runOp("Accepting side", writeTimeout, func(ctx context.Context) (opResult, error) {
 		if err := repo.AcceptSide(ctx, path, side); err != nil {
@@ -332,7 +341,6 @@ func (a *App) doAcceptSide() {
 // and the two confirms (apply-with-markers, accept-side).
 func (a *App) mergeDialogs() {
 	a.conflictsDialog()
-	a.mergeEditorDialog()
 	ui.AlertDialog(a.mergeApplyOpen,
 		func() string {
 			return fmt.Sprintf("Apply with %d unresolved conflict(s)?", a.unresolved())
@@ -422,12 +430,13 @@ func (a *App) conflictsDialog() {
 	})
 }
 
-// mergeEditorDialog is the three-pane editor. For a conflict that
-// cannot be text-edited it shows the reason and the side choices
-// instead of panes.
-func (a *App) mergeEditorDialog() {
-	ui.Dialog(a.mergeOpen, func(panel ui.Element) {
-		panel.Style(s.Width(1240), s.Height(760))
+// mergePanel is the three-pane merge editor tab. For a conflict
+// that cannot be text-edited it shows the reason and the side
+// choices instead of panes. Cancel closes the tab and writes
+// nothing.
+func (a *App) mergePanel() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(6),
+		s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
 			ui.Text(func() string { return "Merge: " + a.mergeDetail.Path }).
 				Style(s.FontSize(14), s.FontWeight(s.Bold), oneLine, s.Grow(1), shrinky)
@@ -491,7 +500,7 @@ func (a *App) mergeEditorDialog() {
 				OnClick(a.openNextConflictFile)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(a.L("Cancel")).Key("merge-cancel").
-				OnClick(func() { a.mergeOpen.Set(false) })
+				OnClick(func() { a.closeEditorTab("merge:" + a.mergeDetail.Path) })
 			ui.PrimaryButton(a.L("Apply")).Key("merge-apply").
 				Disabled(func() bool {
 					_ = a.mergeCenter.Version()

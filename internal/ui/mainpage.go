@@ -1,7 +1,10 @@
-// Package mainpage is Headlane's main window: the Rebased-shaped Git
-// main page (top bar, activity rail, Commit panel, project tree, Log
-// table, Changes outline, commit details, diff, draggable splits),
-// wired to internal/git against a real local repository.
+// Package mainpage is Headlane's main window in Rebased's shape:
+// top bar (project, branch widget, Update Project…/Push…), a
+// tool-window rail switching one left tool window at a time
+// (Project or Commit), and the main editor area where the Git
+// Log is the permanent default tab and diff/source/compare/merge
+// tabs replace it full-area (editor.go). Wired to internal/git
+// against a real local repository.
 //
 // It opens a repository and shows its real Log, branch state,
 // working-tree changes, project files, and the selected commit's
@@ -100,9 +103,34 @@ type App struct {
 	selectedFile *ui.Signal[string] // selected file in the Changes outline
 
 	leftW     *ui.Signal[float32]
-	leftSplit *ui.Signal[float32]
-	rightPct  *ui.Signal[float32]
-	detailPct *ui.Signal[float32] // Changes over details; Rebased 0.7
+	leftSplit *ui.Signal[float32] // legacy split, persisted only
+	rightPct  *ui.Signal[float32] // Log: Commits over right column
+	detailPct *ui.Signal[float32] // Log: Changed Files over Commit Details
+
+	// Rebased frame state (editor.go): editor tabs, the open
+	// left tool window ("commit"/"project"/"" collapsed), the
+	// Log Branches pane, and the compare tab's own outline so a
+	// comparison never hijacks the Log's Changed Files.
+	tabs                  *ui.Signal[[]editorTab]
+	activeTab             *ui.Signal[string]
+	tabHistory            []string
+	leftTool              *ui.Signal[string]
+	branchesPane          *ui.Signal[bool]
+	branchesW             *ui.Signal[float32]
+	comparePct            *ui.Signal[float32]
+	compareOutlineRows    *ui.Signal[[]outlineNode]
+	compareSelectedFile   *ui.Signal[string]
+	paneTags              *ui.Signal[[]git.Tag]
+	commitGroupByDir      *ui.Signal[bool]
+	treeExpanded          *ui.Set[string]
+	suppressTabOpen       int  // programmatic selection writes
+	leafWatchArmed        bool // Watch fires once at mount; that is restore, not a click
+	pendingTabs           []config.EditorTabState
+	pendingActiveTab      string
+	pendingTabsRepo       string
+	pendingLeftTool       string
+	pendingBranchesPane   string
+	pendingCommitGroupDir bool
 
 	msg  *ui.Signal[string]
 	leaf *ui.Signal[string]
@@ -178,7 +206,7 @@ type App struct {
 	parentKind     string // "cherry-pick" or "revert"
 	parentTarget   git.Commit
 	parentChoice   *ui.Signal[int]
-	// Compare mode hosted in the inspector (logops.go): the Log's
+	// Compare mode as an editor tab (logops.go): the Log's
 	// Compare with Local, and the Branches popup's Compare with
 	// Current / Show Diff with Working Tree. compareHash is the
 	// old side's commit in every kind.
@@ -307,7 +335,7 @@ type App struct {
 
 	// Commit-panel single-file diff, partial staging, Rollback
 	// (changes.go). wdSelected is the changed file whose diff the
-	// inspector hosts ("" = commit inspector); wdMany is the
+	// diff tab hosts ("" = none); wdMany is the
 	// Changes/Unversioned multi-selection Rollback acts on.
 	wdSelected  *ui.Signal[string]
 	wdMany      *ui.Set[string]
@@ -357,6 +385,7 @@ type App struct {
 	fvIgnoreWS     *ui.Signal[bool]
 	fvLoading      *ui.Signal[bool]
 	fvEditor       *editor.State
+	fvLoadedText   string // disk text at load, for the Save guard
 	fhEditor       *editor.DiffState
 	fhSelected     *ui.Signal[string]
 	fhCompare      *ui.Signal[string]
@@ -761,98 +790,110 @@ type App struct {
 // fake data.
 func NewApp(dir string) *App {
 	a := &App{
-		dir:             dir,
-		errMsg:          ui.NewSignal(""),
-		project:         ui.NewSignal(projectName(dir)),
-		branchLabel:     ui.NewSignal(""),
-		headShort:       ui.NewSignal(""),
-		rootPath:        ui.NewSignal(dir),
-		syncLabel:       ui.NewSignal(""),
-		opened:          ui.NewSignal(false),
-		busy:            ui.NewSignal(false),
-		opStatus:        ui.NewSignal(""),
-		commits:         ui.NewSignalFunc[[]git.Commit](nil, nil),
-		tracked:         ui.NewSignalFunc[[]git.Change](nil, nil),
-		untracked:       ui.NewSignalFunc[[]git.Change](nil, nil),
-		treeRoots:       ui.NewSignalFunc[[]treeNode](nil, nil),
-		outline:         ui.NewSignalFunc[[]outlineNode](nil, nil),
-		outlineOpen:     ui.NewSet[string](),
-		detailLine:      ui.NewSignal(""),
-		display:         map[string]logRow{},
-		tableLayout:     ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
-		badges:          map[string]string{},
-		checked:         map[string]*ui.Signal[ui.CheckState]{},
-		sort:            ui.NewSignal(ui.SortOrder{}),
-		selected:        ui.NewSignal(""),
-		selectedFile:    ui.NewSignal(""),
-		leftW:           ui.NewSignal[float32](480),
-		leftSplit:       ui.NewSignal[float32](54),
-		rightPct:        ui.NewSignal[float32](64),
-		detailPct:       ui.NewSignal[float32](70),
-		msg:             ui.NewSignal(""),
-		leaf:            ui.NewSignal(""),
-		branchList:      ui.NewSignalFunc(git.BranchList{}, nil),
-		branchQuery:     ui.NewSignal(""),
-		branchesOpen:    ui.NewSignal(false),
-		opState:         ui.NewSignal(""),
-		newBranchOpen:   ui.NewSignal(false),
-		newBranchName:   ui.NewSignal(""),
-		newBranchOut:    ui.NewSignal(true),
-		renameOpen:      ui.NewSignal(false),
-		renameName:      ui.NewSignal(""),
-		deleteOpen:      ui.NewSignal(false),
-		pushOpen:        ui.NewSignal(false),
-		forceOpen:       ui.NewSignal(false),
-		pushRemote:      ui.NewSignal(""),
-		pushRemoteNames: ui.NewSignalFunc[[]string](nil, nil),
-		pushBranch:      ui.NewSignal(""),
-		pushSetUpstream: ui.NewSignal(false),
-		pushTags:        ui.NewSignal(string(git.PushTagsNone)),
-		pushCommits:     ui.NewSignalFunc[[]git.Commit](nil, nil),
-		pushNote:        ui.NewSignal(""),
-		updateOpen:      ui.NewSignal(false),
-		updateMethod:    ui.NewSignal(string(git.UpdateMerge)),
-		updateNote:      ui.NewSignal(""),
-		stashOpen:       ui.NewSignal(false),
-		stashMsg:        ui.NewSignal(""),
-		stashKeepIndex:  ui.NewSignal(false),
-		stashUntracked:  ui.NewSignal(false),
-		unstashOpen:     ui.NewSignal(false),
-		stashList:       ui.NewSignalFunc[[]git.Stash](nil, nil),
-		stashSelected:   ui.NewSignal(""),
-		stashFiles:      ui.NewSignalFunc[[]git.FileChange](nil, nil),
-		stashPop:        ui.NewSignal(false),
-		stashReinstate:  ui.NewSignal(false),
-		stashBranchName: ui.NewSignal(""),
-		dropStashOpen:   ui.NewSignal(false),
-		clearStashOpen:  ui.NewSignal(false),
-		stashCount:      ui.NewSignal(0),
-		selectedMany:    ui.NewSet[string](),
-		checkoutOpen:    ui.NewSignal(false),
-		tagOpen:         ui.NewSignal(false),
-		tagName:         ui.NewSignal(""),
-		tagMsg:          ui.NewSignal(""),
-		resetOpen:       ui.NewSignal(false),
-		resetMode:       ui.NewSignal(string(git.ResetMixed)),
-		amendOpen:       ui.NewSignal(false),
-		amendMsg:        ui.NewSignal(""),
-		parentOpen:      ui.NewSignal(false),
-		parentChoice:    ui.NewSignal(1),
-		compareHash:     ui.NewSignal(""),
-		compareTitle:    ui.NewSignal(""),
-		compareNote:     ui.NewSignal(""),
-		opDetail:        ui.NewSignal(""),
-		rebaseOpen:      ui.NewSignal(false),
-		rebaseRows:      ui.NewSignalFunc[[]rebaseRow](nil, nil),
-		rebaseSel:       ui.NewSignal(""),
-		rebaseMsg:       ui.NewSignal(""),
-		conflictsOpen:   ui.NewSignal(false),
-		conflictList:    ui.NewSignalFunc[[]git.Conflict](nil, nil),
-		mergeOpen:       ui.NewSignal(false),
-		mergeApplyOpen:  ui.NewSignal(false),
-		acceptOpen:      ui.NewSignal(false),
-		mergeChunk:      ui.NewSignal(0),
-		mergeRev:        ui.NewSignal(0),
+		dir:                 dir,
+		errMsg:              ui.NewSignal(""),
+		project:             ui.NewSignal(projectName(dir)),
+		branchLabel:         ui.NewSignal(""),
+		headShort:           ui.NewSignal(""),
+		rootPath:            ui.NewSignal(dir),
+		syncLabel:           ui.NewSignal(""),
+		opened:              ui.NewSignal(false),
+		busy:                ui.NewSignal(false),
+		opStatus:            ui.NewSignal(""),
+		commits:             ui.NewSignalFunc[[]git.Commit](nil, nil),
+		tracked:             ui.NewSignalFunc[[]git.Change](nil, nil),
+		untracked:           ui.NewSignalFunc[[]git.Change](nil, nil),
+		treeRoots:           ui.NewSignalFunc[[]treeNode](nil, nil),
+		outline:             ui.NewSignalFunc[[]outlineNode](nil, nil),
+		outlineOpen:         ui.NewSet[string](),
+		detailLine:          ui.NewSignal(""),
+		display:             map[string]logRow{},
+		tableLayout:         ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		badges:              map[string]string{},
+		checked:             map[string]*ui.Signal[ui.CheckState]{},
+		sort:                ui.NewSignal(ui.SortOrder{}),
+		selected:            ui.NewSignal(""),
+		selectedFile:        ui.NewSignal(""),
+		leftW:               ui.NewSignal[float32](320),
+		leftSplit:           ui.NewSignal[float32](54),
+		rightPct:            ui.NewSignal[float32](62),
+		detailPct:           ui.NewSignal[float32](55),
+		tabs:                ui.NewSignalFunc([]editorTab{{kind: tabLog}}, nil),
+		activeTab:           ui.NewSignal("log"),
+		tabHistory:          []string{"log"},
+		leftTool:            ui.NewSignal("commit"),
+		branchesPane:        ui.NewSignal(true),
+		branchesW:           ui.NewSignal[float32](210),
+		comparePct:          ui.NewSignal[float32](38),
+		compareOutlineRows:  ui.NewSignalFunc[[]outlineNode](nil, nil),
+		compareSelectedFile: ui.NewSignal(""),
+		paneTags:            ui.NewSignalFunc[[]git.Tag](nil, nil),
+		commitGroupByDir:    ui.NewSignal(false),
+		treeExpanded:        ui.NewSet[string](),
+		msg:                 ui.NewSignal(""),
+		leaf:                ui.NewSignal(""),
+		branchList:          ui.NewSignalFunc(git.BranchList{}, nil),
+		branchQuery:         ui.NewSignal(""),
+		branchesOpen:        ui.NewSignal(false),
+		opState:             ui.NewSignal(""),
+		newBranchOpen:       ui.NewSignal(false),
+		newBranchName:       ui.NewSignal(""),
+		newBranchOut:        ui.NewSignal(true),
+		renameOpen:          ui.NewSignal(false),
+		renameName:          ui.NewSignal(""),
+		deleteOpen:          ui.NewSignal(false),
+		pushOpen:            ui.NewSignal(false),
+		forceOpen:           ui.NewSignal(false),
+		pushRemote:          ui.NewSignal(""),
+		pushRemoteNames:     ui.NewSignalFunc[[]string](nil, nil),
+		pushBranch:          ui.NewSignal(""),
+		pushSetUpstream:     ui.NewSignal(false),
+		pushTags:            ui.NewSignal(string(git.PushTagsNone)),
+		pushCommits:         ui.NewSignalFunc[[]git.Commit](nil, nil),
+		pushNote:            ui.NewSignal(""),
+		updateOpen:          ui.NewSignal(false),
+		updateMethod:        ui.NewSignal(string(git.UpdateMerge)),
+		updateNote:          ui.NewSignal(""),
+		stashOpen:           ui.NewSignal(false),
+		stashMsg:            ui.NewSignal(""),
+		stashKeepIndex:      ui.NewSignal(false),
+		stashUntracked:      ui.NewSignal(false),
+		unstashOpen:         ui.NewSignal(false),
+		stashList:           ui.NewSignalFunc[[]git.Stash](nil, nil),
+		stashSelected:       ui.NewSignal(""),
+		stashFiles:          ui.NewSignalFunc[[]git.FileChange](nil, nil),
+		stashPop:            ui.NewSignal(false),
+		stashReinstate:      ui.NewSignal(false),
+		stashBranchName:     ui.NewSignal(""),
+		dropStashOpen:       ui.NewSignal(false),
+		clearStashOpen:      ui.NewSignal(false),
+		stashCount:          ui.NewSignal(0),
+		selectedMany:        ui.NewSet[string](),
+		checkoutOpen:        ui.NewSignal(false),
+		tagOpen:             ui.NewSignal(false),
+		tagName:             ui.NewSignal(""),
+		tagMsg:              ui.NewSignal(""),
+		resetOpen:           ui.NewSignal(false),
+		resetMode:           ui.NewSignal(string(git.ResetMixed)),
+		amendOpen:           ui.NewSignal(false),
+		amendMsg:            ui.NewSignal(""),
+		parentOpen:          ui.NewSignal(false),
+		parentChoice:        ui.NewSignal(1),
+		compareHash:         ui.NewSignal(""),
+		compareTitle:        ui.NewSignal(""),
+		compareNote:         ui.NewSignal(""),
+		opDetail:            ui.NewSignal(""),
+		rebaseOpen:          ui.NewSignal(false),
+		rebaseRows:          ui.NewSignalFunc[[]rebaseRow](nil, nil),
+		rebaseSel:           ui.NewSignal(""),
+		rebaseMsg:           ui.NewSignal(""),
+		conflictsOpen:       ui.NewSignal(false),
+		conflictList:        ui.NewSignalFunc[[]git.Conflict](nil, nil),
+		mergeOpen:           ui.NewSignal(false),
+		mergeApplyOpen:      ui.NewSignal(false),
+		acceptOpen:          ui.NewSignal(false),
+		mergeChunk:          ui.NewSignal(0),
+		mergeRev:            ui.NewSignal(0),
 		mergeLeft: &editor.State{
 			Buffer: editor.NewBuffer(""), ReadOnly: true, Label: "Left side",
 		},
@@ -1425,7 +1466,7 @@ func (a *App) load() {
 			func(c git.Commit) bool { return c.Hash == a.compareHash.Peek() }) {
 			// The compared commit left the Log (reset, amend):
 			// compare mode has nothing to anchor to.
-			a.clearCompare()
+			a.exitCompare()
 		} else {
 			// Branch kinds re-resolve by ref, so a moved or
 			// deleted branch, or a new current branch, is
@@ -1433,9 +1474,31 @@ func (a *App) load() {
 			a.refreshCompare()
 		}
 	}
+	if tags, err := repo.Tags(ctx); err == nil {
+		a.paneTags.Set(tags)
+	}
 	if a.logFilterActive() {
 		a.runFilterSearch()
 	}
+	if a.pendingTabsRepo == repo.Root && a.pendingTabs != nil {
+		// Remembered editor tabs for this repository (relaunch
+		// or per-repo layout), pruned against current status.
+		a.restoreEditorTabs(a.pendingTabs, a.pendingActiveTab)
+		if a.pendingLeftTool != "" {
+			if a.pendingLeftTool == "none" {
+				a.leftTool.Set("")
+			} else {
+				a.leftTool.Set(a.pendingLeftTool)
+			}
+		}
+		if a.pendingBranchesPane != "" {
+			a.branchesPane.Set(a.pendingBranchesPane == "show")
+		}
+		a.commitGroupByDir.Set(a.pendingCommitGroupDir)
+		a.rebuildChangeRows()
+	}
+	a.pendingTabs, a.pendingActiveTab, a.pendingTabsRepo = nil, "", ""
+	a.pendingLeftTool, a.pendingBranchesPane = "", ""
 	a.startWatcher()
 	a.maybeAutoRefreshIndex()
 	a.recordRecent(repo.Root)
@@ -1838,23 +1901,14 @@ func (a *App) current() git.Commit {
 	return git.Commit{}
 }
 
-// loadCommitFiles fills the Changes outline for the selected commit
-// and selects its first file, which in turn loads the diff.
+// loadCommitFiles fills the Log tab's Changed Files for the
+// selected commit. It does not select a file: selecting a commit
+// updates Changed Files + Commit Details only, and clicking a
+// file is what opens its diff tab. A still-present selection
+// survives a refresh of the same commit.
 func (a *App) loadCommitFiles(hash string) {
-	if a.compareKind != "" {
-		// Staying on the compared commit (local), or on HEAD —
-		// the current side of a branch comparison — keeps the
-		// compare; selecting any other commit leaves it.
-		anchor := a.compareHash.Peek()
-		if a.compareKind != "local" && a.repo != nil {
-			anchor = a.repo.Head
-		}
-		if hash == anchor && hash != "" {
-			a.refreshCompare()
-			return
-		}
-		a.clearCompare()
-	}
+	// A compare tab keeps its own outline/selection; selecting
+	// commits in the Log never disturbs it.
 	a.commitFiles = nil
 	a.outline.Set(nil)
 	if a.repo == nil || hash == "" {
@@ -1886,10 +1940,12 @@ func (a *App) loadCommitFiles(hash string) {
 		}
 	}
 	a.outlineOpen.Replace(dirs...)
-	if len(files) > 0 {
-		a.selectedFile.Set(files[0].Path)
-	} else {
+	if !slices.ContainsFunc(files, func(f git.FileChange) bool {
+		return f.Path == a.selectedFile.Peek()
+	}) {
+		a.suppressTabOpen++
 		a.selectedFile.Set("")
+		a.suppressTabOpen--
 	}
 }
 
@@ -1900,7 +1956,8 @@ func (a *App) loadCommitFiles(hash string) {
 func (a *App) loadDiff() {
 	commit := a.current()
 	path := a.selectedFile.Peek()
-	if a.compareKind != "" {
+	if a.compareKind != "" && a.activeEditorTab().kind == tabCompare {
+		path = a.compareSelectedFile.Peek()
 		for i := range a.compareFiles {
 			if a.compareFiles[i].Path == path && a.repo != nil {
 				a.loadCompareDiff(&a.compareFiles[i])
@@ -1909,7 +1966,7 @@ func (a *App) loadDiff() {
 		}
 		a.setDiffContent(surfMain, "", "", "")
 		// No differing file selected: identical sides say so
-		// instead of showing a blank inspector.
+		// instead of showing a blank diff.
 		a.detailLine.Set(a.compareEmpty)
 		return
 	}
@@ -1997,16 +2054,11 @@ func (a *App) View() {
 	}
 	a.applyTheme()
 	a.restartAutoFetch()
-	// Selection drives the inspector: commit -> its files, file -> diff.
+	// Selecting a commit updates the Log tab's Changed Files +
+	// Commit Details only; it never closes or replaces an open
+	// diff/source tab (Rebased editor-tab model, editor.go).
 	ui.Watch(func() string { return a.selected.Get() },
-		func(hash, prev string) {
-			if hash != prev && prev != "" {
-				// Selecting a Log commit returns the inspector
-				// to that commit; the local diff closes.
-				a.closeWorkingDiff()
-			}
-			a.loadCommitFiles(hash)
-		})
+		func(hash, _ string) { a.loadCommitFiles(hash) })
 	ui.Watch(a.fhSelected.Get, func(hash, prev string) {
 		if hash != "" && hash != prev && a.fvMode.Peek() == fvHistory &&
 			len(a.fvHistory.Peek()) > 0 {
@@ -2022,13 +2074,61 @@ func (a *App) View() {
 			a.saveChangelists()
 		}
 	})
+	// Single-click preview: selecting a changed file opens its
+	// diff as a preview editor tab replacing the Log view;
+	// selecting a commit's changed file does the same. Double-
+	// click/Enter (OnActivate), Diff and ⌘D pin instead.
 	ui.Watch(a.wdSelected.Get, func(path, _ string) {
-		if path != "" && !strings.HasPrefix(path, "cl:") {
-			a.loadWorkingDiff()
+		if path == "" || strings.HasPrefix(path, "cl:") ||
+			strings.HasPrefix(path, "dir:") || a.suppressTabOpen > 0 {
+			return
+		}
+		if _, ok := a.changeFor(path); ok {
+			kind := int(git.WorkingUnstaged)
+			if c, _ := a.changeFor(path); !hasUnstaged(c) && hasStaged(c) {
+				kind = int(git.WorkingStaged)
+			}
+			a.openEditorTab(editorTab{kind: tabWorkingDiff, path: path,
+				wdKind: kind, preview: true})
 		}
 	})
-	ui.Watch(func() string { return a.selected.Get() + "\x00" + a.selectedFile.Get() },
-		func(_, _ string) { a.loadDiff() })
+	ui.Watch(a.selectedFile.Get, func(path, _ string) {
+		if path == "" || a.suppressTabOpen > 0 ||
+			a.activeTab.Peek() != "log" {
+			return
+		}
+		if slices.ContainsFunc(a.commitFiles, func(f git.FileChange) bool {
+			return f.Path == path
+		}) {
+			a.openCommitDiff(a.selected.Peek(), path, true)
+		}
+	})
+	ui.Watch(func() string {
+		return a.selected.Get() + "\x00" + a.selectedFile.Get() +
+			"\x00" + a.compareSelectedFile.Get()
+	}, func(_, _ string) { a.loadDiff() })
+	// Project tree single click: source preview tab. Directory
+	// and root rows are not files and open nothing.
+	ui.Watch(a.leaf.Get, func(path, _ string) {
+		if !a.leafWatchArmed {
+			a.leafWatchArmed = true
+			return
+		}
+		if path == "" || a.suppressTabOpen > 0 || !a.isProjectFile(path) {
+			return
+		}
+		a.openFilePreview(path)
+	})
+	// Diff options apply to every surface; registered once here
+	// because no single diff surface is always mounted any more.
+	ui.Watch(func() string {
+		return a.diffInline.Get() + "\x00" + a.diffWS.Get() + "\x00" +
+			fmt.Sprint(a.diffWrap.Get(), a.diffExpand.Get())
+	}, func(_, prev string) {
+		if prev != "" {
+			a.applyDiffOptions(true)
+		}
+	})
 	// The Branches popup opens with an empty search, as IntelliJ's does.
 	ui.Watch(a.branchesOpen.Get, func(open, _ bool) {
 		if open {
@@ -2077,7 +2177,10 @@ func (a *App) View() {
 	// launches (gaps_ui.go), debounced into one settings write.
 	ui.Watch(func() string {
 		return fmt.Sprint(a.leftW.Get(), a.leftSplit.Get(), a.rightPct.Get(),
-			a.detailPct.Get(), a.selected.Get(), a.leaf.Get())
+			a.detailPct.Get(), a.selected.Get(), a.leaf.Get(),
+			a.leftTool.Get(), a.activeTab.Get(), a.branchesPane.Get(),
+			a.branchesW.Get(), a.comparePct.Get(), a.commitGroupByDir.Get(),
+			len(a.tabs.Get()))
 	}, func(_, _ string) { a.scheduleWindowSave() })
 	// Progressive Log loading on scroll (deepen7.go); the Load
 	// more button remains as fallback.
@@ -2127,11 +2230,15 @@ func (a *App) View() {
 		ui.Show(a.opened.Get, func() {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 				a.activityRail()
-				ui.Split(a.leftW, a.leftColumn, func() {
-					ui.SplitPercent(a.rightPct, a.logPanel, a.inspector).
-						Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 300}).Style(fill)
-				}).Limits(ui.SplitLimits{FirstMin: 300, FirstMax: 640}).
-					Style(s.Grow(1), s.Height(s.Fill))
+				// One left tool window at a time, or none when
+				// collapsed; the editor area takes the rest.
+				ui.Show(func() bool { return a.leftTool.Get() != "" }, func() {
+					ui.Split(a.leftW, a.leftToolWindow, a.editorArea).
+						Limits(ui.SplitLimits{FirstMin: 260, FirstMax: 640}).
+						Style(s.Grow(1), s.Height(s.Fill))
+				}, func() {
+					ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(a.editorArea)
+				})
 			})
 		})
 		a.statusBar()
@@ -2154,50 +2261,38 @@ func (a *App) errorBanner() {
 	})
 }
 
+// topBar is Rebased's frame bar: project menu, branch widget
+// (the Branches popup), Update Project… and Push…, then Search
+// and Settings at the right. Fetch lives in the Branches popup
+// and the Git menu, as in IntelliJ — not as a top-bar button.
 func (a *App) topBar() {
-	ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), barWrap,
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Button(func() string { return a.project.Get() + " ▾" }).Key("project").
 			Label(func() string { return "Project " + a.project.Get() }).
+			Tooltip(a.rootPath).Style(shrinky).
 			PopoverMenuButton(a.projectMenu, ui.PopoverMenuButtonOptions{})
-		ui.Button("↙").Key("update").Label("Update Project").
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
-		ui.Button("↗").Key("push").Label("Push").
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openPush)
-		ui.Button(a.L("Fetch")).Key("fetch").Label("Fetch").
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.doFetch)
 		// The branch button is the Branches popup entry point, as in
 		// Rebased/IntelliJ: click opens recent/local/remote branches,
 		// each with its operations submenu.
 		ui.Button(func() string { return "⎇ " + a.branchLabel.Get() + " ▾" }).Key("branch").
 			Label(func() string { return "Branch " + a.branchLabel.Get() }).
+			Style(shrinky).
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 			PopoverMenuButton(a.branchesMenu, ui.PopoverMenuButtonOptions{Open: a.branchesOpen})
-		ui.Text(a.rootPath).Style(s.FontSize(12), muted, oneLine, shrinky)
-		ui.Box().Style(s.Grow(1))
-		ui.Button("⌕").Key("search").Label("Search commits").
+		ui.Button(a.L("↙ Update Project…")).Key("update").Label("Update Project").
+			Style(shrinky).
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
+		ui.Button(a.L("↗ Push…")).Key("push").Label("Push").
+			Style(shrinky).
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openPush)
+		ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
+		ui.Button(a.L("⌕ Search")).Key("search").Label("Search commits").
+			Style(shrinky).
 			Disabled(func() bool { return !a.opened.Get() }).
 			OnClick(a.focusLogSearch)
-		ui.Button("⚙").Key("settings").Label("Settings").OnClick(a.openSettings)
+		ui.Button("⚙").Key("settings").Label("Settings").Style(shrinky).OnClick(a.openSettings)
 	})
-}
-
-func (a *App) activityRail() {
-	ui.Column().Style(s.Width(44), s.Height(s.Fill), s.Padding(8, 0), s.Gap(6), s.Align(s.Center),
-		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
-		for _, it := range []struct{ icon, label string }{
-			{"☰", "Commit"}, {"▦", "Project"}, {"⎇", "Git"},
-		} {
-			ui.Button(it.icon).Key("rail-" + it.label).Label(it.label).Style(s.Width(34))
-		}
-		ui.Box().Style(s.Grow(1))
-		ui.Button(">_").Key("rail-terminal").Label("Terminal").Style(s.Width(34))
-		ui.Button("⎇").Key("rail-log").Label("Log").Style(s.Width(34))
-	})
-}
-
-func (a *App) leftColumn() {
-	ui.SplitVerticalPercent(a.leftSplit, a.commitPanel, a.projectTree).Style(fill)
 }
 
 func panelHeader(title string, tools ...string) {
@@ -2211,37 +2306,51 @@ func panelHeader(title string, tools ...string) {
 	})
 }
 
+// commitPanel is the Commit tool window: changelist-grouped
+// Changes with staging checkboxes, Unversioned Files, the
+// message draft and the Commit / Commit and Push… footer.
+// Toolbar order follows IntelliJ's Commit tool window — Show
+// Diff, Refresh, Add, Rollback, Stash Silently, Group by —
+// with Stash/Unstash/Shelve/Unshelve/New Changelist in the
+// overflow menu (and the Git menu). Clicking a file opens its
+// diff as a preview editor tab; double-click pins it.
 func (a *App) commitPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(a.L("Commit")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
-			ui.Box().Style(s.Grow(1))
-			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
-				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
-			ui.Button(a.L("Stash…")).Key("stash-open").Label("Stash Changes").
+			ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
+			ui.Button(a.L("Diff")).Key("commit-diff").Label("Show Diff").Style(shrinky).
+				Tooltip("Show diff of the selected changed file (⌘D)").
 				Disabled(func() bool {
-					ok, _ := a.stashState()
-					// A tree with only untracked files can still
-					// open the dialog and check Include untracked.
 					return a.busy.Get() || !a.opened.Get() ||
-						(!ok && len(a.tracked.Get())+len(a.untracked.Get()) == 0) ||
-						a.opState.Get() != "" || a.conflictCount() > 0
-				}).OnClick(a.openStash)
-			ui.Button(a.L("Unstash…")).Key("unstash-open").Label("Unstash Changes").
-				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
-				OnClick(a.openUnstash)
-			ui.Button(a.L("Shelve…")).Key("shelve-open").Label("Shelve Changes").
+						len(a.tracked.Get())+len(a.untracked.Get()) == 0
+				}).OnClick(a.showSelectedDiff)
+			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").Style(shrinky).
+				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
+			ui.Button(a.L("Add")).Key("commit-add").Label("Add to VCS").Style(shrinky).
+				Tooltip("Add selected unversioned files to Git (all when none selected)").
+				Disabled(func() bool {
+					return a.busy.Get() || !a.opened.Get() ||
+						len(a.untracked.Get()) == 0
+				}).OnClick(a.addUnversioned)
+			ui.Button(a.L("Rollback…")).Key("commit-rollback").Label("Rollback").Style(shrinky).
+				Disabled(func() bool {
+					return a.busy.Get() || !a.opened.Get() ||
+						len(a.rollbackTargetsForMenu()) == 0
+				}).OnClick(a.rollbackFromMenu)
+			ui.Button(a.L("Stash Silently")).Key("commit-stash-silently").
+				Label("Stash Silently").Style(shrinky).
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.tracked.Get())+len(a.untracked.Get()) == 0 ||
 						a.opState.Get() != "" || a.conflictCount() > 0
-				}).OnClick(func() {
-				a.openShelve(slices.Concat(a.tracked.Peek(), a.untracked.Peek()))
-			})
-			ui.Button(a.L("Unshelve…")).Key("unshelve-open").Label("Unshelve Changes").
-				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
-				OnClick(a.openUnshelve)
+				}).OnClick(a.doStashSilently)
+			ui.Button(a.L("Group by ▾")).Key("commit-group-by").
+				Label("Group changes by").Style(shrinky).
+				PopoverMenuButton(a.commitGroupMenu, ui.PopoverMenuButtonOptions{})
+			ui.Button("⋯").Key("commit-more").Label("More commit actions").Style(shrinky).
+				PopoverMenuButton(a.commitMoreMenu, ui.PopoverMenuButtonOptions{})
 		})
 		a.crlfBanner()
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.MinHeight(28), s.Align(s.Center), barWrap).Children(func() {
@@ -2252,12 +2361,17 @@ func (a *App) commitPanel() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d modified", len(a.tracked.Get()))
 			}).Style(s.FontSize(11), muted)
-			ui.Button(a.L("New Changelist…")).Key("cl-new").Label("New Changelist").
-				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
-				OnClick(a.openNewChangelist)
 		})
 		ui.List(a.clRows, func(r changeRow) string { return r.key() },
 			func(r changeRow, row ui.ListRow) {
+				if r.dir != "" {
+					ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Text("▾ "+r.dir).Style(s.FontSize(11), s.FontWeight(s.Bold),
+							muted, oneLine, s.Grow(1))
+						ui.Text(fmt.Sprintf("%d", r.count)).Style(s.FontSize(11), muted)
+					})
+					return
+				}
 				if r.header {
 					list := r.list
 					row.Element().ContextMenu(a.changelistHeaderMenu(list)).OnDrop(func(paths []string, _ ui.Point) { a.dropOnChangelist(paths, list.ID) })
@@ -2280,8 +2394,8 @@ func (a *App) commitPanel() {
 					return
 				}
 				c := r.change
-				// Selecting the row opens its diff in the
-				// inspector; right-click carries Show Diff,
+				// Selecting the row opens its diff as a preview
+				// editor tab; right-click carries Show Diff,
 				// Stage/Unstage, Move to Changelist, Shelve and
 				// Rollback… (changes.go).
 				row.Element().ContextMenu(a.changeMenu(c))
@@ -2319,8 +2433,13 @@ func (a *App) commitPanel() {
 						s.TextColor(s.Palette.Accent))
 				})
 			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
+			OnActivate(func(r changeRow) {
+				if !r.header && r.dir == "" {
+					a.openWorkingDiff(r.change.Path)
+				}
+			}).
 			DragRows(a.clDragRows).DragLabel(func(rows []int) string { return fmt.Sprintf("%d file(s)", len(a.clDragPaths(rows))) }).
-			Label("Changed files").Style(s.Height(174), s.Width(s.Fill))
+			Label("Changed files").Style(s.Grow(1), s.Width(s.Fill))
 		ui.Text(func() string {
 			return fmt.Sprintf("Unversioned Files  %d", len(a.untracked.Get()))
 		}).Style(s.FontSize(12), muted, s.Padding(0, 8))
@@ -2337,7 +2456,8 @@ func (a *App) commitPanel() {
 					ui.Text("?").Style(s.FontSize(11), s.FontWeight(s.Bold), muted)
 				})
 			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
-			Label("Unversioned files").Style(s.Height(72), s.Width(s.Fill))
+			OnActivate(func(c git.Change) { a.openWorkingDiff(c.Path) }).
+			Label("Unversioned files").Style(s.Height(96), s.Width(s.Fill))
 		a.msgEl = ui.TextArea(a.msg)
 		a.msgEl.Placeholder("Commit message").Label("Commit message").
 			Style(s.Height(72), s.Width(s.Fill))
@@ -2415,22 +2535,42 @@ func sortTree(nodes []treeNode) {
 	}
 }
 
+// projectTree is the Project tool window: the repository tree
+// with status badges. Single-click a file opens its source as a
+// preview editor tab (leaf watch in View); double-click pins it.
+// Header tools are real: New… (tree ops at the root), Refresh,
+// Collapse All. Expansion survives tool-window switches.
 func (a *App) projectTree() {
-	expanded := []string{a.project.Peek()}
-	if roots := a.treeRoots.Peek(); len(roots) > 0 {
-		for _, kid := range roots[0].kids {
-			if len(kid.kids) > 0 {
-				expanded = append(expanded, kid.path)
+	if len(a.treeExpanded.PeekKeys()) == 0 {
+		expanded := []string{a.project.Peek()}
+		if roots := a.treeRoots.Peek(); len(roots) > 0 {
+			for _, kid := range roots[0].kids {
+				if len(kid.kids) > 0 {
+					expanded = append(expanded, kid.path)
+				}
 			}
 		}
+		a.treeExpanded.Replace(expanded...)
 	}
-	ui.Column().Style(fill, s.Background(s.Palette.Background),
-		s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		panelHeader("Project", "+", "◎", "▾", "⋮", "—")
+	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4),
+			s.Align(s.Center), barWrap,
+			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(a.L("Project")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
+			ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
+			ui.Button("+").Key("project-new").Label("New file or directory").Style(shrinky).
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(func() { a.openTreeOps("", true) })
+			ui.Button("↻").Key("project-refresh").Label("Refresh project tree").Style(shrinky).
+				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
+			ui.Button("—").Key("project-collapse").Label("Collapse All").Style(shrinky).
+				OnClick(func() { a.treeExpanded.Replace(a.project.Peek()) })
+		})
 		ui.Tree(a.treeRoots, func(n treeNode) string { return n.path },
 			func(n treeNode) []treeNode { return n.kids },
 			func(n treeNode, row ui.TreeRow) {
-				if len(n.kids) == 0 && n.path != a.project.Peek() {
+				isFile := len(n.kids) == 0 && n.path != a.project.Peek()
+				if isFile {
 					row.Element().ContextMenu(a.fileMenu(n.path, false))
 				} else if n.path == a.project.Peek() {
 					// The root is the repository directory itself.
@@ -2439,6 +2579,9 @@ func (a *App) projectTree() {
 					row.Element().ContextMenu(a.dirMenu(n.path))
 				}
 				label := n.name
+				if isFile {
+					label = fileGlyph(n.name) + " " + n.name
+				}
 				if badge := a.badges[n.path]; badge != "" {
 					label += "   " + badge
 				}
@@ -2449,9 +2592,43 @@ func (a *App) projectTree() {
 					a.openFile(n.path)
 				}
 			}).
-			Expanded(ui.NewSet(expanded...)).
+			Expanded(a.treeExpanded).
 			Label("Project files").Style(s.Grow(1), s.Width(s.Fill))
 	})
+}
+
+// fileGlyph is the project tree's file-type mark.
+func fileGlyph(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".go", ".rs", ".c", ".h", ".cpp", ".java", ".js", ".ts",
+		".py", ".rb", ".swift", ".kt", ".sh":
+		return "ƒ"
+	case ".md", ".txt", ".rst":
+		return "≡"
+	case ".json", ".yaml", ".yml", ".toml", ".xml", ".ini":
+		return "⚙"
+	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp":
+		return "▦"
+	}
+	return "·"
+}
+
+// isProjectFile reports whether path is a file row in the
+// project tree (not a directory, not the root).
+func (a *App) isProjectFile(path string) bool {
+	var walk func(nodes []treeNode) bool
+	walk = func(nodes []treeNode) bool {
+		for _, n := range nodes {
+			if n.path == path {
+				return len(n.kids) == 0 && n.path != a.project.Peek()
+			}
+			if walk(n.kids) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(a.treeRoots.Peek())
 }
 
 func (a *App) logPanel() {
@@ -2459,8 +2636,16 @@ func (a *App) logPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(a.L("Log")).Style(s.FontSize(12), s.FontWeight(s.Bold))
-			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool { return !a.branchesPane.Get() }, func() {
+				ui.Button(a.L("Branches ⟩")).Key("branches-show").
+					Label("Show Branches pane").Style(shrinky).
+					OnClick(func() {
+						a.branchesPane.Set(true)
+						a.scheduleWindowSave()
+					})
+			})
+			ui.Text(a.L("Commits")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
+			ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
 			ui.Text(func() string {
 				if a.logFilterActive() {
 					return fmt.Sprintf("%d matches in full history",
@@ -2604,138 +2789,13 @@ func buildOutline(files []git.FileChange) []outlineNode {
 	return roots
 }
 
-func (a *App) inspector() {
-	// An open file (viewer/annotate/history) hosts here, then a
-	// selected local change's diff, else the commit inspector.
-	ui.Show(func() bool { return a.fvPath.Get() != "" }, a.fileViewPanel)
-	ui.Show(func() bool {
-		return a.fvPath.Get() == "" && a.wdSelected.Get() != ""
-	}, a.workingDiffPanel)
-	ui.Show(func() bool {
-		return a.fvPath.Get() == "" && a.wdSelected.Get() == ""
-	}, func() {
-		ui.SplitVerticalPercent(a.detailPct, a.changesOutline, a.detailsAndDiff).Style(fill)
-	})
-}
-
-func (a *App) changesOutline() {
-	ui.Column().Style(fill, s.Background(s.Palette.Background),
-		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
-			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(func() string {
-				if title := a.compareTitle.Get(); title != "" {
-					return title
-				}
-				return "Changes"
-			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1), shrinky)
-			ui.Show(func() bool { return a.compareTitle.Get() != "" }, func() {
-				ui.Button(a.L("✕ Compare")).Key("compare-exit").
-					Label(func() string {
-						_ = a.compareTitle.Get() // re-label per kind
-						switch a.compareKind {
-						case "branch":
-							return "Exit compare with current"
-						case "branch-worktree":
-							return "Exit diff with working tree"
-						}
-						return "Exit compare with local"
-					}).
-					OnClick(a.exitCompare)
-			})
-			ui.Show(func() bool {
-				return a.compareTitle.Get() == "" && a.selectedFile.Get() != ""
-			}, func() {
-				ui.Button(a.L("Annotate")).Key("outline-annotate").
-					Label("Annotate selected file at selected revision").
-					OnClick(func() {
-						a.openBlame(a.selectedFile.Peek(), a.selected.Peek())
-					})
-				ui.Button(a.L("History")).Key("outline-history").
-					Label("File history of selected file").
-					OnClick(func() {
-						a.openHistory(a.selectedFile.Peek(), a.selected.Peek())
-					})
-			})
-			for _, tool := range []string{"◧", "↩", "▾"} {
-				ui.Button(tool).Key("Changes-" + tool).Label("Changes " + tool)
-			}
-		})
-		cols := []ui.TableColumn{{Title: "Name"}, {Title: "±", Width: 70, Align: s.End}}
-		ui.OutlineTable(a.outline, func(n outlineNode) string { return n.path },
-			func(n outlineNode) []outlineNode { return n.kids }, cols,
-			func(n outlineNode, col int) {
-				if col == 0 {
-					ui.Text(n.name).Style(s.FontSize(12), oneLine)
-				} else if n.file != nil {
-					if n.file.Binary {
-						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
-					} else {
-						ui.Textf("+%d −%d", n.file.Added, n.file.Deleted).
-							Style(s.FontSize(11), muted, oneLine)
-					}
-				}
-			}).Select(a.selectedFile).
-			Expanded(a.outlineOpen).
-			Label("Changed files").Style(s.Grow(1), s.Width(s.Fill))
-	})
-}
-
-func (a *App) detailsAndDiff() {
-	ui.Column().Style(fill, s.Background(s.Palette.Background),
-		s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 1)).Children(func() {
-		panelHeader("Commit Details")
-		ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(3)).Children(func() {
-			ui.Text(func() string {
-				_ = a.compareTitle.Get() // depend on compare enter/exit
-				if a.compareKind == "branch" || a.compareKind == "branch-worktree" {
-					return a.compareTitle.Peek()
-				}
-				if c := a.current(); c.Hash != "" {
-					if a.compareHash.Get() == c.Hash {
-						return "Compare " + c.Short + " with Local — " + c.Subject
-					}
-					return c.Subject
-				}
-				return "Select a commit to view Changes"
-			}).Style(s.FontSize(13), s.FontWeight(s.Bold), oneLine)
-			ui.Text(func() string {
-				_ = a.compareTitle.Get() // depend on compare enter/exit
-				if a.compareKind == "branch" || a.compareKind == "branch-worktree" {
-					return a.compareNote.Get()
-				}
-				c := a.current()
-				if c.Hash == "" {
-					return ""
-				}
-				_ = a.presRev.Get()
-				return fmt.Sprintf("%s  ·  %s  ·  %s", c.Short,
-					config.FormatAuthor(c.Author, c.AuthorEmail,
-						a.settings.AuthorDisplay),
-					config.FormatDate(c.Date, time.Now(),
-						a.settings.DateFormat))
-			}).Style(s.FontSize(11), muted, oneLine)
-			ui.Show(func() bool {
-				_ = a.compareTitle.Get() // depend on compare enter/exit
-				return a.current().Body != "" &&
-					a.compareKind != "branch" && a.compareKind != "branch-worktree"
-			}, func() {
-				ui.Text(func() string { return a.current().Body }).
-					Style(s.FontSize(11), muted)
-			})
-			ui.Text(a.detailLine).Style(s.FontSize(11), muted, oneLine)
-		})
-		a.diffOptionsBar(surfMain)
-		a.diffBody(surfMain, "Diff")
-	})
-}
-
 func (a *App) statusBar() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 10), s.Gap(14), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Text(func() string { return "⎇ " + a.branchLabel.Get() }).Style(s.FontSize(11), oneLine, shrinky)
 		ui.Text(func() string {
-			return fmt.Sprintf("%d modified", len(a.tracked.Get()))
+			return fmt.Sprintf("%d modified · %d unversioned",
+				len(a.tracked.Get()), len(a.untracked.Get()))
 		}).Style(s.FontSize(11), muted, oneLine, shrinky)
 		ui.Text(func() string {
 			commits := a.commits.Get()

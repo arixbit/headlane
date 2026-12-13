@@ -622,10 +622,13 @@ func (a *App) doRevertResolution() {
 // --- window / layout / session state persistence
 
 // applyWindowState restores the remembered layout at launch:
-// split signals now, the selected commit once its repository
-// loads (pendingRestore, applied in load), the tree leaf (Tab —
-// Headlane has no activity tabs; the leaf is the remembered
-// selection), and the window size for main to open with.
+// split signals now, the selected commit and editor tabs once
+// their repository loads (pending*, applied in load — tabs
+// restore only for the repository they were remembered in),
+// the tree leaf, and the window size for main to open with. A
+// pre-structure settings file (no LeftTool recorded) keeps its
+// splits but not its 480px stacked left column: the tool
+// window starts at the Rebased width.
 func (a *App) applyWindowState() {
 	ws := a.settings.Window
 	if ws == nil {
@@ -634,7 +637,7 @@ func (a *App) applyWindowState() {
 	if ws.Width > 0 && ws.Height > 0 {
 		a.winW, a.winH = ws.Width, ws.Height
 	}
-	if ws.LeftWidth > 0 {
+	if ws.LeftWidth > 0 && !(ws.LeftTool == "" && ws.LeftWidth > 420) {
 		a.leftW.Set(ws.LeftWidth)
 	}
 	if ws.LeftSplit > 0 {
@@ -651,6 +654,20 @@ func (a *App) applyWindowState() {
 	}
 	a.pendingRestoreHash = ws.SelectedCommit
 	a.pendingRestoreRepo = ws.RepoPath
+	if ws.RepoPath != "" {
+		a.pendingTabs = ws.EditorTabs
+		if a.pendingTabs == nil {
+			a.pendingTabs = []config.EditorTabState{}
+		}
+		a.pendingActiveTab = ws.ActiveTab
+		a.pendingTabsRepo = ws.RepoPath
+		a.pendingLeftTool = ws.LeftTool
+		a.pendingBranchesPane = ws.BranchesPane
+		a.pendingCommitGroupDir = ws.CommitGroupByDir
+	}
+	if ws.BranchesWidth >= 150 && ws.BranchesWidth <= 420 {
+		a.branchesW.Set(ws.BranchesWidth)
+	}
 }
 
 // WindowSize is the size main opens the window at: the
@@ -697,24 +714,44 @@ func (a *App) SaveWindowState() {
 		a.winSaveTimer.Stop()
 		a.winSaveTimer = nil
 	}
+	leftTool := a.leftTool.Peek()
+	if leftTool == "" {
+		leftTool = "none"
+	}
+	branchesPane := "hide"
+	if a.branchesPane.Peek() {
+		branchesPane = "show"
+	}
 	ws := &config.WindowState{
 		Width: a.winW, Height: a.winH,
 		LeftWidth: a.leftW.Peek(), LeftSplit: a.leftSplit.Peek(),
 		RightPct: a.rightPct.Peek(), DetailPct: a.detailPct.Peek(),
 		Tab: a.leaf.Peek(), SelectedCommit: a.selected.Peek(),
+		LeftTool: leftTool, EditorTabs: a.tabStates(),
+		ActiveTab: a.activeTab.Peek(), BranchesPane: branchesPane,
+		BranchesWidth:    a.branchesW.Peek(),
+		CommitGroupByDir: a.commitGroupByDir.Peek(),
 	}
 	if a.opened.Peek() && a.rootPath.Peek() != "" {
 		ws.RepoPath = a.rootPath.Peek()
 	} else if a.settings.Window != nil {
-		ws.RepoPath = a.settings.Window.RepoPath
+		// No repository open (welcome): keep the remembered
+		// session for its repository instead of overwriting it
+		// with the welcome screen's empty strip.
+		old := a.settings.Window
+		ws.RepoPath = old.RepoPath
+		ws.EditorTabs, ws.ActiveTab = old.EditorTabs, old.ActiveTab
+		ws.LeftTool, ws.BranchesPane = old.LeftTool, old.BranchesPane
+		ws.CommitGroupByDir = old.CommitGroupByDir
 		if ws.SelectedCommit == "" {
-			ws.SelectedCommit = a.settings.Window.SelectedCommit
+			ws.SelectedCommit = old.SelectedCommit
 		}
 	}
 	a.settings.Window = ws
 	if file := settingsFile(); file != "" {
 		_ = a.settings.SaveTo(file)
 		a.saveDeepen4()
+		a.saveDeepen5()
 	}
 }
 

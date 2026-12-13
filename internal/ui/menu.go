@@ -226,10 +226,21 @@ func (a *App) Menu() *mygo.Menu {
 		{Label: L("View"), Submenu: []*mygo.MenuItem{
 			menuItem("view:search", L("Search Commits"), a.effectiveBinding("search").accelerator(),
 				opened, a.focusLogSearch),
-			menuItem("view:log", L("Show Log"), a.effectiveBinding("log").accelerator(), opened,
-				a.focusLogSearch),
+			menuItem("view:project", L("Show Project Window"), a.effectiveBinding("projectpanel").accelerator(),
+				opened, func() { a.showLeftTool("project") }),
 			menuItem("view:commit", L("Show Commit Window"), a.effectiveBinding("commitpanel").accelerator(),
 				opened, a.focusCommitMessage),
+			menuItem("view:log", L("Show Log"), a.effectiveBinding("log").accelerator(), opened,
+				a.showLogTab),
+			mygo.Separator(),
+			menuItem("view:diff", L("Show Diff"), a.effectiveBinding("diff").accelerator(),
+				opened, a.showSelectedDiff),
+			menuItem("view:close-tab", L("Close Editor Tab"), a.effectiveBinding("close-tab").accelerator(),
+				opened, func() { a.closeEditorTab(a.activeTab.Peek()) }),
+			menuItem("view:next-tab", L("Next Editor Tab"), a.effectiveBinding("next-tab").accelerator(),
+				opened, func() { a.cycleTab(1) }),
+			menuItem("view:prev-tab", L("Previous Editor Tab"), a.effectiveBinding("prev-tab").accelerator(),
+				opened, func() { a.cycleTab(-1) }),
 			mygo.Separator(),
 			menuItem("view:parent", L("Go to Parent Commit"), a.effectiveBinding("parent").accelerator(),
 				opened, a.goToParent),
@@ -251,12 +262,31 @@ func (a *App) Menu() *mygo.Menu {
 	})
 }
 
-// focusCommitMessage is Show Commit Window (Alt+0): the Commit
-// panel is always visible in Headlane's layout, so showing it
-// focuses its message field.
+// focusCommitMessage is Show Commit Window (Alt+0/⌘0): open
+// the Commit tool window and focus its message field. The
+// field mounts with the tool window, so focus lands after the
+// frame that mounts it.
 func (a *App) focusCommitMessage() {
-	if a.msgEl != nil {
+	a.showLeftTool("commit")
+	if a.post != nil {
+		a.post(func() {
+			if a.msgEl != nil {
+				a.msgEl.Focus()
+			}
+		})
+	} else if a.msgEl != nil {
 		a.msgEl.Focus()
+	}
+}
+
+// saveActiveTab is Save (⌘S): whichever editable surface the
+// active tab holds — source tab or working diff.
+func (a *App) saveActiveTab() {
+	switch a.activeEditorTab().kind {
+	case tabFile:
+		a.saveSourceEdit()
+	case tabWorkingDiff:
+		a.saveWorkingEdit()
 	}
 }
 
@@ -396,8 +426,14 @@ func (a *App) registerShortcuts() {
 	})
 	bind("rollback", a.rollbackFromMenu)
 	bind("gitops", func() { a.opsOpen.Set(true) })
-	bind("log", a.focusLogSearch)
+	bind("log", a.showLogTab)
 	bind("commitpanel", a.focusCommitMessage)
+	bind("projectpanel", func() { a.showLeftTool("project") })
+	bind("diff", a.showSelectedDiff)
+	bind("close-tab", func() { a.closeEditorTab(a.activeTab.Peek()) })
+	bind("next-tab", func() { a.cycleTab(1) })
+	bind("prev-tab", func() { a.cycleTab(-1) })
+	bind("save", a.saveActiveTab)
 	bind("open", a.openOpenDialog)
 	bind("parent", a.goToParent)
 	bind("child", a.goToChild)

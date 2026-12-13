@@ -180,8 +180,17 @@ func (a *App) runFilterSearch() {
 // focusLogSearch is the top-bar Search button and Cmd/Ctrl+F: the
 // search field lives in the Log toolbar, as in IntelliJ where the
 // Log's own search is the commit search.
+// focusLogSearch is Search (top bar / ⌘F): the Log tab comes
+// forward and its search field takes focus after the mount.
 func (a *App) focusLogSearch() {
-	if a.logSearchEl != nil {
+	a.showLogTab()
+	if a.post != nil {
+		a.post(func() {
+			if a.logSearchEl != nil {
+				a.logSearchEl.Focus()
+			}
+		})
+	} else if a.logSearchEl != nil {
 		a.logSearchEl.Focus()
 	}
 }

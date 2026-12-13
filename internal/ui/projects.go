@@ -174,9 +174,13 @@ func (a *App) resetRepoState() {
 	a.logAuthor.Set(allUsers)
 	a.logDate.Set(allDates)
 	a.clearCompare()
-	a.closeWorkingDiff()
+	a.clearWorkingDiff()
 	a.wdMany.Replace()
-	a.closeFileView()
+	a.clearFileView()
+	a.resetEditorTabs()
+	a.treeExpanded.Replace()
+	a.paneTags.Set(nil)
+	a.compareOutlineRows.Set(nil)
 	a.diff.Old.Reset("")
 	a.diff.New.Reset("")
 	a.detailLine.Set("")
@@ -221,6 +225,12 @@ func (a *App) switchRepo(path string) {
 	if a.busy.Peek() || a.cloneBusy.Peek() {
 		a.errMsg.Set("Wait for the running operation to finish before switching projects.")
 		return
+	}
+	if a.repo != nil {
+		a.storeRepoLayout(a.repo.Root)
+		// Already stored: load's rememberRepoLayout must not
+		// store the just-reset frame over it.
+		a.d5s().lastRepoRoot = ""
 	}
 	a.resetRepoState()
 	a.resetLogScroll()

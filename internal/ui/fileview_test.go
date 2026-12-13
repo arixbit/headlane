@@ -87,13 +87,13 @@ func TestAnnotatePanelGroupsAndSelectsCommit(t *testing.T) {
 		t.Errorf("uncommitted click: selected=%s detail=%q",
 			a.selected.Peek(), a.fvDetail.Peek())
 	}
-	// ✕ returns to the commit inspector.
+	// ✕ closes the file tab and returns to the Log.
 	if err := tt.Click("Close file view"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.fvPath.Peek() != "" || !tt.HasText("Commit Details") {
-		t.Errorf("inspector did not return; fvPath=%q", a.fvPath.Peek())
+		t.Errorf("did not return to Log; fvPath=%q", a.fvPath.Peek())
 	}
 }
 
@@ -158,7 +158,7 @@ func TestFileViewerAndWatcherRefresh(t *testing.T) {
 	if !strings.Contains(a.fvEditor.Buffer.String(), "five uncommitted") {
 		t.Errorf("viewer content = %q", a.fvEditor.Buffer.String())
 	}
-	if !tt.HasText("Working tree · read-only") {
+	if !tt.HasText("Working tree · editable, Save writes the file") {
 		t.Errorf("viewer note missing; texts=%q", tt.Texts())
 	}
 	// External edit + status refresh reloads the open view.

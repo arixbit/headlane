@@ -1,6 +1,6 @@
 # Rebased vs Headlane 完整对照审计
 
-审计日期：2026-12-12（同日更新：最后可实现缺口里程碑后）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `868ec78` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 26,215 行非测试 Go + 16,397 行测试（367 个 Test 函数），系统 git CLI 引擎。
+审计日期：2026-12-12（2026-12-13 更新：Rebased 页面结构重构后新增「页面结构」一节，并修正受影响行；功能矩阵分母不变）。基准：Rebased 1.1.13（DetachHead，IntelliJ 平台 Git 客户端；其 README 自述为「IntelliJ IDEA Community Edition 的全部 Git 功能」加自有 UI 调整，剥离其余 bundled 插件）。Headlane：main `868ec78` + 本里程碑，Go + MyGo v1.0.0-beta.11，约 26,215 行非测试 Go + 16,397 行测试（367 个 Test 函数），系统 git CLI 引擎。
 
 ## 结论先行
 
@@ -26,7 +26,7 @@
 | Shallow clone / Unshallow | 有 | 有* | Clone Shallow+Depth；Repository Maintenance 显示 shallow 深度/边界/remote、Unshallow、Deepen by N、partial-clone promisor/filter 展示（git/deepen2_perf.go，file:// 浅克隆实测） | partial filter 只展示不改；本地路径 clone 时 git 忽略 depth（原文警告） |
 | .gitignore 管理（忽略文件） | 有 | 有* | git/ignore.go（IgnoreChoices 精确/同名/扩展名/整目录、根与子目录 .gitignore、glob 转义、CheckIgnore -v 解释、IgnoredFiles）；ui/everyday.go Add to .gitignore 对话框（Unversioned 行右键）+ Ignored Files 视图（点选看哪条规则忽略、任意路径 Why ignored） | 无 .gitignore 模板生成、无全局 ignore 编辑 |
 | 文件监听自动刷新 | 有 | 有* | internal/watch（fsnotify，250ms 防抖，忽略目录跳过，4096 目录上限）；ui/watch.go 队列（操作/对话框期间排队） | Mac kqueue 未验；忽略列表为启动快照；超上限深层改动需手动 ↻ |
-| 项目文件树+状态徽标 | 有 | 有* | buildTree/projectTree+徽标；右键 Open/Annotate/File History/Rename·Delete·New（tracked 走 git mv/git rm staged、untracked 磁盘移动、不覆盖、symlink 父目录拒绝）、Open in External Editor（Settings 命令） | 树内不能直接编辑文件内容（查看器只读；编辑走 diff 本地侧/外部编辑器） |
+| 项目文件树+状态徽标 | 有 | 有* | buildTree/projectTree+徽标；右键 Open/Annotate/File History/Rename·Delete·New（tracked 走 git mv/git rm staged、untracked 磁盘移动、不覆盖、symlink 父目录拒绝）、Open in External Editor（Settings 命令） | 工作区源码标签页可编辑+Save（磁盘已变/符号链接拒绝）；revision 视图只读；无改动行标记 gutter |
 
 ### Commit 面板
 
@@ -50,14 +50,14 @@
 | Before-commit 检查（reformat/检查/跑测试） | IDE 功能，Rebased 已剥离 | 不适用 | Rebased 移除语言插件 | 代码智能类，不属 Git 客户端 |
 | Rollback/Discard 未提交改动 | 有 | 有* | git/partial.go Rollback（restore HEAD 双侧、staged-new/rename 删除、冲突拒绝）；ui/changes.go 行右键菜单+多选+确认对话框逐文件列明、明示不可撤销无安全 stash；Discard hunk 同确认 | merge/rebase 等操作进行中拒绝（先 Continue/Abort）；无安全 stash 兜底 |
 | Clean untracked / 删除未跟踪 | 有 | 有* | git/deepen3.go CleanPreview/CleanSelected（untracked+ignored 预览含大小/嵌套 repo、整单复查拒绝、symlink 不跟随）；ui Clean 对话框确认后逐行/全部删 |  |
-| Commit 面板内看单文件 diff | 有 | 有* | ui/changes.go：选中 Changes/Unversioned 行在 inspector 显示 diff，Unstaged（Index→Working Tree）/Staged（HEAD→Index）双侧切换并标注，部分暂存明示；二进制/>4MiB 守卫同 inspector；watcher 外部编辑自动刷新、文件变干净自动关闭 | 与提交 inspector 共用右栏（选 Log 提交即切回），非 IntelliJ 独立编辑器标签页；Mac 未验 |
+| Commit 面板内看单文件 diff | 有 | 有* | ui/changes.go+editor.go：单击 Changes/Unversioned 行在主编辑区开 diff 预览标签页整屏顶掉 Log（双击/Diff/⌘D 固定），Unstaged（Index→Working Tree）/Staged（HEAD→Index）双侧切换并标注，部分暂存明示；二进制/>4MiB 守卫；watcher 外部编辑自动刷新、文件变干净自动关标签页 | 单击预览为已定语义（IntelliJ 默认双击开 diff、单击预览可设）；Mac 未验 |
 | Stash Silently | 有 | 有* | git/stash.go StashSilently（tracked+untracked、自动消息含分支与时间）；Git 菜单/Operations popup 一键 |  |
 
 ### Diff
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
-| 提交文件列表+diff（inspector） | 有 | 有* | files.go CommitFiles/FileAt；DiffView unified |  |
+| 提交文件列表+diff | 有 | 有* | Log 右侧 Changed Files + Commit Details；单击文件开提交 diff 标签页（editor.go commitDiffPanel）；files.go CommitFiles/FileAt | 选中提交不自动选文件（IntelliJ 同）；Mac 未验 |
 | Side-by-side / unified 切换 | 有 | 有* | ui/diffbar.go 共享选项条（三表面统一）：editor DiffSplit/DiffUnified+Connectors 同步滚动、选项持久化 | Mac 未验 |
 | 可编辑 diff（改本地侧/回滚 chunk） | 有 | 有* | unstaged 本地侧可编辑+Save（磁盘已变拒绝、watcher 不冲、symlink 不可编辑）；staged 侧 Edit Staged Version 写回 index（hash-object+update-index 保 mode、指纹拒绝过期、binary/LFS/symlink/unmerged 拒绝）；Discard hunk/line reverse apply；HunkActions Revert/Keep | staged 编辑在独立对话框非三栏栏内；Mac 未验 |
 | Apply/Append chunk 跨栏 | 有 | 有* | git/deepen4_apply.go CommitFileHunks/ApplyCommitChunk：提交 diff 逐 chunk Apply 到工作区（plain→3way 预检，冲突不动树、永不 stage、already-present 明示）/Append 追加 added 行；指纹防过期；root/merge 第一父；ui Apply Chunk 对话框 | 3way 冲突不进 merge tool（报错不动树）；binary/rename/mode chunk 拒绝 |
@@ -181,7 +181,7 @@
 |---|---|---|---|---|
 | 凭据管理（Keychain/helper/SSH） | 有 | 浅 | 系统 git helper 被动；GIT_TERMINAL_PROMPT=0 | deepen3 CredentialInfo/SetCredentialHelper（helper 列表含 per-host、SSH 公钥名、gh 状态、只选已知 helper）+ Credentials 对话框；无 Keychain 条目浏览/密码输入（刻意不存） |
 | Settings（Git 路径/选项全集） | 有 | 浅 | config 全集 + deepen4/5 块（确认开关×4/fetch-push 默认/commit cleanup/呈现深度/索引自动刷新/per-repo layout）；Settings 分区对话框 | IntelliJ 仍更多（无 SSH 变体/代理/hook 路径等） |
-| 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 有* | 15 action keymap 自定义（冲突检测保留默认并报错、none 解绑、保存即时重注册、菜单加速键同步）+ F7/Shift+F7 | Commit… 聚焦消息框非弹窗 |
+| 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 有* | 21 action keymap 自定义（冲突检测保留默认并报错、none 解绑、保存即时重注册、菜单加速键同步）+ F7/Shift+F7；含 Project ⌥1/Commit ⌥0/Log ⌥9、Diff ⌘D、关标签页 ⌘W、切标签页、Save ⌘S | ⌘K 为 Commit 对话框（Mac 实测后决定）；工具窗口键为 Alt 系（IntelliJ Win/Linux 形，Mac ⌘0/1/9 可在 keymap 改） |
 | 菜单结构（Git 主菜单等） | 有 | 有* | ui/menu.go 原生菜单栏 File/Edit/Git/View/Window/Help（MyGo App.SetMenu，禁用态随状态重建）；Git Operations popup 对话框 | 菜单栏真机观感 Mac 未验 |
 | 主题（深/浅） | 有 | 有* | Light/Dark/System（MyGo SetThemes 真跟随系统）+ accent 预设/自定义 hex，保存即时生效 | 无完整自定义主题编辑器 |
 | i18n/无障碍 | 有（平台级） | 浅 | zh-CN 词典 537 键、接线 330+ 处调用点（菜单/对话框标题/按钮/状态，batch7 再扫 146 处）+ a11yLabel/a11yState | git 错误 zh-CN 解释+原文；长尾正文说明仍英文；无 roles/live regions |
@@ -191,11 +191,34 @@
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 浅 | 分页 500 + commit-graph opt-in（200k 首屏 2.91s→478ms）+ 作者/签名缓存 + 文本搜索倒排索引 opt-in（见 Log 索引行） | 索引 opt-in；monorepo 探针 100k 文件/5k 目录：Status clean 744ms、TrackedFiles 117ms、10 dirty 431ms、watcher 4096 目录上限截断明示（deepen5_probe_test.go） |
-| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | windowState + 对话框宽度 + per-repo layout（tab/splits/选中按仓库存取，切换恢复） | 多窗口已有（batch7）但窗口状态单槽、settings last-writer-wins；对话框高度不记 |
+| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | windowState + 对话框宽度 + per-repo layout（左侧工具窗口/editor 标签页含预览与参数/当前标签/Branches 窗格/Group by/splits/选中按仓库存取，切仓先存出仓再恢复入仓，失效标签页剪掉） | 多窗口已有（batch7）但窗口状态单槽、settings last-writer-wins；对话框高度不记；标签页内滚动/光标不记 |
 | 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 浅 | mygo.json + scripts/release.sh + Makefile（mygo build：.app/dmg、exe/NSIS、tar.gz/deb/rpm/PKGBUILD、SHA256SUMS）；internal/version 单源版本 + internal/update 查 GitHub Releases（Help/Settings 入口，只报告开下载页）；docs/releasing.md | 刻意 ad-hoc/未签名（YiYi 不要付费开发者账号）：无公证、无 Homebrew/winget、Download Update 下载+SHA256 校验（不安装/不执行）；无静默自动安装；PNG 图标未进仓库，release 构建需先本地放入；dmg/NSIS 需在 Mac/Windows 上打，未验 |
 | 跨平台验证（Win/Linux） | 有 | 浅 | make crosscheck 五目标编译通过（darwin/arm64+amd64、windows/amd64、linux/amd64+arm64，CGO=0）；Linux amd64 二进制 --version/--help 冒烟通过且 release 脚本自动校验 | Windows/Linux GUI 从未运行；macOS .app/dmg 与 Windows 安装器未在对应平台产出验证 |
 | Mac 真机 UI 验证 | 有（真实用户群） | 没有 | README 明记未验 | 所有 有* 均为无头测试结论 |
 | 真实用户硬化（多年 issue/边界） | 有（IntelliJ 平台十余年） | 没有 | 2026-12-12 一天内建成 | 边界情况必然大量未暴露 |
+
+## 页面结构（2026-12-13 新增，单独计分）
+
+此前审计量的是操作清单，页面结构从 Arbor spike 继承、从没拿 Rebased 画面量过——YiYi 2026-12-13 本机对照判定「页面没有还原」：Commit 与 Project 上下叠在同一左列、Log 永远占主区一块、diff 挤在右侧 inspector 小窗格、inspector 里还有一份与 Commit 重复的 Changes。本节按 Rebased 结构（IntelliJ 平台 + Log 在主编辑区，Rebased README 自述的独有改动）逐项量，2026-12-13 重构后状态。入口全图见 docs/entry-points.md。
+
+| 结构项 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
+|---|---|---|---|---|
+| 顶栏（项目/分支 widget/Update/Push/Search/Settings） | 有 | 有* | ui/mainpage.go topBar；Fetch 移入 Branches 弹窗+Git 菜单（IntelliJ 同） | 无 Run/Debug 等 IDE 控件（Rebased 亦剥离）；Mac 未验 |
+| 左 rail 工具窗口切换（一次一个、可收起） | 有 | 有* | ui/editor.go activityRail/toggleLeftTool；Project/Commit/Log，死按钮 Git/Terminal 已删 | 无 Terminal 工具窗口（刻意：Git 客户端定位）；rail 图标为字形非 IntelliJ 图标集 |
+| Editor tab 模型（Log 常驻默认、diff/源码整屏替换、关回上一个） | 有 | 有* | ui/editor.go tabStrip/editorArea；Log 不可关，rail Log/⌥9 返回 | Log 不能关/不能移回底部 tool window（Rebased 可在 Settings 关）；无分屏编辑区、无拖拽排序标签页 |
+| 预览 vs 固定标签页 | 有 | 有* | 单击预览（斜体、被下一次预览替换）；双击/Enter、Diff、⌘D、右键固定；标签页右键 Pin/Close Others/All | 预览不因编辑自动固定（未保存编辑时切走被拒绝并说明，而非 IntelliJ 的提示保存） |
+| Log 标签页四窗格（Branches/Commits/Changed Files/Details） | 有 | 有* | ui/editor.go logTab/branchesPaneView；Branches 单击过滤、右键全套分支操作、Tags 选中提交、可隐藏可拖宽 | Branches 窗格无 Favourites/Recent 区（弹窗有）；Changed Files 无文件状态字母（引擎 FileChange 无 status code，只有 ± 行数） |
+| 选中提交只更新右侧 | 有 | 有* | loadCommitFiles 不自动选文件、不关 diff 标签页；editor_test.go 覆盖 |  |
+| Commit 工具窗口（changelist 勾选/工具栏序/message/Commit+Push 位置） | 有 | 有* | 工具栏 Diff/Refresh/Add/Rollback/Stash Silently/Group by/⋯（Stash/Unstash/Shelve/Unshelve/New Changelist）；Group by Directory 子组头 | Changes 与 Unversioned 仍是两个列表（IntelliJ 一棵树）；工具栏为文字按钮非图标 |
+| Project 工具窗口（树/徽标/单击开源码/右键） | 有 | 有* | 单击预览源码标签页、双击固定；类型字形+状态徽标；头工具 New/Refresh/Collapse All 真实可用；展开状态跨切换保留 | 无文件改动行标记、无打开文件定位（scroll from source）、无树内搜索 |
+| 源码标签页可编辑 | 有 | 浅 | 工作区文件可编辑+Save（磁盘已变/符号链接拒绝、watcher 不冲未保存编辑、⌘S）；revision 只读 | 无自动保存、无改动标记 gutter、无语法级导航（Rebased 剥离语言插件后亦弱） |
+| Blame/History/Compare/Merge 进编辑区 | 有 | 有* | Annotate/History 为文件标签页模式；Compare 独立标签页（不劫持 Log 的 Changed Files）；Merge 三栏为标签页，Conflicts 仍对话框（IntelliJ 同） | Annotate 仍行列表非 gutter；History 为标签页内列表+diff（IntelliJ 为底部 tool window） |
+| 菜单/快捷键归位 | 有 | 有* | View 菜单 Project/Commit/Log/Diff/关·切标签页；keymap 21 action 可自定义 | 工具窗口键 Alt 系 vs Mac ⌘ 系（可改）；⌘W 关标签页与 macOS 关窗口习惯冲突时以 keymap 为准 |
+| 结构持久化（rail/标签页/布局按仓库） | 有 | 浅 | windowState+per-repo layout；切仓存出仓/恢复入仓；失效标签页剪掉；旧设置 480px 堆叠左列不迁移 | 标签页滚动/光标/展开的 outline 不记；多窗口 last-writer-wins |
+| 皮肤密度（深色紧凑、IntelliJ 密度） | 有 | 浅 | 深/浅/系统主题+accent；工具栏 wrap/shrink 防裁切（Mac check 修复保留） | 字形图标、文字按钮与 IntelliJ 图标体系差距明显；Mac 真机观感未验 |
+
+页面结构 13 项：有* 9 项、浅 4 项、没有 0 项（与功能矩阵 117 项分开计，不合并百分比）。「有*」同前：无头测试覆盖（editor_test.go 流程测试），Mac 真机未验——YiYi 验收为准。
+
 
 ## 日常影响最大的差距（按程序员日常使用排序）
 

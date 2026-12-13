@@ -388,7 +388,9 @@ func TestExternalDiffUI(t *testing.T) {
 	dir := makeRepo(t)
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
-	_ = tt
+	// Show a commit diff first (clicking its file opens the tab).
+	a.selectedFile.Set("internal/git/git.go")
+	tt.Frame()
 	// No command configured: pointer to Settings, no launch.
 	a.openExternalDiff(surfMain)
 	if !strings.Contains(a.errMsg.Peek(), "Settings") {

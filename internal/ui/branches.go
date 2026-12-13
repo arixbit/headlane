@@ -19,8 +19,8 @@ import (
 // its operations as a submenu — Checkout, New Branch from…,
 // Compare with Current, Show Diff with Working Tree, Rename…,
 // Delete…, Merge into Current, Rebase Current onto…. The two
-// comparisons are read-only and hosted in the inspector
-// (logops.go): tip against the current tip, or against the
+// comparisons are read-only editor tabs (logops.go): tip
+// against the current tip, or against the
 // working tree with uncommitted changes included. Remote checkout
 // creates the tracking local branch. Nothing here stashes, discards
 // or forces silently: a dirty-tree refusal is git's error in the
@@ -49,6 +49,10 @@ func (a *App) branchesMenu(m *ui.Menu) {
 			Label("Search branches").Style(s.Basis(360), s.Shrink(1), s.MinWidth(160))
 	})
 	m.Item("+ New Branch…").ID("branch-new").OnClick(func() { a.openNewBranch("") })
+	m.Item("Fetch").ID("branch-fetch").
+		Disabled(a.repo == nil || a.busy.Peek()).
+		Tooltip("Fetch all remotes (remote-tracking refs only)").
+		OnClick(a.doFetch)
 	m.Separator()
 	m.Item("Group by Prefix").ID("branch-group-prefix").
 		Checked(a.settings.BranchGroupByPrefix).
@@ -190,49 +194,56 @@ func trackingLabel(b git.Branch) string {
 	return label
 }
 
+// localBranchOps is one local branch's operations, shared by
+// the Branches popup submenu and the Log Branches pane context
+// menu so both entries offer exactly the same actions.
+func (a *App) localBranchOps(sub *ui.Menu, b git.Branch, current, idPrefix string) {
+	sub.Item("Checkout").ID(idPrefix + b.Name + ":checkout").
+		Disabled(b.Current).
+		OnClick(func() { a.doCheckout(b.Name) })
+	sub.Item("New Branch from '" + b.Name + "'…").
+		ID(idPrefix + b.Name + ":new").
+		OnClick(func() { a.openNewBranch(b.Name) })
+	sub.Item("Compare with Current").ID(idPrefix + b.Name + ":compare").
+		Disabled(b.Current).
+		Tooltip(compareCurrentTooltip(b.Current)).
+		OnClick(func() {
+			a.enterBranchCompare("refs/heads/"+b.Name, b.Name, false)
+		})
+	sub.Item("Show Diff with Working Tree").
+		ID(idPrefix + b.Name + ":diff-worktree").
+		OnClick(func() {
+			a.enterBranchCompare("refs/heads/"+b.Name, b.Name, true)
+		})
+	sub.Item("Rename…").ID(idPrefix + b.Name + ":rename").
+		OnClick(func() { a.openRename(b.Name) })
+	sub.Item("Delete…").ID(idPrefix + b.Name + ":delete").Danger().
+		Disabled(b.Current).
+		Tooltip(deleteTooltip(b.Current)).
+		OnClick(func() { a.openDelete(b.Name, false) })
+	sub.Separator()
+	sub.Item("Update (ff-only)").ID(idPrefix + b.Name + ":update-ff").
+		Disabled(b.Current || b.Upstream == "" || b.UpstreamGone).
+		Tooltip(updateFFTooltip(b)).
+		OnClick(func() { a.doUpdateBranchFF(b) })
+	sub.Item(mergeLabel(b.Name, current)).ID(idPrefix + b.Name + ":merge").
+		Disabled(b.Current || current == "").
+		OnClick(func() { a.doMerge(b.Name) })
+	sub.Item(rebaseLabel(b.Name, current)).ID(idPrefix + b.Name + ":rebase").
+		Disabled(b.Current || current == "").
+		OnClick(func() { a.doRebase(b.Name) })
+	sub.Separator()
+	favLabel := "Add to Favourites"
+	if isFavourite(a.settings.Favourites(a.repoRoot()), b.Name) {
+		favLabel = "Remove from Favourites"
+	}
+	sub.Item(favLabel).ID(idPrefix + b.Name + ":favourite").
+		OnClick(func() { a.toggleFavourite(b.Name) })
+}
+
 func (a *App) localBranchItem(m *ui.Menu, b git.Branch, current, idPrefix string) {
 	item := m.Submenu(b.Name, func(sub *ui.Menu) {
-		sub.Item("Checkout").ID(idPrefix + b.Name + ":checkout").
-			Disabled(b.Current).
-			OnClick(func() { a.doCheckout(b.Name) })
-		sub.Item("New Branch from '" + b.Name + "'…").
-			ID(idPrefix + b.Name + ":new").
-			OnClick(func() { a.openNewBranch(b.Name) })
-		sub.Item("Compare with Current").ID(idPrefix + b.Name + ":compare").
-			Disabled(b.Current).
-			Tooltip(compareCurrentTooltip(b.Current)).
-			OnClick(func() {
-				a.enterBranchCompare("refs/heads/"+b.Name, b.Name, false)
-			})
-		sub.Item("Show Diff with Working Tree").
-			ID(idPrefix + b.Name + ":diff-worktree").
-			OnClick(func() {
-				a.enterBranchCompare("refs/heads/"+b.Name, b.Name, true)
-			})
-		sub.Item("Rename…").ID(idPrefix + b.Name + ":rename").
-			OnClick(func() { a.openRename(b.Name) })
-		sub.Item("Delete…").ID(idPrefix + b.Name + ":delete").Danger().
-			Disabled(b.Current).
-			Tooltip(deleteTooltip(b.Current)).
-			OnClick(func() { a.openDelete(b.Name, false) })
-		sub.Separator()
-		sub.Item("Update (ff-only)").ID(idPrefix + b.Name + ":update-ff").
-			Disabled(b.Current || b.Upstream == "" || b.UpstreamGone).
-			Tooltip(updateFFTooltip(b)).
-			OnClick(func() { a.doUpdateBranchFF(b) })
-		sub.Item(mergeLabel(b.Name, current)).ID(idPrefix + b.Name + ":merge").
-			Disabled(b.Current || current == "").
-			OnClick(func() { a.doMerge(b.Name) })
-		sub.Item(rebaseLabel(b.Name, current)).ID(idPrefix + b.Name + ":rebase").
-			Disabled(b.Current || current == "").
-			OnClick(func() { a.doRebase(b.Name) })
-		sub.Separator()
-		favLabel := "Add to Favourites"
-		if isFavourite(a.settings.Favourites(a.repoRoot()), b.Name) {
-			favLabel = "Remove from Favourites"
-		}
-		sub.Item(favLabel).ID(idPrefix + b.Name + ":favourite").
-			OnClick(func() { a.toggleFavourite(b.Name) })
+		a.localBranchOps(sub, b, current, idPrefix)
 	})
 	item.ID(idPrefix + b.Name).Checked(b.Current)
 	label := trackingLabel(b)
@@ -248,34 +259,40 @@ func (a *App) localBranchItem(m *ui.Menu, b git.Branch, current, idPrefix string
 	}
 }
 
+// remoteBranchOps is one remote branch's operations, shared by
+// the popup and the Branches pane.
+func (a *App) remoteBranchOps(sub *ui.Menu, rb git.RemoteBranch, current string) {
+	sub.Item("Checkout").ID("remote:" + rb.Name + ":checkout").
+		Tooltip("Creates local branch '" + rb.Short + "' tracking " + rb.Name).
+		OnClick(func() { a.doCheckoutRemote(rb) })
+	sub.Item("New Branch from '" + rb.Name + "'…").
+		ID("remote:" + rb.Name + ":new").
+		OnClick(func() { a.openNewBranch(rb.Name) })
+	sub.Item("Compare with Current").ID("remote:" + rb.Name + ":compare").
+		OnClick(func() {
+			a.enterBranchCompare("refs/remotes/"+rb.Name, rb.Name, false)
+		})
+	sub.Item("Show Diff with Working Tree").
+		ID("remote:" + rb.Name + ":diff-worktree").
+		OnClick(func() {
+			a.enterBranchCompare("refs/remotes/"+rb.Name, rb.Name, true)
+		})
+	sub.Separator()
+	sub.Item(mergeLabel(rb.Name, current)).ID("remote:" + rb.Name + ":merge").
+		Disabled(current == "").
+		OnClick(func() { a.doMerge(rb.Name) })
+	sub.Item(rebaseLabel(rb.Name, current)).ID("remote:" + rb.Name + ":rebase").
+		Disabled(current == "").
+		OnClick(func() { a.doRebase(rb.Name) })
+	sub.Separator()
+	sub.Item("Delete Remote Branch…").ID("remote:" + rb.Name + ":delete-remote").
+		Danger().Tooltip("Deletes '" + rb.Short + "' on '" + rb.Remote + "' itself").
+		OnClick(func() { a.openDeleteRemote(rb) })
+}
+
 func (a *App) remoteBranchItem(m *ui.Menu, rb git.RemoteBranch, current string) {
 	m.Submenu(rb.Name, func(sub *ui.Menu) {
-		sub.Item("Checkout").ID("remote:" + rb.Name + ":checkout").
-			Tooltip("Creates local branch '" + rb.Short + "' tracking " + rb.Name).
-			OnClick(func() { a.doCheckoutRemote(rb) })
-		sub.Item("New Branch from '" + rb.Name + "'…").
-			ID("remote:" + rb.Name + ":new").
-			OnClick(func() { a.openNewBranch(rb.Name) })
-		sub.Item("Compare with Current").ID("remote:" + rb.Name + ":compare").
-			OnClick(func() {
-				a.enterBranchCompare("refs/remotes/"+rb.Name, rb.Name, false)
-			})
-		sub.Item("Show Diff with Working Tree").
-			ID("remote:" + rb.Name + ":diff-worktree").
-			OnClick(func() {
-				a.enterBranchCompare("refs/remotes/"+rb.Name, rb.Name, true)
-			})
-		sub.Separator()
-		sub.Item(mergeLabel(rb.Name, current)).ID("remote:" + rb.Name + ":merge").
-			Disabled(current == "").
-			OnClick(func() { a.doMerge(rb.Name) })
-		sub.Item(rebaseLabel(rb.Name, current)).ID("remote:" + rb.Name + ":rebase").
-			Disabled(current == "").
-			OnClick(func() { a.doRebase(rb.Name) })
-		sub.Separator()
-		sub.Item("Delete Remote Branch…").ID("remote:" + rb.Name + ":delete-remote").
-			Danger().Tooltip("Deletes '" + rb.Short + "' on '" + rb.Remote + "' itself").
-			OnClick(func() { a.openDeleteRemote(rb) })
+		a.remoteBranchOps(sub, rb, current)
 	}).ID("remote:" + rb.Name)
 }
 

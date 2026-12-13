@@ -293,22 +293,52 @@ func (a *App) maybeAutoRefreshIndex() {
 
 // --- per-repo layout ---
 
+// storeRepoLayout records the current frame state under root.
+// switchRepo calls it before resetting, so the outgoing
+// repository's tabs/tool window survive the switch.
+func (a *App) storeRepoLayout(root string) {
+	if root == "" {
+		return
+	}
+	d := a.d5s()
+	if d.settings.RepoLayouts == nil {
+		d.settings.RepoLayouts = map[string]config.RepoLayout{}
+	}
+	leftTool := a.leftTool.Peek()
+	if leftTool == "" {
+		leftTool = "none"
+	}
+	branchesPane := "hide"
+	if a.branchesPane.Peek() {
+		branchesPane = "show"
+	}
+	d.settings.RepoLayouts[root] = config.RepoLayout{
+		Tab: a.leaf.Peek(), LeftSplit: a.leftSplit.Peek(),
+		RightPct: a.rightPct.Peek(), DetailPct: a.detailPct.Peek(),
+		SelectedCommit:   a.selected.Peek(),
+		LeftTool:         leftTool,
+		EditorTabs:       a.tabStates(),
+		ActiveTab:        a.activeTab.Peek(),
+		BranchesPane:     branchesPane,
+		BranchesWidth:    a.branchesW.Peek(),
+		CommitGroupByDir: a.commitGroupByDir.Peek(),
+	}
+	d.settings = d.settings.Normalized()
+	a.saveSettings()
+}
+
 // rememberRepoLayout stores the outgoing repo's layout and
-// restores the incoming repo's (tab = tree leaf, splits,
-// selection). Called from load() when the root changes.
+// restores the incoming repo's (tree leaf, splits, selection,
+// editor tabs, tool window). Called from load() when the root
+// changes; switchRepo stores before resetting, so the store
+// here only covers loads that bypass switchRepo.
 func (a *App) rememberRepoLayout(newRoot string) {
 	d := a.d5s()
 	if d.settings.RepoLayouts == nil {
 		d.settings.RepoLayouts = map[string]config.RepoLayout{}
 	}
 	if d.lastRepoRoot != "" && d.lastRepoRoot != newRoot {
-		d.settings.RepoLayouts[d.lastRepoRoot] = config.RepoLayout{
-			Tab: a.leaf.Peek(), LeftSplit: a.leftSplit.Peek(),
-			RightPct: a.rightPct.Peek(), DetailPct: a.detailPct.Peek(),
-			SelectedCommit: a.selected.Peek(),
-		}
-		d.settings = d.settings.Normalized()
-		a.saveSettings()
+		a.storeRepoLayout(d.lastRepoRoot)
 	}
 	if layout, ok := d.settings.RepoLayouts[newRoot]; ok && d.lastRepoRoot != newRoot {
 		if layout.LeftSplit > 0 {
@@ -326,6 +356,18 @@ func (a *App) rememberRepoLayout(newRoot string) {
 		if layout.SelectedCommit != "" {
 			a.pendingRestoreHash = layout.SelectedCommit
 			a.pendingRestoreRepo = newRoot
+		}
+		a.pendingTabs = layout.EditorTabs
+		if a.pendingTabs == nil {
+			a.pendingTabs = []config.EditorTabState{}
+		}
+		a.pendingActiveTab = layout.ActiveTab
+		a.pendingTabsRepo = newRoot
+		a.pendingLeftTool = layout.LeftTool
+		a.pendingBranchesPane = layout.BranchesPane
+		a.pendingCommitGroupDir = layout.CommitGroupByDir
+		if layout.BranchesWidth >= 150 && layout.BranchesWidth <= 420 {
+			a.branchesW.Set(layout.BranchesWidth)
 		}
 	}
 	d.lastRepoRoot = newRoot

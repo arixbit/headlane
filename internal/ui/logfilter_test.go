@@ -125,7 +125,7 @@ func TestLogToolbarFiltersRealRepo(t *testing.T) {
 }
 
 // A stash entry appears in the Log with its ref, selects into the
-// inspector, and its context menu is Apply/Pop/Drop — and Pop from
+// Changed Files, and its context menu is Apply/Pop/Drop — and Pop from
 // there actually pops.
 func TestStashEntryInLogAndPopFromMenu(t *testing.T) {
 	dir := makeBranchRepo(t)
@@ -149,7 +149,7 @@ func TestStashEntryInLogAndPopFromMenu(t *testing.T) {
 	if !tt.HasText("stash@{0}") {
 		t.Errorf("stash label missing; texts=%q", tt.Texts())
 	}
-	// Selecting it loads its files into the inspector.
+	// Selecting it loads its files into Changed Files.
 	a.selected.Set(stashRow.Hash)
 	tt.Frame()
 	found := false
@@ -159,7 +159,7 @@ func TestStashEntryInLogAndPopFromMenu(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("stash inspector files = %+v, want README.md", a.commitFiles)
+		t.Errorf("stash Changed Files = %+v, want README.md", a.commitFiles)
 	}
 
 	if err := tt.RightClick("log stash"); err != nil {

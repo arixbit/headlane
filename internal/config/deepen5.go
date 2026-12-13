@@ -49,6 +49,14 @@ type RepoLayout struct {
 	RightPct       float32 `json:"rightPct,omitempty"`
 	DetailPct      float32 `json:"detailPct,omitempty"`
 	SelectedCommit string  `json:"selectedCommit,omitempty"`
+	// Rebased-structure frame state, per repository (see
+	// WindowState for the field meanings).
+	LeftTool         string           `json:"leftTool,omitempty"`
+	EditorTabs       []EditorTabState `json:"editorTabs,omitempty"`
+	ActiveTab        string           `json:"activeTab,omitempty"`
+	BranchesPane     string           `json:"branchesPane,omitempty"`
+	BranchesWidth    float32          `json:"branchesWidth,omitempty"`
+	CommitGroupByDir bool             `json:"commitGroupByDir,omitempty"`
 }
 
 // Deepen5Settings is the persisted shape under "deepen5".
@@ -275,6 +283,13 @@ func (s Deepen5Settings) Normalized() Deepen5Settings {
 			layout.RightPct = clampPct(layout.RightPct)
 			layout.DetailPct = clampPct(layout.DetailPct)
 			layout.SelectedCommit = cleanCommitHash(layout.SelectedCommit)
+			layout.LeftTool = CleanLeftTool(layout.LeftTool)
+			layout.EditorTabs = CleanEditorTabs(layout.EditorTabs)
+			layout.ActiveTab = strings.TrimSpace(layout.ActiveTab)
+			if layout.BranchesPane != "show" && layout.BranchesPane != "hide" {
+				layout.BranchesPane = ""
+			}
+			layout.BranchesWidth = clampFloat(layout.BranchesWidth, 150, 420)
 			layouts[key] = layout
 			if len(layouts) == MaxRepoLayouts {
 				break

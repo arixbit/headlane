@@ -12,11 +12,11 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// The Commit panel's single-file diff, partial staging and
+// The Commit tool window's single-file diff, partial staging and
 // Rollback — IntelliJ's local-changes review loop. Selecting a
-// changed or unversioned file hosts its diff in the inspector
-// (where Compare with Local already lives; ✕ or selecting a Log
-// commit returns to the commit inspector). A partially staged file
+// changed or unversioned file opens its diff as a preview editor
+// tab replacing the Log view (double-click/Diff/⌘D pins it; the
+// Log tab stays in the strip). A partially staged file
 // has two diffs and the panel says which one is showing: Unstaged
 // is Index → Working Tree, Staged is HEAD → Index. Hunks stage,
 // unstage and discard individually; gutter line selection
@@ -62,28 +62,136 @@ func hasUnstaged(c git.Change) bool {
 
 func hasStaged(c git.Change) bool { return c.Staged() && !c.Conflicted() }
 
-// openWorkingDiff selects path for the inspector diff, defaulting
-// to the unstaged side when there is one (what review before
-// staging wants), else the staged side.
+// openWorkingDiff opens path's local diff as a pinned editor
+// tab, defaulting to the unstaged side when there is one (what
+// review before staging wants), else the staged side. The
+// single-click preview path is the wdSelected watch in View.
 func (a *App) openWorkingDiff(path string) {
 	c, ok := a.changeFor(path)
 	if !ok || a.repo == nil {
 		return
 	}
-	if hasUnstaged(c) || !hasStaged(c) {
-		a.wdKind.Set(int(git.WorkingUnstaged))
-	} else {
-		a.wdKind.Set(int(git.WorkingStaged))
+	kind := int(git.WorkingUnstaged)
+	if !hasUnstaged(c) && hasStaged(c) {
+		kind = int(git.WorkingStaged)
 	}
-	if a.wdSelected.Peek() != path {
-		a.wdSelected.Set(path) // the Watch loads it
-	} else {
-		a.loadWorkingDiff()
+	a.openEditorTab(editorTab{kind: tabWorkingDiff, path: path, wdKind: kind})
+}
+
+// showSelectedDiff is the Commit toolbar's Diff button and ⌘D:
+// the selected changed file's diff, pinned; with no selection,
+// the first change. On the Log tab it pins the selected commit
+// file's diff instead.
+func (a *App) showSelectedDiff() {
+	if a.activeTab.Peek() == "log" && a.selectedFile.Peek() != "" {
+		a.openCommitDiff(a.selected.Peek(), a.selectedFile.Peek(), false)
+		return
+	}
+	if path := a.wdSelected.Peek(); path != "" &&
+		!strings.HasPrefix(path, "cl:") && !strings.HasPrefix(path, "dir:") {
+		a.openWorkingDiff(path)
+		return
+	}
+	if tracked := a.tracked.Peek(); len(tracked) > 0 {
+		a.openWorkingDiff(tracked[0].Path)
+		return
+	}
+	if untracked := a.untracked.Peek(); len(untracked) > 0 {
+		a.openWorkingDiff(untracked[0].Path)
 	}
 }
 
+// addUnversioned is the Commit toolbar's Add: stage the
+// selected unversioned files, or all of them when none are
+// selected. Staging is reversible (uncheck), so no confirm.
+func (a *App) addUnversioned() {
+	if a.busy.Peek() || a.repo == nil {
+		return
+	}
+	var targets []git.Change
+	selected := a.wdMany.PeekKeys()
+	for _, c := range a.untracked.Peek() {
+		if len(selected) == 0 || slices.Contains(selected, c.Path) {
+			targets = append(targets, c)
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	repo := a.repo
+	a.runOp("Adding to VCS", writeTimeout, func(ctx context.Context) (opResult, error) {
+		for _, c := range targets {
+			if err := repo.Stage(ctx, c); err != nil {
+				return opResult{statusOnly: true}, err
+			}
+		}
+		return opResult{statusOnly: true,
+			status: fmt.Sprintf("Added %d file(s) to VCS", len(targets))}, nil
+	})
+}
+
+// commitGroupMenu is the Commit toolbar's Group by menu.
+func (a *App) commitGroupMenu(m *ui.Menu) {
+	m.Item("Changelist").ID("group-changelist").
+		Checked(!a.commitGroupByDir.Peek()).
+		OnClick(func() {
+			a.commitGroupByDir.Set(false)
+			a.rebuildChangeRows()
+			a.scheduleWindowSave()
+		})
+	m.Item("Directory").ID("group-directory").
+		Checked(a.commitGroupByDir.Peek()).
+		OnClick(func() {
+			a.commitGroupByDir.Set(true)
+			a.rebuildChangeRows()
+			a.scheduleWindowSave()
+		})
+}
+
+// commitMoreMenu is the Commit toolbar's overflow: the stash /
+// shelve / changelist actions IntelliJ keeps off the main
+// toolbar row (also in the Git menu).
+func (a *App) commitMoreMenu(m *ui.Menu) {
+	busy := a.busy.Peek() || !a.opened.Peek()
+	changes := len(a.tracked.Peek()) + len(a.untracked.Peek())
+	ok, _ := a.stashState()
+	m.Item("Stash Changes…").ID("stash-open").
+		Disabled(busy || (!ok && changes == 0) ||
+			a.opState.Peek() != "" || a.conflictCount() > 0).
+		OnClick(a.openStash)
+	m.Item("Unstash Changes…").ID("unstash-open").Disabled(busy).
+		OnClick(a.openUnstash)
+	m.Separator()
+	m.Item("Shelve Changes…").ID("shelve-open").
+		Disabled(busy || changes == 0 ||
+			a.opState.Peek() != "" || a.conflictCount() > 0).
+		OnClick(func() {
+			a.openShelve(slices.Concat(a.tracked.Peek(), a.untracked.Peek()))
+		})
+	m.Item("Unshelve Changes…").ID("unshelve-open").Disabled(busy).
+		OnClick(a.openUnshelve)
+	m.Separator()
+	m.Item("New Changelist…").ID("cl-new").Disabled(busy).
+		OnClick(a.openNewChangelist)
+}
+
+// closeWorkingDiff closes the working-diff tab (returning to
+// the previous tab); clearWorkingDiff only clears the panel
+// state behind it.
 func (a *App) closeWorkingDiff() {
+	if path := a.wdSelected.Peek(); path != "" {
+		if _, ok := a.tabByID("wd:" + path); ok {
+			a.closeEditorTab("wd:" + path)
+			return
+		}
+	}
+	a.clearWorkingDiff()
+}
+
+func (a *App) clearWorkingDiff() {
+	a.suppressTabOpen++
 	a.wdSelected.Set("")
+	a.suppressTabOpen--
 	a.wdHunks.Set(nil)
 	a.wdNote.Set("")
 	a.clearLineSelection()
@@ -573,15 +681,15 @@ func (a *App) doRollback() {
 	})
 }
 
-// workingDiffPanel is the inspector while a local change is
+// workingDiffPanel is the local-changes diff editor tab while a change is
 // selected: side toggle, hunk actions, line-selection action, and
 // the diff itself.
 func (a *App) workingDiffPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background),
-		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+		s.BorderColor(s.Palette.Border), s.BorderWidth(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(func() string { return a.wdSelected.Get() }).
+			ui.Text(func() string { return a.wdSelected.Get() + " — HEAD vs Working Tree" }).
 				Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1), s.Shrink(1), s.MinWidth(0))
 			ui.Button(a.L("Unstaged")).Key("wd-unstaged").Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).Label("Unstaged diff, Index to Working Tree").
 				Disabled(func() bool {
