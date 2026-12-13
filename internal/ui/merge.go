@@ -384,6 +384,10 @@ func (a *App) conflictsDialog() {
 					ui.Button("Accept Theirs").Key("accept-theirs-" + c.Path).
 						Label("Accept Theirs " + c.Path).
 						OnClick(func() { a.askAcceptSide(c.Path, git.SideTheirs) })
+					ui.Button("External Merge").Key("ext-merge-" + c.Path).
+						Label("External merge tool " + c.Path).
+						Disabled(func() bool { return a.busy.Get() }).
+						OnClick(func() { a.doExternalMerge(c.Path) })
 					ui.PrimaryButton("Merge…").Key("merge-" + c.Path).
 						Label("Merge " + c.Path).
 						OnClick(func() { a.openMerge(c.Path) })

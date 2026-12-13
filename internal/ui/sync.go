@@ -188,6 +188,10 @@ func (a *App) confirmPush(force bool) {
 	if a.busy.Peek() || a.repo == nil || !a.pushTargetValid() {
 		return
 	}
+	if force && a.protectedBlocked(strings.TrimSpace(a.pushBranch.Peek())) {
+		a.errMsg.Set(a.protectedBlockNote(strings.TrimSpace(a.pushBranch.Peek())))
+		return
+	}
 	target := git.PushTarget{
 		Remote:         a.pushRemote.Peek(),
 		Branch:         strings.TrimSpace(a.pushBranch.Peek()),
@@ -446,6 +450,12 @@ func (a *App) syncDialogs() {
 			ui.Radio(a.updateMethod, string(git.UpdateRebase),
 				"Rebase the current branch on top of the incoming changes").
 				Label("Update by rebase")
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button("Check Incoming (no fetch)").Key("update-incoming").
+				Label("Check incoming without fetching").
+				OnClick(func() { a.updateOpen.Set(false); a.openIncoming() })
+			ui.Text(a.d4s().incomingLabel).Style(s.FontSize(11), muted, oneLine)
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").Key("update-cancel").

@@ -735,6 +735,8 @@ type App struct {
 	d3Rows      *ui.Signal[[]d3Row]
 	renameUnset *ui.Signal[bool]
 
+	d4 *d4State // deepen batch 4 (deepen4.go), lazily built
+
 	winW, winH         int // remembered window size, 0 = default
 	winSaveTimer       *time.Timer
 	pendingRestoreHash string // selected commit to restore on load
@@ -2079,6 +2081,7 @@ func (a *App) View() {
 		a.lastGapsDialogs()
 		a.deepen2Dialogs()
 		a.deepen3OpsDialogs()
+		a.deepen4Dialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.

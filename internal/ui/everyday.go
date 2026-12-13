@@ -670,6 +670,10 @@ func (a *App) openExternalDiff(surface diffSurface) {
 		return
 	}
 	command := strings.TrimSpace(a.settings.ExternalDiffCommand)
+	if rule, ok := a.toolRuleFor(a.contentOf(surface).path); ok &&
+		strings.TrimSpace(rule.DiffCommand) != "" {
+		command = strings.TrimSpace(rule.DiffCommand)
+	}
 	if command == "" {
 		a.errMsg.Set("No external diff tool configured — set one in " +
 			"Settings (External diff command, e.g. \"code --diff {local} {remote}\").")

@@ -228,10 +228,10 @@ Early. What exists today:
 This is not Rebased parity. A full feature-by-feature audit against
 Rebased 1.1.13 / IntelliJ Git lives in
 [docs/parity-audit.md](docs/parity-audit.md): of 117 applicable items,
-91 are implemented (headless-tested, Mac-unverified), 23 are shallow
+97 are implemented (headless-tested, Mac-unverified), 17 are shallow
 (changelists, shelve, LFS, three-pane
-compare, folder compare, presentation settings, extract-from-HEAD,
-Local History, i18n, packaging and cross-platform among them), and
+compare, presentation settings, Local History, i18n, packaging
+and cross-platform among them), and
 3 are missing: multi-repository window (deliberate — the
 single-repository state model stays), Mac real-device UI
 verification, and real-user hardening. (The denominator

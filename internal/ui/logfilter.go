@@ -143,9 +143,26 @@ func (a *App) runFilterSearch() {
 		}
 		a.filterResults.Set(git.SpliceStashes(results, stashes))
 	}
+	indexOptIn := a.d4s().settings.LogIndexOptIn
 	run := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 		defer cancel()
+		// Opt-in inverted index: only for plain text search with
+		// no other filters (the index covers subject/body/author
+		// whole tokens); stale/missing index falls back to the
+		// full-history walk, never to wrong results.
+		if indexOptIn && query.Text != "" && !query.Regex &&
+			query.Branch == "" && query.Author == "" && query.Range == "" &&
+			query.Path == "" && query.Since.IsZero() {
+			if indexed, used, ierr := repo.SearchLogIndexed(ctx, query.Text, 500); ierr == nil && used {
+				if a.post != nil {
+					a.post(func() { apply(indexed, nil) })
+				} else {
+					apply(indexed, nil)
+				}
+				return
+			}
+		}
 		results, err := repo.SearchLog(ctx, query)
 		if a.post != nil {
 			a.post(func() { apply(results, err) })

@@ -147,10 +147,22 @@ func (a *App) rebaseSteps() []git.RebaseStep {
 // state, plus the range facts (merges, dirty tree) that refuse.
 func (a *App) rebaseState() (bool, string) {
 	rng := a.rebaseRange
+	if a.protectedBlocked(a.currentBranch()) {
+		return false, a.protectedBlockNote(a.currentBranch())
+	}
 	if len(rng.Merges) > 0 {
-		return false, fmt.Sprintf(
-			"The range contains merge commit %s — interactive rebase here refuses merges rather than flattening them silently; rebase from a commit after the merge.",
-			shortHash(rng.Merges[0]))
+		// --rebase-merges path: merge commits must stay Pick;
+		// squash/fixup/edit/autosquash/update-refs are refused
+		// by the engine with the reason.
+		for _, step := range a.rebaseSteps() {
+			switch step.Action {
+			case git.RebaseSquash, git.RebaseFixup, git.RebaseEdit:
+				return false, "With merge commits in the range (--rebase-merges), only Pick/Drop/Reword are supported — squash/fixup/edit would flatten or break the merge topology."
+			}
+		}
+		if a.rebaseAutosquash.Get() || a.rebaseUpdateRefs.Get() {
+			return false, "Autosquash and update-refs are not supported with merge commits in the range — turn them off."
+		}
 	}
 	if rng.DirtyTracked > 0 {
 		return false, fmt.Sprintf(
@@ -165,8 +177,15 @@ func (a *App) rebaseState() (bool, string) {
 	for _, c := range rng.Commits {
 		hashes = append(hashes, c.Hash)
 	}
-	if err := git.ValidateRebasePlan(a.rebaseSteps(), hashes, rng.Merges); err != nil {
+	merges := rng.Merges
+	if len(merges) > 0 {
+		merges = nil // --rebase-merges path validates in the engine
+	}
+	if err := git.ValidateRebasePlan(a.rebaseSteps(), hashes, merges); err != nil {
 		return false, err.Error()
+	}
+	if len(rng.Merges) > 0 {
+		return true, "Merge commits in range: --rebase-merges keeps the topology (Pick/Drop/Reword only); Abort restores the original HEAD."
 	}
 	return true, "Rewrites the commits above; Abort restores the original HEAD."
 }
@@ -211,8 +230,15 @@ func (a *App) doInteractiveRebase() {
 	}
 	a.rebaseOpen.Set(false)
 	repo := a.repo
+	hasMerges := len(a.rebaseRange.Merges) > 0
 	a.runOp("Interactive rebase", writeTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.InteractiveRebase(ctx, plan); err != nil {
+		var err error
+		if hasMerges {
+			err = repo.InteractiveRebaseMerges(ctx, plan)
+		} else {
+			err = repo.InteractiveRebase(ctx, plan)
+		}
+		if err != nil {
 			return opResult{}, err
 		}
 		// An Edit stop returns success with the rebase still in

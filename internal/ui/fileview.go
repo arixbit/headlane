@@ -126,8 +126,12 @@ func (a *App) loadFileView() {
 		var res fvResult
 		switch mode {
 		case fvBlame:
-			res.lines, res.err = repo.Blame(ctx, rev, path,
-				git.BlameOptions{IgnoreWhitespace: ignoreWS})
+			res.lines, res.err = repo.BlameWithOptions(ctx, rev, path,
+				git.BlameDisplayOptions{
+					IgnoreWhitespace: ignoreWS,
+					DetectMoves:      a.d4s().blameMoves.Peek(),
+					DetectCopies:     a.d4s().blameCopies.Peek(),
+				})
 			if res.err == nil {
 				var b strings.Builder
 				for _, l := range res.lines {
@@ -450,8 +454,21 @@ func (a *App) annotationLabel(l git.BlameLine) string {
 			return ""
 		}
 	}
-	return fmt.Sprintf("%s %s %s", l.Author,
-		l.Date.Local().Format("2006-01-02"), l.Short())
+	d := a.d4s()
+	var parts []string
+	if d.blameAuthor.Peek() {
+		parts = append(parts, l.Author)
+	}
+	if d.blameDate.Peek() {
+		parts = append(parts, l.Date.Local().Format("2006-01-02"))
+	}
+	if d.blameHash.Peek() {
+		parts = append(parts, l.Short())
+	}
+	if len(parts) == 0 {
+		return l.Short()
+	}
+	return strings.Join(parts, " ")
 }
 
 // ageColor shades an annotation by commit age, newest strongest —

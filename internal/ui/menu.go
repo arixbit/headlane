@@ -108,6 +108,7 @@ func (a *App) Menu() *mygo.Menu {
 					a.recordedRoot = ""
 					if file := settingsFile(); file != "" {
 						_ = a.settings.SaveTo(file)
+						a.saveDeepen4()
 					}
 					a.notifyMenu()
 				}))
@@ -391,6 +392,9 @@ func (a *App) menuDialogs() {
 			{"Apply Patch…", opened, a.openApplyPatch},
 			{tr(a.settings.Language, "Compare Folders…"), func() bool { return !a.busy.Get() }, a.openFolderCompare},
 			{tr(a.settings.Language, "Local History…"), opened, a.openLocalHistory},
+			{"Incoming Changes…", opened, a.openIncoming},
+			{"Apply Chunk from Commit…", opened, func() { a.openChunkDialog("", "") }},
+			{"Edit Staged Version…", opened, func() { a.openStagedEdit("") }},
 			{"Open…", func() bool { return !a.busy.Get() }, a.openOpenDialog},
 			{"Clone…", func() bool { return !a.busy.Get() }, a.openCloneDialog},
 		}

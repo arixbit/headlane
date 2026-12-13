@@ -81,6 +81,7 @@ func (a *App) loadSettings() {
 	default:
 		a.diffWS.Set("Show")
 	}
+	a.loadDeepen4()
 	a.diffWrap.Set(a.settings.DiffWrap)
 	a.diffExpand.Set(a.settings.DiffExpandAll)
 	a.applyDiffOptions(false)
@@ -98,6 +99,9 @@ func (a *App) saveSettings() bool {
 		a.errMsg.Set("Saving settings: " + err.Error())
 		return false
 	}
+	// Deepen4 block lives under its own key; write it after
+	// Settings so neither save clobbers the other.
+	a.saveDeepen4()
 	return true
 }
 
@@ -170,6 +174,7 @@ func (a *App) confirmSettings() {
 	a.settings.ExternalEditorCommand = strings.TrimSpace(a.settingsExtEditor.Peek())
 	a.settings.CommitGraphOptIn = a.settingsGraphOptIn.Peek()
 	a.applyDeepen3(draft)
+	a.collectDeepen4()
 	a.readPresentationSignals()
 	a.updateMethod.Set(a.settings.UpdateMethod)
 	if a.saveSettings() {
@@ -242,6 +247,7 @@ func (a *App) settingsDialogs() {
 					L("Maintain commit-graph after fetches (off = never write .git/objects silently)")).
 					Label("Maintain commit-graph after fetches")
 				a.presentationSettingsSection()
+				a.deepen4SettingsSection()
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(a.lt("Commit identity:")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 					ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)

@@ -383,3 +383,23 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   callback — documented in merge.go). Still 浅 incl. credentials
   (no Keychain browsing/password entry by design), Settings
   completeness, i18n bodies, packaging signing, cross-platform.
+
+- Deepen-shallow batch 4 (audit 97 有*/17 浅/3 没有) is done:
+  git/deepen4_apply.go (CommitFileHunks/ApplyCommitChunk apply+
+  append, staged-side edit via hash-object+update-index,
+  CheckIncoming ls-remote without fetch, ResetToRemote with
+  stash-first, InteractiveRebaseMerges --rebase-merges),
+  git/deepen4_tools.go (per-type tool rules, external merge,
+  BlameWithOptions), git/deepen4_index.go (opt-in inverted
+  Log search index, refs-fingerprint invalidation, whole-token),
+  config/deepen4.go (deepen4 settings block — saveSettings
+  writes it AFTER Settings.SaveTo or it is dropped; every other
+  SaveTo site also calls saveDeepen4), ui/deepen4.go dialogs +
+  Settings section. Protected branches gain Warn/Block mode
+  (block guards force push/hard reset/delete/rebase/reset).
+  Dialog widths persist via −/+ (MyGo has no dialog resize
+  callback). Still 浅: changelist/shelve model, three-pane
+  read-only panes, Log index whole-token/opt-in, large-repo,
+  Local History scope, LFS migrate, packaging signing,
+  cross-platform GUI, merge scroll sync, credentials keychain,
+  Settings/i18n/presentation completeness, state persistence.

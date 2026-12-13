@@ -145,6 +145,10 @@ func (a *App) openDeleteRemote(rb git.RemoteBranch) {
 
 func (a *App) doDeleteRemote() {
 	rb := a.deleteRemoteTarget
+	if a.protectedBlocked(rb.Short) {
+		a.errMsg.Set(a.protectedBlockNote(rb.Short))
+		return
+	}
 	repo := a.repo
 	a.runOp("Deleting "+rb.Name+" on "+rb.Remote, remoteTimeout,
 		func(ctx context.Context) (opResult, error) {

@@ -282,7 +282,7 @@ func TestInteractiveRebaseConflictBannerAbort(t *testing.T) {
 	}
 }
 
-func TestInteractiveRebaseMergeRangeRefusedInDialog(t *testing.T) {
+func TestInteractiveRebaseMergeRangeAllowedInDialog(t *testing.T) {
 	dir := makeRebaseRepo(t)
 	runGit(t, dir, "switch", "-c", "feature", "HEAD~2")
 	writeFile(t, dir, "f.txt", "f\n")
@@ -295,12 +295,10 @@ func TestInteractiveRebaseMergeRangeRefusedInDialog(t *testing.T) {
 	base := a.commits.Peek()[len(a.commits.Peek())-1]
 	a.openInteractiveRebase(base, false)
 	tt.Frame()
-	if !tt.HasText("refuses merges rather than flattening") {
-		t.Errorf("merge refusal missing; texts=%q", tt.Texts())
+	if !tt.HasText("--rebase-merges keeps the topology") {
+		t.Errorf("rebase-merges note missing; texts=%q", tt.Texts())
 	}
-	_ = tt.Click("Start Rebasing")
-	tt.Frame()
-	if !a.rebaseOpen.Peek() {
-		t.Error("Start should be disabled with a merge in range")
+	if ok, reason := a.rebaseState(); !ok {
+		t.Errorf("merge range should be allowed now: %s", reason)
 	}
 }

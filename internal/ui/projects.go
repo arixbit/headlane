@@ -84,6 +84,7 @@ func (a *App) recordRecent(root string) {
 		// repository that opened fine; Settings save reports
 		// its own failures when the user edits settings.
 		_ = a.settings.SaveTo(path)
+		a.saveDeepen4()
 	}
 }
 
@@ -98,6 +99,7 @@ func (a *App) removeRecent(path string) {
 		if err := a.settings.SaveTo(file); err != nil {
 			a.errMsg.Set("Saving settings: " + err.Error())
 		}
+		a.saveDeepen4()
 	}
 	a.notifyMenu()
 }

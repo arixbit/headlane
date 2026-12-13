@@ -363,6 +363,10 @@ func (a *App) openReset(c git.Commit) {
 func (a *App) doReset() {
 	c := a.resetTarget
 	mode := git.ResetMode(a.resetMode.Peek())
+	if mode == git.ResetHard && a.protectedBlocked(a.currentBranch()) {
+		a.errMsg.Set(a.protectedBlockNote(a.currentBranch()))
+		return
+	}
 	a.resetOpen.Set(false)
 	repo := a.repo
 	a.runOp("Resetting to "+c.Short, writeTimeout, func(ctx context.Context) (opResult, error) {

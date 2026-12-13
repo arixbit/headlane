@@ -390,6 +390,10 @@ func (a *App) openDelete(name string, force bool) {
 // never a silent -D.
 func (a *App) doDelete() {
 	name, force := a.deleteName, a.deleteForce
+	if a.protectedBlocked(name) {
+		a.errMsg.Set(a.protectedBlockNote(name))
+		return
+	}
 	repo := a.repo
 	a.runOp("Deleting branch "+name, writeTimeout, func(ctx context.Context) (opResult, error) {
 		err := repo.DeleteBranch(ctx, name, force)

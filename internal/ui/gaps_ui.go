@@ -714,6 +714,7 @@ func (a *App) SaveWindowState() {
 	a.settings.Window = ws
 	if file := settingsFile(); file != "" {
 		_ = a.settings.SaveTo(file)
+		a.saveDeepen4()
 	}
 }
 
