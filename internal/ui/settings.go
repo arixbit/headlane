@@ -83,7 +83,9 @@ func (a *App) loadSettings() {
 	}
 	a.loadDeepen4()
 	a.loadDeepen5()
-	a.diffWrap.Set(a.settings.DiffWrap)
+	if a.settings.DiffWrapSet {
+		a.diffWrap.Set(a.settings.DiffWrap)
+	} // else keep the soft-wrap default
 	a.diffExpand.Set(a.settings.DiffExpandAll)
 	a.applyDiffOptions(false)
 }

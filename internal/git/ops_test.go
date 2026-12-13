@@ -21,6 +21,12 @@ func initRepo(t *testing.T) string {
 	runGit(t, dir, "init", "-b", "main")
 	runGit(t, dir, "config", "user.name", "alice")
 	runGit(t, dir, "config", "user.email", "alice@example.com")
+	// No background gc/maintenance: a detached `git gc --auto`
+	// writing .git/objects races t.TempDir's RemoveAll on macOS
+	// ("directory not empty" cleaning the temp .git, seen in
+	// TestStatusTreeManyFiles with 2,000 loose objects).
+	runGit(t, dir, "config", "gc.auto", "0")
+	runGit(t, dir, "config", "maintenance.auto", "false")
 	return dir
 }
 

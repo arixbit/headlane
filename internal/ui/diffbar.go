@@ -133,6 +133,7 @@ func (a *App) applyDiffOptions(persist bool) {
 			a.settings.DiffWhitespace = ""
 		}
 		a.settings.DiffWrap = a.diffWrap.Peek()
+		a.settings.DiffWrapSet = true
 		a.settings.DiffExpandAll = a.diffExpand.Peek()
 		a.saveSettings()
 	}
@@ -339,25 +340,25 @@ func (a *App) saveWorkingEdit() {
 // diffOptionsBar is the shared toolbar row above a diff.
 func (a *App) diffOptionsBar(surface diffSurface) {
 	key := fmt.Sprintf("diffbar-%d-", surface)
-	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 8), s.Gap(4), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 8), s.Gap(4), s.Align(s.Center), barWrap,
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Button(func() string {
 			if a.diffSplit.Get() {
 				return "Side-by-side"
 			}
 			return "Unified"
-		}).Key(key + "layout").Label("Toggle side-by-side diff").
+		}).Key(key+"layout").Label("Toggle side-by-side diff").Style(shrinky, s.Padding(0, 6)).
 			OnClick(func() {
 				a.diffSplit.Set(!a.diffSplit.Peek())
 				a.applyDiffOptions(true)
 			})
 		ui.Select(a.diffInline, []string{"Word", "Char", "None"}).
-			Label("Intra-line highlight")
+			Label("Intra-line highlight").Style(s.Basis(110), s.Shrink(1), s.MinWidth(72))
 		ui.Select(a.diffWS, []string{"Show", "IgnoreAll", "IgnoreBlank"}).
-			Label("Whitespace mode")
-		ui.Checkbox(a.diffWrap, "Wrap").Label("Soft wrap")
-		ui.Checkbox(a.diffExpand, "All context").Label("Expand unchanged regions")
-		ui.Box().Style(s.Grow(1))
+			Label("Whitespace mode").Style(s.Basis(110), s.Shrink(1), s.MinWidth(72))
+		ui.Checkbox(a.diffWrap, "Wrap").Label("Soft wrap").Style(s.Shrink(0))
+		ui.Checkbox(a.diffExpand, "All context").Label("Expand unchanged regions").Style(s.Shrink(0))
+		ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
 		ui.Text(func() string {
 			_ = a.diffRev.Get()
 			state := a.diffState(surface)
@@ -367,13 +368,13 @@ func (a *App) diffOptionsBar(surface diffSurface) {
 			}
 			cur, _ := state.CurrentHunk()
 			return fmt.Sprintf("change %d of %d", cur+1, len(hunks))
-		}).Style(s.FontSize(11), muted, oneLine)
-		ui.Button(a.L("↑ Change")).Key(key + "prev").Label("Previous change (Shift+F7)").
+		}).Style(s.FontSize(11), muted, oneLine, shrinky)
+		ui.Button(a.L("↑ Change")).Key(key+"prev").Label("Previous change (Shift+F7)").Style(shrinky, s.Padding(0, 6)).
 			OnClick(func() { a.gotoChange(surface, -1) })
-		ui.Button(a.L("↓ Change")).Key(key + "next").Label("Next change (F7)").
+		ui.Button(a.L("↓ Change")).Key(key+"next").Label("Next change (F7)").Style(shrinky, s.Padding(0, 6)).
 			OnClick(func() { a.gotoChange(surface, 1) })
-		ui.Button(a.L("External")).Key(key + "external").
-			Label("Open in external diff tool").
+		ui.Button(a.L("External")).Key(key+"external").
+			Label("Open in external diff tool").Style(shrinky, s.Padding(0, 6)).
 			OnClick(func() { a.openExternalDiff(surface) })
 		if surface == surfWorking {
 			ui.Show(func() bool {
@@ -450,12 +451,12 @@ func imageLabel(side string, info git.ImageInfo, has bool) string {
 
 func (a *App) imageDiffPanel(surface diffSurface) {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(8), s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), barWrap).Children(func() {
 			ui.Select(a.diffImgMode, []string{"Side by side", "Swipe", "Onion"}).
-				Label("Image diff mode")
+				Label("Image diff mode").Style(s.Basis(130), s.Shrink(1), s.MinWidth(84))
 			ui.Show(func() bool { return a.diffImgMode.Get() != "Side by side" }, func() {
 				ui.Slider(a.diffBlend, 0, 100).Label("Image blend").
-					Style(s.Width(160))
+					Style(s.Basis(160), s.Shrink(1), s.MinWidth(80))
 			})
 			ui.Text(func() string {
 				_ = a.diffRev.Get()
@@ -465,7 +466,7 @@ func (a *App) imageDiffPanel(surface diffSurface) {
 				}
 				return imageLabel("Old", img.oldInfo, img.hasOld) + "  ·  " +
 					imageLabel("New", img.newInfo, img.hasNew)
-			}).Style(s.FontSize(11), muted, oneLine)
+			}).Style(s.FontSize(11), muted, oneLine, shrinky)
 		})
 		ui.Show(func() bool { return a.diffImgMode.Get() == "Side by side" }, func() {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {

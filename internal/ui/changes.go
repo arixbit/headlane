@@ -579,7 +579,7 @@ func (a *App) doRollback() {
 func (a *App) workingDiffPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background),
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string { return a.wdSelected.Get() }).
 				Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1), s.Shrink(1), s.MinWidth(0))
@@ -640,7 +640,7 @@ func (a *App) workingDiffPanel() {
 					})
 				})
 			}).RowHeight(26).Label("Hunks").Style(s.Height(104), s.Width(s.Fill))
-			ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
 				ui.Text(func() string {
 					sel := a.wdSelection.Get()
 					if sel.Empty() {
@@ -648,8 +648,8 @@ func (a *App) workingDiffPanel() {
 					}
 					return "Selected " + selectionSummary(sel) +
 						" · global lines, can span hunks"
-				}).Style(s.FontSize(11), muted, oneLine, s.Grow(1))
-				ui.Button(a.L("Clear")).Key("wd-clear-lines").
+				}).Style(s.FontSize(11), muted, oneLine, s.Grow(1), shrinky)
+				ui.Button(a.L("Clear")).Key("wd-clear-lines").Style(shrinky).
 					Label("Clear line selection").
 					Disabled(func() bool {
 						return a.busy.Get() || a.wdSelection.Get().Empty()

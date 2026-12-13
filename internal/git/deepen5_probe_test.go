@@ -125,7 +125,10 @@ func TestStatusTreeManyFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watcher.Close()
+	// Registered after t.TempDir's cleanup, so (LIFO) the
+	// watcher closes before RemoveAll runs — no kqueue fds on
+	// the tree during cleanup on macOS.
+	t.Cleanup(func() { _ = watcher.Close() })
 	if watcher.Truncated() {
 		t.Errorf("watcher truncated at %d dirs, want full coverage", dirs)
 	}

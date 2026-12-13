@@ -1519,7 +1519,7 @@ func (a *App) doBisectReset() {
 // checked-out commit, and Reset Bisect always reachable.
 func (a *App) bisectBanner() {
 	ui.Show(func() bool { return a.bisectState.Get().Active }, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8),
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), barWrap,
 			s.Align(s.Center), s.Background(s.Palette.Surface),
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).
 			Children(func() {

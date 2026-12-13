@@ -323,11 +323,11 @@ func (a *App) loadCRLF(ctx context.Context, repo *git.Repo) {
 // Fix… entry IntelliJ puts beside its line-ending warning.
 func (a *App) crlfBanner() {
 	ui.Show(func() bool { return len(a.crlfReport.Get().Files) > 0 }, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(8), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(8), s.Align(s.Center), barWrap,
 			s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border),
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string { return crlfBannerText(a.crlfReport.Get()) }).
-				Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Grow(1))
+				Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Grow(1), shrinky)
 			ui.Button(a.L("Fix…")).Key("crlf-fix").Label("Fix line endings by renormalizing").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(func() { a.crlfFixOpen.Set(true) })

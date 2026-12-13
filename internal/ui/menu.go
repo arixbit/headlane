@@ -316,9 +316,9 @@ func (a *App) commitDialog() {
 		ui.TextArea(a.msg).Placeholder("Commit message").
 			Label("Commit message (dialog)").
 			Style(s.Height(96), s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
 			ui.Text(func() string { _, reason := a.commitState(); return reason }).
-				Style(s.FontSize(11), muted, oneLine, s.Grow(1))
+				Style(s.FontSize(11), muted, oneLine, s.Grow(1), shrinky)
 			ui.Button(a.L("Cancel")).Key("commit-dialog-cancel").
 				OnClick(func() { a.commitOpen.Set(false) })
 			ui.Button(a.L("Commit and Push…")).Key("commit-dialog-push").

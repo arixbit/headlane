@@ -142,7 +142,12 @@ type Settings struct {
 	DiffInline     string `json:"diffInline,omitempty"`
 	DiffWhitespace string `json:"diffWhitespace,omitempty"`
 	DiffWrap       bool   `json:"diffWrap,omitempty"`
-	DiffExpandAll  bool   `json:"diffExpandAll,omitempty"`
+	// DiffWrapSet distinguishes "user turned wrap off" from
+	// "never chosen": soft wrap defaults ON (long lines in a
+	// side-by-side pane otherwise run off the inspector), so a
+	// bare false cannot mean both.
+	DiffWrapSet   bool `json:"diffWrapSet,omitempty"`
+	DiffExpandAll bool `json:"diffExpandAll,omitempty"`
 	// ExternalDiffCommand is the user's external diff tool
 	// command (e.g. "code --diff {local} {remote}"), "" when
 	// none is configured. It is the user's own command, run
@@ -477,6 +482,7 @@ func (s Settings) Normalized() Settings {
 		DiffInline:        inline,
 		DiffWhitespace:    whitespace,
 		DiffWrap:          s.DiffWrap,
+		DiffWrapSet:       s.DiffWrapSet,
 		DiffExpandAll:     s.DiffExpandAll,
 		// Trimmed only: the command's inner spacing and quoting
 		// are the user's, parsed by git.SplitDiffCommand.

@@ -273,6 +273,7 @@ func TestSymlinkedDirNotFollowed(t *testing.T) {
 		t.Skipf("symlink: %v", err)
 	}
 	_, c := start(t, root, nil)
+	settle(c) // drain any startup/coalesced events (macOS kqueue)
 
 	write(t, filepath.Join(outside, "file.txt"), "y")
 	write(t, filepath.Join(outside, "new.txt"), "y")

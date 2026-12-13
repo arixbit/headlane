@@ -46,7 +46,7 @@ func (a *App) branchesMenu(m *ui.Menu) {
 
 	m.Item("Search branches").ID("branch-search").Content(func(ui.MenuItemContent) {
 		ui.SearchField(a.branchQuery).Placeholder("Search branches").
-			Label("Search branches").Style(s.Width(360))
+			Label("Search branches").Style(s.Basis(360), s.Shrink(1), s.MinWidth(160))
 	})
 	m.Item("+ New Branch…").ID("branch-new").OnClick(func() { a.openNewBranch("") })
 	m.Separator()
@@ -463,7 +463,7 @@ func (a *App) doContinueOperation() {
 // the conflicts, and offers Continue (once resolved) and Abort.
 func (a *App) operationBanner() {
 	ui.Show(func() bool { return a.opState.Get() != "" }, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), barWrap,
 			s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border),
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string {

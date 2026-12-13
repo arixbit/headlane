@@ -428,9 +428,9 @@ func (a *App) conflictsDialog() {
 func (a *App) mergeEditorDialog() {
 	ui.Dialog(a.mergeOpen, func(panel ui.Element) {
 		panel.Style(s.Width(1240), s.Height(760))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
 			ui.Text(func() string { return "Merge: " + a.mergeDetail.Path }).
-				Style(s.FontSize(14), s.FontWeight(s.Bold), oneLine, s.Grow(1))
+				Style(s.FontSize(14), s.FontWeight(s.Bold), oneLine, s.Grow(1), shrinky)
 			ui.Text(func() string {
 				_ = a.mergeCenter.Version() // follow center edits
 				_ = a.mergeRev.Get()
@@ -448,8 +448,8 @@ func (a *App) mergeEditorDialog() {
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent), oneLine)
 		})
 		ui.Show(func() bool { _ = a.mergeRev.Get(); return a.mergeDetail.Editable() }, func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button(a.L("↑ Previous Conflict")).Key("merge-prev").
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
+				ui.Button(a.L("↑ Previous Conflict")).Style(shrinky).Key("merge-prev").
 					Disabled(func() bool { return a.unresolved() <= 0 }).
 					OnClick(func() { a.scrollToChunk(a.mergeChunk.Peek() - 1) })
 				ui.Button(a.L("↓ Next Conflict")).Key("merge-next").
@@ -476,8 +476,8 @@ func (a *App) mergeEditorDialog() {
 				Style(s.FontSize(12), muted)
 			ui.Box().Style(s.Grow(1))
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button(a.L("Accept Yours (whole file)")).Key("merge-accept-yours").
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
+			ui.Button(a.L("Accept Yours (whole file)")).Style(shrinky).Key("merge-accept-yours").
 				Label(func() string { _ = a.mergeRev.Get(); return "Accept Yours " + a.mergeDetail.Path }).
 				OnClick(func() { a.askAcceptSide(a.mergeDetail.Path, git.SideOurs) })
 			ui.Button(a.L("Accept Theirs (whole file)")).Key("merge-accept-theirs").

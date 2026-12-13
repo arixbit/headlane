@@ -86,7 +86,7 @@ func (a *App) deepen6Dialogs() {
 		a.checkIndexOffer()
 		return d.offerVisible.Get()
 	}, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8),
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), barWrap,
 			s.Align(s.Center), s.Background(s.Palette.Surface),
 			s.BorderColor(s.Palette.Border),
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -96,8 +96,8 @@ func (a *App) deepen6Dialogs() {
 					"Build the Log search index to make text search faster? "+
 					"It writes .git/headlane/searchindex.json and only "+
 					"runs when you say so."), d.offerTotal)
-			}).Style(s.FontSize(12), s.Grow(1))
-			ui.PrimaryButton(a.lt("Build search index")).
+			}).Style(s.FontSize(12), s.Grow(1), shrinky)
+			ui.PrimaryButton(a.lt("Build search index")).Style(shrinky).
 				Key("index-offer-build").Label("Build the Log search index").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.buildIndexFromOffer)

@@ -494,7 +494,7 @@ func ageColor(l git.BlameLine) s.Color {
 func (a *App) fileViewPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background),
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string {
 				title := a.fvPath.Get()
@@ -508,7 +508,7 @@ func (a *App) fileViewPanel() {
 				mode  int
 			}{{"View", fvViewer}, {"Annotate", fvBlame}, {"History", fvHistory}} {
 				mode := tab.mode
-				ui.Button(tab.label).Key("fv-" + strings.ToLower(tab.label)).Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
+				ui.Button(tab.label).Key("fv-"+strings.ToLower(tab.label)).Style(s.Shrink(1), s.MinWidth(0), s.Padding(0, 6)).
 					Label(tab.label + " " + a.fvPath.Peek()).
 					Disabled(func() bool { return a.fvMode.Get() == mode }).
 					OnClick(func() { a.setHistoryMode(mode) })
@@ -542,7 +542,7 @@ func (a *App) fileViewPanel() {
 
 func (a *App) blamePanel() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
 			ui.Checkbox(a.fvIgnoreWS, "Ignore whitespace (-w)").
 				Label("Ignore whitespace in annotate").
 				OnClick(func() {
@@ -550,7 +550,7 @@ func (a *App) blamePanel() {
 					a.loadFileView()
 				})
 			ui.Text(a.lt("Click an annotation to select its commit in the Log")).
-				Style(s.FontSize(11), muted, oneLine)
+				Style(s.FontSize(11), muted, oneLine, shrinky)
 		})
 		ui.List(a.fvLines, func(l git.BlameLine) int { return l.Line },
 			func(l git.BlameLine, _ ui.ListRow) {
@@ -600,8 +600,8 @@ func (a *App) historyPanel() {
 			}).RowHeight(24).Select(a.fhSelected).
 			Label("File history versions").
 			Style(s.Height(168), s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Button(a.L("Compare with Local")).Key("fh-compare-local").
+		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(6), s.Align(s.Center), barWrap).Children(func() {
+			ui.Button(a.L("Compare with Local")).Key("fh-compare-local").Style(shrinky).
 				Label("Compare selected version with local").
 				Disabled(func() bool { return a.fhSelected.Get() == "" }).
 				OnClick(func() {
@@ -609,7 +609,7 @@ func (a *App) historyPanel() {
 					a.fhCompareLocal.Set(true)
 					a.loadHistoryDiff()
 				})
-			ui.Button(a.L("Mark Compare Base")).Key("fh-mark-base").
+			ui.Button(a.L("Mark Compare Base")).Key("fh-mark-base").Style(shrinky).
 				Label("Mark selected version as compare base").
 				Disabled(func() bool { return a.fhSelected.Get() == "" }).
 				OnClick(func() {

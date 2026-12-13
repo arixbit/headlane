@@ -486,3 +486,26 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   expansion made bash-3.2-safe. Trackpad scroll feel still
   untested; split-diff long-line truncation to re-verify on
   Mac now that the old side mounts.
+
+- Mac real-device check 2 (2026-12-13, YiYi retest): confirmed
+  fixed — external-change auto-refresh with draft kept, ⌘K
+  commit dialog (cancel keeps checks+draft), split-diff left
+  pane back. Remaining clipping fixed class-wide: toolbar/
+  header/banner rows wrap (barWrap) and controls shrink
+  (shrinky/Basis+MinWidth) instead of running off their pane —
+  Log toolbar (range/path were cut at default widths), diff
+  options bar (ran ~470px past the inspector, which also pushed
+  the split editor's right side + h-scroll off-screen), commit
+  header/footer, inspector/file-view headers, banners, merge
+  dialog rows, status bar. Soft wrap now defaults ON
+  (DiffWrapSet distinguishes user-off from never-chosen).
+  Headless regression: TestToolbarsReachableAtDefaultWidth
+  (1642x1015 + 1180x820, every control inside the window).
+  Two Mac local-test failures: TestSymlinkedDirNotFollowed —
+  kqueue can surface target-dir writes as Write on/through the
+  symlink; classify drops non-Create/Remove/Rename events
+  through a symlink component. TestStatusTreeManyFiles temp
+  .git cleanup — test repos now set gc.auto=0 +
+  maintenance.auto=false (detached gc racing RemoveAll) and the
+  watcher closes via t.Cleanup before TempDir removal.
+  Trackpad scroll feel still untested on device.

@@ -901,7 +901,7 @@ func NewApp(dir string) *App {
 		diffSplit:        ui.NewSignal(false),
 		diffInline:       ui.NewSignal("Word"),
 		diffWS:           ui.NewSignal("Show"),
-		diffWrap:         ui.NewSignal(false),
+		diffWrap:         ui.NewSignal(true), // soft wrap default; settings may turn it off
 		diffExpand:       ui.NewSignal(false),
 		diffImgMode:      ui.NewSignal("Side by side"),
 		diffBlend:        ui.NewSignal(50.0),
@@ -1964,7 +1964,14 @@ func (a *App) loadDiff() {
 }
 
 var (
-	fill    = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	fill = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	// barWrap lets a toolbar/header row flow onto a second line
+	// instead of clipping its trailing controls when its pane is
+	// narrow (Mac check 2026-12-13: Log range/path filters and
+	// the diff toolbar ran off their panes at default widths).
+	// shrinky lets a control give up width down to its MinWidth.
+	barWrap = s.Wrap(true)
+	shrinky = s.Of(s.Shrink(1), s.MinWidth(0))
 	muted   = s.TextColor(s.Palette.TextMuted)
 	oneLine = s.SingleLine(true)
 )
@@ -2136,10 +2143,10 @@ func (a *App) View() {
 // behind fake data.
 func (a *App) errorBanner() {
 	ui.Show(func() bool { return a.errMsg.Get() != "" }, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), barWrap,
 			s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border),
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(a.errMsg).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
+			ui.Text(a.errMsg).Style(s.FontSize(12), s.TextColor(s.Palette.Accent), s.Grow(1), shrinky)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(a.lt("Retry")).Key("retry").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
@@ -2166,7 +2173,7 @@ func (a *App) topBar() {
 			Label(func() string { return "Branch " + a.branchLabel.Get() }).
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 			PopoverMenuButton(a.branchesMenu, ui.PopoverMenuButtonOptions{Open: a.branchesOpen})
-		ui.Text(a.rootPath).Style(s.FontSize(12), muted, oneLine)
+		ui.Text(a.rootPath).Style(s.FontSize(12), muted, oneLine, shrinky)
 		ui.Box().Style(s.Grow(1))
 		ui.Button("⌕").Key("search").Label("Search commits").
 			Disabled(func() bool { return !a.opened.Get() }).
@@ -2194,21 +2201,21 @@ func (a *App) leftColumn() {
 }
 
 func panelHeader(title string, tools ...string) {
-	ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+		ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
 		ui.Box().Style(s.Grow(1))
 		for _, tool := range tools {
-			ui.Button(tool).Key(title + "-" + tool).Label(title + " " + tool)
+			ui.Button(tool).Key(title + "-" + tool).Label(title + " " + tool).Style(shrinky)
 		}
 	})
 }
 
 func (a *App) commitPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(a.L("Commit")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+			ui.Text(a.L("Commit")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
@@ -2237,7 +2244,7 @@ func (a *App) commitPanel() {
 				OnClick(a.openUnshelve)
 		})
 		a.crlfBanner()
-		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Height(28), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.MinHeight(28), s.Align(s.Center), barWrap).Children(func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("Changes  %d files", len(a.tracked.Get()))
 			}).Style(s.FontSize(12), s.FontWeight(s.Bold))
@@ -2334,16 +2341,16 @@ func (a *App) commitPanel() {
 		a.msgEl = ui.TextArea(a.msg)
 		a.msgEl.Placeholder("Commit message").Label("Commit message").
 			Style(s.Height(72), s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.PrimaryButton(a.L("Commit")).Key("commit").
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
+			ui.PrimaryButton(a.L("Commit")).Key("commit").Style(shrinky).
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
 				OnClick(a.doCommit)
-			ui.Button(a.L("Commit and Push…")).Key("commit-push").
+			ui.Button(a.L("Commit and Push…")).Key("commit-push").Style(shrinky).
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
 				OnClick(a.doCommitAndPush)
 			// Why Commit is disabled, or what it will take.
 			ui.Text(func() string { _, reason := a.commitState(); return reason }).
-				Style(s.FontSize(11), muted, oneLine, s.Grow(1))
+				Style(s.FontSize(11), muted, oneLine, s.Grow(1), shrinky)
 			ui.Button("⚙").Key("commit-gear").Label("Commit options").
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openCommitOptions)
@@ -2464,7 +2471,7 @@ func (a *App) logPanel() {
 						len(a.rawCommits), a.logTotal.Get())
 				}
 				return fmt.Sprintf("%d commits", a.logTotal.Get())
-			}).Style(s.FontSize(12), muted)
+			}).Style(s.FontSize(12), muted, oneLine, shrinky)
 			ui.Button("↻").Key("log-refresh").Label("Refresh log").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 		})
@@ -2614,15 +2621,14 @@ func (a *App) inspector() {
 func (a *App) changesOutline() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background),
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(func() string {
 				if title := a.compareTitle.Get(); title != "" {
 					return title
 				}
 				return "Changes"
-			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
-			ui.Box().Style(s.Grow(1))
+			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, s.Grow(1), shrinky)
 			ui.Show(func() bool { return a.compareTitle.Get() != "" }, func() {
 				ui.Button(a.L("✕ Compare")).Key("compare-exit").
 					Label(func() string {
@@ -2727,10 +2733,10 @@ func (a *App) detailsAndDiff() {
 func (a *App) statusBar() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 10), s.Gap(14), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.Text(func() string { return "⎇ " + a.branchLabel.Get() }).Style(s.FontSize(11))
+		ui.Text(func() string { return "⎇ " + a.branchLabel.Get() }).Style(s.FontSize(11), oneLine, shrinky)
 		ui.Text(func() string {
 			return fmt.Sprintf("%d modified", len(a.tracked.Get()))
-		}).Style(s.FontSize(11), muted)
+		}).Style(s.FontSize(11), muted, oneLine, shrinky)
 		ui.Text(func() string {
 			commits := a.commits.Get()
 			for i, c := range commits {
@@ -2739,29 +2745,29 @@ func (a *App) statusBar() {
 				}
 			}
 			return fmt.Sprintf("%d commits", len(commits))
-		}).Style(s.FontSize(11), muted)
+		}).Style(s.FontSize(11), muted, oneLine, shrinky)
 		ui.Show(func() bool { return a.stashCount.Get() > 0 }, func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d stash(es)", a.stashCount.Get())
-			}).Style(s.FontSize(11), muted, oneLine)
+			}).Style(s.FontSize(11), muted, oneLine, shrinky)
 		})
 		ui.Show(func() bool { return a.subSummary.Get() != "" }, func() {
-			ui.Text(a.subSummary).Style(s.FontSize(11), muted, oneLine)
+			ui.Text(a.subSummary).Style(s.FontSize(11), muted, oneLine, shrinky)
 		})
 		ui.Show(func() bool { return a.lfsSummary.Get() != "" }, func() {
-			ui.Text(a.lfsSummary).Style(s.FontSize(11), muted, oneLine)
+			ui.Text(a.lfsSummary).Style(s.FontSize(11), muted, oneLine, shrinky)
 		})
-		ui.Text(a.syncLabel).Style(s.FontSize(11), muted, oneLine)
+		ui.Text(a.syncLabel).Style(s.FontSize(11), muted, oneLine, shrinky)
 		ui.Show(func() bool { return a.watchNote.Get() != "" }, func() {
-			ui.Text(a.watchNote).Style(s.FontSize(11), muted, oneLine)
+			ui.Text(a.watchNote).Style(s.FontSize(11), muted, oneLine, shrinky)
 		})
-		ui.Text(a.opStatus).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), oneLine)
+		ui.Text(a.opStatus).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), oneLine, s.Grow(1), shrinky)
 		ui.Box().Style(s.Grow(1))
 		ui.Text(func() string {
 			if a.headShort.Get() == "" {
 				return a.project.Get()
 			}
 			return a.project.Get() + " · HEAD " + a.headShort.Get()
-		}).Style(s.FontSize(11), muted, oneLine)
+		}).Style(s.FontSize(11), muted, oneLine, shrinky)
 	})
 }

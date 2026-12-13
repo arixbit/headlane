@@ -724,9 +724,37 @@ func (w *Watcher) classify(p string, ev fsnotify.Event) (Kind, bool) {
 		}
 	}
 	if p == w.root || isUnder(p, w.root) {
+		if ev.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 &&
+			w.throughSymlink(p) {
+			// A write inside a symlinked directory's target can
+			// surface on macOS (kqueue) as a Write on the link
+			// itself or a path through it. Symlinked dirs are
+			// never followed and git sees only the link, so
+			// target churn is not a worktree change. Create /
+			// Remove / Rename of the link itself still counts.
+			return 0, false
+		}
 		return Worktree, true
 	}
 	return 0, false
+}
+
+// throughSymlink reports whether any component of p below the
+// root is a symlink (the final component included).
+func (w *Watcher) throughSymlink(p string) bool {
+	rel, err := filepath.Rel(w.root, p)
+	if err != nil || rel == "." {
+		return false
+	}
+	cur := w.root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		if info, err := os.Lstat(cur); err == nil &&
+			info.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // gitNoise reports whether a slash path relative to a git dir is
