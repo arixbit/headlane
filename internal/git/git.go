@@ -96,6 +96,12 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	return open(ctx, ExecRunner{}, dir)
 }
 
+// OpenWithBinary is Open with a specific git executable (Settings
+// GitPath); "" means git from PATH.
+func OpenWithBinary(ctx context.Context, dir, binary string) (*Repo, error) {
+	return open(ctx, ExecRunner{Binary: binary}, dir)
+}
+
 func open(ctx context.Context, runner Runner, dir string) (*Repo, error) {
 	out, err := runner.Run(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {

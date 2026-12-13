@@ -321,7 +321,12 @@ func (a *App) confirmUpdate() {
 
 // doFetch is the top-bar Fetch: remote-tracking refs only, then the
 // usual reload makes Log, branches and ahead/behind current.
-func (a *App) doFetch() {
+func (a *App) doFetch() { a.doFetchWithStatus("Fetched") }
+
+// doFetchWithStatus is doFetch with the completion status named
+// by the caller (auto-fetch says "Auto-fetched" so the status
+// bar never implies the user pressed Fetch).
+func (a *App) doFetchWithStatus(status string) {
 	if a.busy.Peek() || a.repo == nil {
 		return
 	}
@@ -330,7 +335,7 @@ func (a *App) doFetch() {
 		if err := repo.Fetch(ctx); err != nil {
 			return opResult{}, err
 		}
-		return opResult{status: "Fetched", after: func(error) bool {
+		return opResult{status: status, after: func(error) bool {
 			a.maybeRefreshCommitGraph()
 			return false
 		}}, nil

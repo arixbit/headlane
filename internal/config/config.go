@@ -57,7 +57,18 @@ const (
 	// means English, as does LanguageEN spelled out.
 	LanguageEN   = "en"
 	LanguageZhCN = "zh-CN"
+
+	// Theme values. "" is the long-standing default (dark);
+	// ThemeSystem follows the OS appearance where MyGo supports
+	// it (Context.SetThemes in beta.11).
+	ThemeDark   = "dark"
+	ThemeLight  = "light"
+	ThemeSystem = "system"
 )
+
+// MaxAutoFetchMinutes bounds Settings.AutoFetchMinutes (one day).
+// Zero disables auto-fetch; Normalized clamps into [0, max].
+const MaxAutoFetchMinutes = 1440
 
 // RecentProject is one entry of the recent-projects list the
 // welcome screen and File > Open Recent show, IntelliJ shape:
@@ -176,6 +187,26 @@ type Settings struct {
 	DateFormat            string `json:"dateFormat,omitempty"`
 	AuthorDisplay         string `json:"authorDisplay,omitempty"`
 	Language              string `json:"language,omitempty"`
+	// Theme is "", ThemeDark, ThemeLight or ThemeSystem (""
+	// keeps the historical dark default). Accent is a hex
+	// colour ("#rrggbb", canonicalised by Normalized) overriding
+	// the theme accent/selection/focus, "" for the theme's own.
+	Theme  string `json:"theme,omitempty"`
+	Accent string `json:"accent,omitempty"`
+	// Keymap overrides keyboard shortcuts by action id
+	// (e.g. "commit" -> "cmd+shift+k"; "none" unbinds). Only
+	// deviations from the IntelliJ defaults are stored. Syntax
+	// is validated here; which actions exist and whether two
+	// bindings collide is the UI's call (internal/ui keymap).
+	Keymap map[string]string `json:"keymap,omitempty"`
+	// AutoFetchMinutes, when > 0, fetches remote-tracking refs
+	// on that interval while a repository is open and no
+	// operation is running. Fetch only — never merge/update.
+	AutoFetchMinutes int `json:"autoFetchMinutes,omitempty"`
+	// GitPath is the git executable to use, "" for "git" from
+	// PATH. Persisted/validated here; the engine entry point
+	// that consumes it is git.Open's runner (see UI note).
+	GitPath string `json:"gitPath,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by
@@ -360,6 +391,21 @@ func (s Settings) Normalized() Settings {
 	case "zh-cn":
 		language = LanguageZhCN
 	}
+	theme := strings.ToLower(strings.TrimSpace(s.Theme))
+	if theme != ThemeDark && theme != ThemeLight && theme != ThemeSystem {
+		theme = ""
+	}
+	autoFetch := s.AutoFetchMinutes
+	if autoFetch < 0 {
+		autoFetch = 0
+	}
+	if autoFetch > MaxAutoFetchMinutes {
+		autoFetch = MaxAutoFetchMinutes
+	}
+	gitPath := strings.TrimSpace(s.GitPath)
+	if strings.ContainsAny(gitPath, "\n\r\x00") {
+		gitPath = ""
+	}
 	var favourites map[string][]string
 	for repo, names := range s.FavouriteBranches {
 		repo = strings.TrimSpace(repo)
@@ -413,7 +459,127 @@ func (s Settings) Normalized() Settings {
 		DateFormat:          dateFormat,
 		AuthorDisplay:       authorDisplay,
 		Language:            language,
+		// These two were previously dropped by Normalized, so
+		// saving any setting silently reset them.
+		CommitGraphOptIn:      s.CommitGraphOptIn,
+		ExternalEditorCommand: strings.TrimSpace(s.ExternalEditorCommand),
+		Theme:                 theme,
+		Accent:                NormalizeAccent(s.Accent),
+		Keymap:                normalizeKeymap(s.Keymap),
+		AutoFetchMinutes:      autoFetch,
+		GitPath:               gitPath,
 	}
+}
+
+// NormalizeAccent canonicalises a hex accent colour to
+// "#rrggbb" (lowercase), expanding "#rgb"; anything else —
+// named colours, rgb(), bad hex, alpha forms — becomes "",
+// meaning the theme's own accent. Exported so the Settings UI
+// validates a hand-typed value the same way loading does.
+func NormalizeAccent(accent string) string {
+	accent = strings.ToLower(strings.TrimSpace(accent))
+	if len(accent) == 4 && accent[0] == '#' {
+		accent = "#" + strings.Repeat(string(accent[1]), 2) +
+			strings.Repeat(string(accent[2]), 2) +
+			strings.Repeat(string(accent[3]), 2)
+	}
+	if len(accent) != 7 || accent[0] != '#' {
+		return ""
+	}
+	for _, r := range accent[1:] {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return ""
+		}
+	}
+	return accent
+}
+
+// normalizeKeymap cleans action->binding overrides: action ids
+// lower-cased/trimmed, bindings canonicalised by
+// NormalizeBinding, invalid entries dropped, capped so a
+// hand-edited file cannot grow the map without bound. Unknown
+// action ids are kept (forward compatibility); the UI ignores
+// actions it does not know.
+func normalizeKeymap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out map[string]string
+	for _, k := range keys {
+		action := strings.ToLower(strings.TrimSpace(k))
+		binding := NormalizeBinding(in[k])
+		if action == "" || len(action) > 64 || binding == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		if _, dup := out[action]; dup {
+			continue
+		}
+		out[action] = binding
+		if len(out) == 64 {
+			break
+		}
+	}
+	return out
+}
+
+var bindingModifiers = map[string]string{
+	"cmd": "cmd", "cmdorctrl": "cmd", "ctrlorcmd": "cmd",
+	"command": "cmd", "ctrl": "ctrl", "control": "ctrl",
+	"alt": "alt", "option": "alt", "shift": "shift",
+	"super": "super", "meta": "super", "win": "super",
+}
+
+// NormalizeBinding canonicalises one key binding such as
+// "Cmd+Shift+K" to "cmd+shift+k" (modifiers in cmd, ctrl, alt,
+// shift, super order), or returns "" when it is not a binding:
+// unknown or duplicated modifier, missing/oversized key, or
+// stray separators. "none" (unbind) canonicalises to itself.
+// The key itself is only shape-checked here (one printable
+// character or a short name like f7/up/backquote); whether it
+// names a real key is the UI parser's call.
+func NormalizeBinding(binding string) string {
+	binding = strings.ToLower(strings.ReplaceAll(
+		strings.TrimSpace(binding), " ", ""))
+	if binding == "none" {
+		return "none"
+	}
+	if binding == "" || len(binding) > 48 {
+		return ""
+	}
+	parts := strings.Split(binding, "+")
+	key := parts[len(parts)-1]
+	if key == "" || len(key) > 16 {
+		return ""
+	}
+	for _, r := range key {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' ||
+			strings.ContainsRune("`,./;'[]\\-=", r)) {
+			return ""
+		}
+	}
+	seen := map[string]bool{}
+	for _, part := range parts[:len(parts)-1] {
+		mod, ok := bindingModifiers[part]
+		if !ok || seen[mod] {
+			return ""
+		}
+		seen[mod] = true
+	}
+	var out []string
+	for _, mod := range []string{"cmd", "ctrl", "alt", "shift", "super"} {
+		if seen[mod] {
+			out = append(out, mod)
+		}
+	}
+	return strings.Join(append(out, key), "+")
 }
 
 func containsString(list []string, want string) bool {

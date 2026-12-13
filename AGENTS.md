@@ -363,3 +363,23 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   (no inverted index), three-pane (read-only panes), external
   diff (no per-type/merge), Local History (only while running),
   state persistence (no dialog sizes/multi-window).
+
+- Deepen-shallow batch 3 (audit 117 items, 91 有*/23 浅/3 没有;
+  sparse now counted, denominator 116→117): git/deepen3.go
+  sparse-checkout, CredentialInfo/SetCredentialHelper (known
+  helpers only, never reads/stores tokens or private keys),
+  remote set-url/rename/remove, MergeBranchWithOptions,
+  RenameBranchWithUpstream, CompareCommits, CleanPreview/
+  CleanSelected (whole-list revalidation), ListGitHubRepos via
+  gh (own repos only, token-scrubbed errors); ui/deepen3_ops.go
+  shared dialog shell for those (destructive = confirm checkbox).
+  Themes light/dark/system (MyGo SetThemes follows OS) + accent;
+  15-action keymap customisation with conflict detection;
+  auto-fetch ticker (fetch only); GitPath wired via
+  git.OpenWithBinary; i18n ~110 keys wired into Settings/About/
+  banners/rebase; update DownloadAndVerify (SHA256, 256MiB cap,
+  never installs/executes); rebase Alt+Up/Down step reorder.
+  Merge free-scroll sync still impossible in beta.11 (no scroll
+  callback — documented in merge.go). Still 浅 incl. credentials
+  (no Keychain browsing/password entry by design), Settings
+  completeness, i18n bodies, packaging signing, cross-platform.

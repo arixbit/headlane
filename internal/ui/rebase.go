@@ -262,11 +262,29 @@ func (a *App) isAncestorOfHead(hash string) bool {
 func (a *App) rebaseDialogs() {
 	ui.Dialog(a.rebaseOpen, func(panel ui.Element) {
 		panel.Style(s.Width(680))
-		ui.Text("Interactive Rebase").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		// Keyboard reorder: the parent/child bindings (Alt+Up/
+		// Down by default) move the selected step while this
+		// modal dialog is open — window shortcuts are held by
+		// the modal layer, so they are registered here. The
+		// binding is read when the dialog content builds; a
+		// keymap change applies from the next open.
+		if b := a.effectiveBinding("parent"); !b.none {
+			ui.Shortcut(b.mods, b.key, func() {
+				a.moveRebaseRow(a.rebaseSel.Peek(), -1)
+			})
+		}
+		if b := a.effectiveBinding("child"); !b.none {
+			ui.Shortcut(b.mods, b.key, func() {
+				a.moveRebaseRow(a.rebaseSel.Peek(), 1)
+			})
+		}
+		ui.Text(a.lt("Interactive Rebase")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
 			branch := a.branchLabel.Get()
-			return fmt.Sprintf("Commits to rebase on '%s', oldest first — the order they will be applied. Select a row to edit its message.",
-				branch)
+			return fmt.Sprintf("Commits to rebase on '%s', oldest first — the order they will be applied. Select a row to edit its message; %s / %s moves the selected row.",
+				branch,
+				a.effectiveBinding("parent").display(),
+				a.effectiveBinding("child").display())
 		}).Style(s.FontSize(12), muted)
 		ui.List(a.rebaseRows, func(row rebaseRow) string { return row.commit.Hash },
 			func(row rebaseRow, _ ui.ListRow) {
@@ -337,9 +355,9 @@ func (a *App) rebaseDialogs() {
 			return reason
 		}).Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button("Cancel").Key("rebase-cancel").
+			ui.Button(a.lt("Cancel")).Key("rebase-cancel").
 				OnClick(func() { a.rebaseOpen.Set(false) })
-			ui.PrimaryButton("Start Rebasing").Key("rebase-start").
+			ui.PrimaryButton(a.lt("Start Rebasing")).Key("rebase-start").
 				Disabled(func() bool {
 					ok, _ := a.rebaseState()
 					return a.busy.Get() || !ok

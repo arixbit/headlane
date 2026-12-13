@@ -20,10 +20,14 @@ stated plainly to users in the release notes:
   packages (install with the local package manager).
 
 There is therefore **no silent auto-update**. Help → Check for
-Updates… (also in Settings) asks GitHub Releases and opens the
-release page; the user installs over the old copy and clicks
-through the same first-launch prompts. That is the honest
-ceiling of unsigned distribution.
+Updates… (also in Settings) asks GitHub Releases; when the
+release carries an asset for the user's platform, **Download
+Update** fetches it into `~/Downloads`, verifies its SHA-256
+against the release's `SHA256SUMS.txt` (upload it — see below —
+or GitHub's asset digest), and shows the path. Nothing is
+installed or executed: the user opens the file and installs
+over the old copy, clicking through the same first-launch
+prompts. That is the honest ceiling of unsigned distribution.
 
 ## Version: one number, three places, kept in sync by the script
 
@@ -51,6 +55,11 @@ the connector — push it once from a local clone), `git` on
 PATH at runtime for users (Headlane drives the system git).
 
 ```sh
+# 0. Validate the plan without building (version/platform
+#    checks, mygo.json vs internal/version agreement, missing
+#    tools/icon reported, dmg/NSIS skips named):
+scripts/release.sh --dry-run
+
 # 1. Bump the version in BOTH places (test enforces the match):
 #    mygo.json "version" and internal/version.Version default.
 # 2. Full check:
@@ -85,6 +94,43 @@ git tag v0.2.0 && git push origin v0.2.0
 | macOS (universal) | `headlane-<ver>.dmg` with `Headlane.app` | Ad-hoc signed, not notarized; dmg only when built on a Mac, else `headlane-<ver>-macos.zip` (unsigned — sign on the Mac: `codesign --force --deep --sign - Headlane.app`) |
 | Windows amd64 | `headlane-setup-<ver>-amd64.exe` | NSIS installer, unsigned; without NSIS, `headlane-<ver>-windows-amd64.zip` |
 | Linux amd64/arm64 | `headlane-<ver>-linux-<arch>.tar.gz` (with `install.sh`), `headlane_<ver>_<arch>.deb`, `headlane-<ver>-1.<arch>.rpm`, `PKGBUILD` | Native UI: depends on GTK only (`linux.webview: false`), plus `git` at runtime |
+
+## Validating the dmg on the Mac (before publishing)
+
+The dmg is the one artifact only a Mac can produce and check.
+After `scripts/release.sh` on the Mac, before uploading:
+
+```sh
+# 1. The image mounts and contains exactly the app:
+hdiutil verify dist/release/headlane-<ver>.dmg
+hdiutil attach dist/release/headlane-<ver>.dmg   # note the /Volumes path
+ls /Volumes/Headlane*                            # Headlane.app (+ Applications link if mygo adds one)
+
+# 2. The app inside is ad-hoc signed and universal:
+codesign --verify --deep --strict /Volumes/Headlane*/Headlane.app
+codesign -dv /Volumes/Headlane*/Headlane.app 2>&1 | grep -E 'Signature|TeamIdentifier'
+#    expect Signature=adhoc, TeamIdentifier=not set (no $99 account)
+lipo -info /Volumes/Headlane*/Headlane.app/Contents/MacOS/Headlane
+#    expect both x86_64 and arm64
+/Volumes/Headlane*/Headlane.app/Contents/MacOS/Headlane --version
+
+# 3. First-launch behaviour from a quarantined copy (what users
+#    actually hit): copy the app out, re-apply quarantine, open.
+cp -R /Volumes/Headlane*/Headlane.app /tmp/
+xattr -w com.apple.quarantine "0081;00000000;Safari;" /tmp/Headlane.app
+open /tmp/Headlane.app   # Gatekeeper prompt; right-click Open / 仍要打开 must work
+hdiutil detach /Volumes/Headlane*
+```
+
+If `codesign --verify` fails, re-sign ad-hoc and rebuild the
+dmg rather than shipping it: `codesign --force --deep --sign -
+Headlane.app`, then re-run the release script. A dmg that was
+built off-Mac does not exist — the script zips the unsigned
+`.app` instead and says so; never rename that zip to `.dmg`.
+
+Also confirm `SHA256SUMS.txt` is among the uploaded release
+assets: the in-app Download Update verifies against it, and
+the script already checks it verifies locally before finishing.
 
 ## Verification status (keep this honest)
 

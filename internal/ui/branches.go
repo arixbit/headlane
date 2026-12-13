@@ -355,13 +355,15 @@ func (a *App) doNewBranch() {
 
 func (a *App) openRename(name string) {
 	a.renameFrom = name
+	a.renameUnset.Set(false)
 	a.renameName.Set(name)
 	a.renameOpen.Set(true)
 }
 
 func (a *App) doRename() {
 	name := strings.TrimSpace(a.renameName.Peek())
-	if name == "" || name == a.renameFrom {
+	unset := a.renameUnset.Peek()
+	if name == "" || (name == a.renameFrom && !unset) {
 		a.renameOpen.Set(false)
 		return
 	}
@@ -369,7 +371,7 @@ func (a *App) doRename() {
 	a.renameOpen.Set(false)
 	repo := a.repo
 	a.runOp("Renaming branch", writeTimeout, func(ctx context.Context) (opResult, error) {
-		if err := repo.RenameBranch(ctx, from, name); err != nil {
+		if err := repo.RenameBranchWithUpstream(ctx, from, name, unset); err != nil {
 			return opResult{}, err
 		}
 		return opResult{status: "Renamed " + from + " to " + name, selectHead: true,
@@ -478,14 +480,14 @@ func (a *App) operationBanner() {
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return a.conflictCount() > 0 }, func() {
-				ui.PrimaryButton("Resolve Conflicts…").Key("op-resolve").
+				ui.PrimaryButton(a.lt("Resolve Conflicts…")).Key("op-resolve").
 					Disabled(func() bool { return a.busy.Get() }).
 					OnClick(a.openConflicts)
 			})
-			ui.Button("Continue").Key("op-continue").
+			ui.Button(a.lt("Continue")).Key("op-continue").
 				Disabled(func() bool { return a.busy.Get() || a.conflictCount() > 0 }).
 				OnClick(a.doContinueOperation)
-			ui.Button("Abort").Key("op-abort").
+			ui.Button(a.lt("Abort")).Key("op-abort").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doAbortOperation)
 		})
@@ -524,6 +526,7 @@ func (a *App) branchDialogs() {
 		ui.Text("Rename Branch").Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.TextInput(a.renameName).Placeholder("Branch name").
 			OnSubmit(a.doRename).Label("New branch name")
+		ui.Checkbox(a.renameUnset, "Unset upstream").Label("Unset upstream")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").Key("rename-cancel").
 				OnClick(func() { a.renameOpen.Set(false) })

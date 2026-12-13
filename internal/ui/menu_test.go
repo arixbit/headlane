@@ -93,7 +93,7 @@ func TestShortcutsHelpAndOpsPopupRender(t *testing.T) {
 	a.shortcutsOpen.Set(true)
 	tt.Frame()
 	for _, want := range []string{
-		"Keyboard Shortcuts", "Commit and Push…", "Ctrl/⌘+Shift+K",
+		"Keyboard Shortcuts", "Commit and Push…", a.effectiveBinding("push").display(),
 		"Git Operations Popup…",
 	} {
 		if !tt.HasText(want) {

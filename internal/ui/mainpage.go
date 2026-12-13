@@ -706,7 +706,34 @@ type App struct {
 	settingsExtEditor  *ui.Signal[string]
 	settingsGraphOptIn *ui.Signal[bool]
 	settingsDiffPreset *ui.Signal[string]
+
+	// Deepen batch 3 (deepen3.go).
+	settingsTheme      *ui.Signal[string]
+	settingsAccent     *ui.Signal[string]
+	settingsAutoFetch  *ui.Signal[string]
+	settingsGitPath    *ui.Signal[string]
+	settingsKeymapNote *ui.Signal[string]
+	settingsKeymap     map[string]*ui.Signal[string]
+	keymapRev          *ui.Signal[int] // bumped to re-register shortcuts
+	uiCtx              *ui.Context     // captured in View for SetTheme
+	autoFetchStop      chan struct{}
+	updAssetURL        *ui.Signal[string]
+	updSumsURL         *ui.Signal[string]
+	updDigest          *ui.Signal[string]
+	updPath            *ui.Signal[string]
 	lhSeen             map[string]string // path -> hash of last snapshot taken
+	// Deepen batch 3 ops dialogs (deepen3_ops.go).
+	d3Open      *ui.Signal[bool]
+	d3Kind      *ui.Signal[string]
+	d3Title     *ui.Signal[string]
+	d3Body      *ui.Signal[string]
+	d3Input     *ui.Signal[string]
+	d3Input2    *ui.Signal[string]
+	d3Check     *ui.Signal[bool]
+	d3Check2    *ui.Signal[bool]
+	d3Confirm   *ui.Signal[bool]
+	d3Rows      *ui.Signal[[]d3Row]
+	renameUnset *ui.Signal[bool]
 
 	winW, winH         int // remembered window size, 0 = default
 	winSaveTimer       *time.Timer
@@ -1163,6 +1190,31 @@ func NewApp(dir string) *App {
 		settingsExtEditor:  ui.NewSignal(""),
 		settingsGraphOptIn: ui.NewSignal(false),
 		settingsDiffPreset: ui.NewSignal("Custom"),
+		settingsTheme:      ui.NewSignal(themeDefaultLabel),
+		settingsAccent:     ui.NewSignal(accentPresets[0].label),
+		settingsAutoFetch:  ui.NewSignal("0"),
+		settingsGitPath:    ui.NewSignal(""),
+		settingsKeymapNote: ui.NewSignal(""),
+		keymapRev:          ui.NewSignal(0),
+		updAssetURL:        ui.NewSignal(""),
+		updSumsURL:         ui.NewSignal(""),
+		updDigest:          ui.NewSignal(""),
+		updPath:            ui.NewSignal(""),
+		d3Open:             ui.NewSignal(false),
+		d3Kind:             ui.NewSignal(""),
+		d3Title:            ui.NewSignal(""),
+		d3Body:             ui.NewSignal(""),
+		d3Input:            ui.NewSignal(""),
+		d3Input2:           ui.NewSignal(""),
+		d3Check:            ui.NewSignal(false),
+		d3Check2:           ui.NewSignal(false),
+		d3Confirm:          ui.NewSignal(false),
+		d3Rows:             ui.NewSignalFunc[[]d3Row](nil, nil),
+		renameUnset:        ui.NewSignal(false),
+	}
+	a.settingsKeymap = make(map[string]*ui.Signal[string])
+	for _, act := range keymapActions() {
+		a.settingsKeymap[act.id] = ui.NewSignal(act.def)
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -1203,7 +1255,7 @@ func (a *App) load() {
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
 
-	repo, err := git.Open(ctx, a.dir)
+	repo, err := git.OpenWithBinary(ctx, a.dir, a.settings.GitPath)
 	if err == nil {
 		repo.InvalidateStatusCache()
 	}
@@ -1906,13 +1958,19 @@ func (a *App) View() {
 	// Write operations finish on goroutines; Post is how their
 	// completion (reload, banner, re-enable) returns to this thread.
 	a.post = ui.Current().Post
-	a.registerShortcuts()
+	a.uiCtx = ui.Current()
+	// Shortcuts re-register when the keymap changes in Settings:
+	// DynamicOn rebuilds this component, disposing the previous
+	// Shortcut set. (Watch/Effect callbacks run outside the
+	// component, where Shortcut panics.)
+	ui.DynamicOn(a.keymapRev.Get, func(int) { a.registerShortcuts() })
 	a.writeClipboard = ui.Current().WriteClipboardThen
 	if a.readClipboard == nil {
 		clipboard := ui.Current().Clipboard()
 		a.readClipboard = clipboard.Text
 	}
-	ui.Current().SetTheme(ui.DarkTheme())
+	a.applyTheme()
+	a.restartAutoFetch()
 	// Selection drives the inspector: commit -> its files, file -> diff.
 	ui.Watch(func() string { return a.selected.Get() },
 		func(hash, prev string) {
@@ -2020,6 +2078,7 @@ func (a *App) View() {
 		a.gapsDialogs()
 		a.lastGapsDialogs()
 		a.deepen2Dialogs()
+		a.deepen3OpsDialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.
@@ -2048,7 +2107,7 @@ func (a *App) errorBanner() {
 			s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(a.errMsg).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Retry").Key("retry").
+			ui.Button(a.lt("Retry")).Key("retry").
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 		})
 	})

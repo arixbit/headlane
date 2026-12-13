@@ -46,9 +46,42 @@ version="${1:-$json_version}"
 platforms="${2:-darwin/universal,windows/amd64,linux/amd64,linux/arm64}"
 
 case "$version" in
-  [0-9]*.[0-9]*.[0-9]*) ;;
+  [0-9]*.[0-9]*.[0-9]*)
+    # Reject 1.2.3.4 / 1.2.x / trailing junk the glob lets past.
+    if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+      echo "release: version '$version' is not x.y.z" >&2; exit 1
+    fi
+    ;;
   *) echo "release: version '$version' is not x.y.z" >&2; exit 1 ;;
 esac
+
+# Validate the platform list up front (also in --dry-run): a typo
+# should fail here, not halfway through mygo build.
+known_platforms="darwin/universal darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 linux/amd64 linux/arm64"
+seen_platforms=" "
+old_ifs=$IFS; IFS=,
+for platform in $platforms; do
+  case " $known_platforms " in
+    *" $platform "*) ;;
+    *) echo "release: unknown platform '$platform' (known: $known_platforms)" >&2; exit 1 ;;
+  esac
+  case "$seen_platforms" in
+    *" $platform "*) echo "release: duplicate platform '$platform'" >&2; exit 1 ;;
+  esac
+  seen_platforms="$seen_platforms$platform "
+done
+IFS=$old_ifs
+
+# mygo.json and internal/version must agree (a test pins this,
+# but a release should not depend on someone having run tests).
+source_version=$(sed -n 's/.*Version = "\([^"]*\)".*/\1/p' internal/version/version.go 2>/dev/null | head -1)
+if [ -n "$source_version" ] && [ -n "$json_version" ] && [ "$source_version" != "$json_version" ]; then
+  echo "release: internal/version default '$source_version' != mygo.json version '$json_version' — bump both" >&2
+  exit 1
+fi
+for field in '"name"' '"identifier"' '"icon"'; do
+  grep -q "$field" mygo.json || { echo "release: mygo.json missing $field" >&2; exit 1; }
+done
 
 run() {
   echo "+ $*"
@@ -67,11 +100,21 @@ if [ ! -f resources/icon-light.png ]; then
   [ "$dry_run" = 1 ] || exit 1
 fi
 
-command -v go >/dev/null || { echo "release: go not on PATH" >&2; exit 1; }
-command -v mygo >/dev/null || {
-  echo "release: mygo CLI not on PATH (go install github.com/egoist/mygo/cmd/mygo@latest, or use ~/go/bin)" >&2
-  exit 1
+# Missing tools are fatal for a real build; a dry run reports
+# them as warnings so the plan can still be validated anywhere.
+missing_tool() {
+  if [ "$dry_run" = 1 ]; then
+    echo "release: warning (dry run): $1" >&2
+  else
+    echo "release: $1" >&2; exit 1
+  fi
 }
+command -v go >/dev/null || missing_tool "go not on PATH"
+command -v mygo >/dev/null || missing_tool "mygo CLI not on PATH (go install github.com/egoist/mygo/cmd/mygo@latest, or use ~/go/bin)"
+command -v zip >/dev/null || missing_tool "zip not on PATH (needed to zip the .app/exe when dmg/NSIS are skipped)"
+if ! command -v sha256sum >/dev/null && ! command -v shasum >/dev/null; then
+  missing_tool "neither sha256sum nor shasum on PATH (needed for SHA256SUMS.txt)"
+fi
 
 commit=$(git rev-parse --short HEAD 2>/dev/null || echo "")
 export CGO_ENABLED=0
@@ -106,7 +149,8 @@ esac
 run mygo build -platform "$platforms" -version "$version" "${extra_flags[@]}"
 
 if [ "$dry_run" = 1 ]; then
-  echo "release: dry run, nothing built."
+  echo "release: dry run ok — version $version, platforms $platforms, host $(uname -s)."
+  echo "release: would build with the command above, collect dist/release/ + SHA256SUMS.txt, and smoke-test --version. Nothing was built."
   exit 0
 fi
 
@@ -150,8 +194,21 @@ if [ "$host_os" = "Linux" ] && [ -x "$host_bin" ]; then
   esac
 fi
 
+# No empty artifacts, and the checksums must verify against
+# what is actually in dist/release/ before anyone uploads it.
+for f in "$out"/*; do
+  [ -s "$f" ] || { echo "release: artifact $f is empty" >&2; exit 1; }
+done
 (cd "$out" && sha256sum ./* > SHA256SUMS.txt 2>/dev/null ||
   shasum -a 256 ./* > SHA256SUMS.txt)
+if command -v sha256sum >/dev/null; then
+  (cd "$out" && sha256sum -c SHA256SUMS.txt >/dev/null) ||
+    { echo "release: SHA256SUMS.txt does not verify" >&2; exit 1; }
+elif command -v shasum >/dev/null; then
+  (cd "$out" && shasum -a 256 -c SHA256SUMS.txt >/dev/null) ||
+    { echo "release: SHA256SUMS.txt does not verify" >&2; exit 1; }
+fi
+echo "release: SHA256SUMS.txt verified."
 echo "release: artifacts in $out:"
 ls -la "$out"
 echo "release: upload these to a GitHub Release tagged v$version (docs/releasing.md). Nothing was uploaded."

@@ -27,10 +27,15 @@ import (
 // deleted-side and over-4MB conflicts have no text editor — Merge…
 // is disabled with the reason and the side choice is the way.
 //
-// MyGo beta.11 limit, stated plainly: editor.State exposes
-// ScrollTo/SetScrollY but no scroll-change callback, so free
-// scrolling cannot be mirrored across panes. Next/Previous
-// conflict scrolls all three panes to the chunk instead.
+// MyGo beta.11 limit, stated plainly (re-verified in deepen
+// batch 3 against the module source): editor.State exposes
+// ScrollTo/ScrollY/SetScrollY/SetScrollX but no scroll-change
+// callback (no OnScroll* on State; Element.OnScroll is a wheel
+// event, not a position, and would miss scrollbar drags,
+// keyboard and caret scrolling), so free scrolling cannot be
+// mirrored across panes reliably. Next/Previous conflict
+// scrolls all three panes to the chunk instead. Revisit if a
+// future MyGo adds a scroll callback to editor.State.
 
 var (
 	chunkOursColor   = s.RGBA(0x2e, 0x7d, 0x32, 0.35) // green tint, left

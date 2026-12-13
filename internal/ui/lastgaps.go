@@ -1033,27 +1033,25 @@ func (a *App) tpPane(title string, state *editor.State, key string) {
 // presentationSettingsSection is the Settings dialog's
 // presentation block (settings.go hosts it).
 func (a *App) presentationSettingsSection() {
-	ui.Text("Presentation").Style(s.FontSize(12), s.FontWeight(s.Bold))
+	ui.Text(a.lt("Presentation")).Style(s.FontSize(12), s.FontWeight(s.Bold))
 	ui.Checkbox(a.settingsCompactRefs, "Compact ref labels").
 		Label("Compact ref labels")
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text("Branch sort").Style(s.FontSize(12), muted, oneLine)
+		ui.Text(a.lt("Branch sort")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.settingsBranchSort, branchSortOptions).
 			Label("Branch sort")
-		ui.Text("Date format").Style(s.FontSize(12), muted, oneLine)
+		ui.Text(a.lt("Date format")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.settingsDateFormat, dateFormatOptions).
 			Label("Date format")
 	})
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text("Author").Style(s.FontSize(12), muted, oneLine)
+		ui.Text(a.lt("Author")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.settingsAuthorDisplay, authorDisplayOptions).
 			Label("Author display")
-		ui.Text("Language").Style(s.FontSize(12), muted, oneLine)
+		ui.Text(a.lt("Language")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.settingsLanguage, languageOptions).
 			Label("Language")
 	})
-	ui.Text("Branch sort orders the Branches popup's local list; "+
-		"date/author/compact refs shape the Log; language covers "+
-		"the main menus and key items, not every dialog.").
+	ui.Text(a.lt("Branch sort orders the Branches popup's local list; date/author/compact refs shape the Log; language covers the main menus and key items, not every dialog.")).
 		Style(s.FontSize(11), muted)
 }

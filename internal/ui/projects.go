@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -470,6 +471,16 @@ func (a *App) projectMenu(m *ui.Menu) {
 	m.Item("Settings…").ID("project-settings").OnClick(a.openSettings)
 }
 
+// repoPathPlaceholder is the Open dialog's example path in the
+// host OS's separator style (a Windows user should not be shown
+// a POSIX path as the example to type).
+func repoPathPlaceholder() string {
+	if runtime.GOOS == "windows" {
+		return `C:\path\to\repository`
+	}
+	return "/path/to/repository"
+}
+
 // projectDialogs hosts Open…, Create Git Repository and Clone….
 func (a *App) projectDialogs() {
 	ui.Dialog(a.openOpen, func(panel ui.Element) {
@@ -477,7 +488,7 @@ func (a *App) projectDialogs() {
 		ui.Text("Open Repository").Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Directory:").Style(s.FontSize(12), muted, oneLine)
-			ui.TextInput(a.openPath).Placeholder("/path/to/repository").
+			ui.TextInput(a.openPath).Placeholder(repoPathPlaceholder()).
 				OnSubmit(func() { a.openProjectPath(a.openPath.Peek()) }).
 				Label("Repository directory").Style(s.Grow(1))
 			ui.Button("Browse…").Key("open-browse").

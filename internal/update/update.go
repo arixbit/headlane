@@ -29,6 +29,16 @@ const Repo = "arixbit/headlane"
 // check wants.
 const DefaultEndpoint = "https://api.github.com/repos/" + Repo + "/releases/latest"
 
+// Asset is one downloadable file of a release.
+type Asset struct {
+	Name string
+	URL  string // browser_download_url
+	Size int64
+	// Digest is GitHub's "sha256:<hex>" asset digest when the
+	// API provides one, "" otherwise.
+	Digest string
+}
+
 // Result is one update check's outcome.
 type Result struct {
 	Current string // version this build reports
@@ -36,6 +46,53 @@ type Result struct {
 	URL     string // release page to open in the browser
 	Name    string // release title, may be empty
 	Newer   bool   // Latest > Current
+	Assets  []Asset
+}
+
+// AssetFor picks the release asset for a platform
+// (runtime.GOOS/GOARCH values) by the naming scripts/release.sh
+// produces: macos dmg/zip, windows setup exe/zip, linux
+// tar.gz per arch. The SHA256SUMS asset is never the pick.
+// ok=false when the release carries nothing for the platform —
+// the UI then offers only the release page, as before.
+func (r Result) AssetFor(goos, goarch string) (Asset, bool) {
+	var wants []string
+	switch goos {
+	case "darwin":
+		wants = []string{".dmg", "macos.zip", "darwin"}
+	case "windows":
+		wants = []string{"setup", ".exe", "windows"}
+	case "linux":
+		wants = []string{"linux-" + goarch + ".tar.gz", "linux_" + goarch}
+	default:
+		return Asset{}, false
+	}
+	for _, want := range wants {
+		for _, a := range r.Assets {
+			name := strings.ToLower(a.Name)
+			if strings.Contains(name, "sha256") || strings.Contains(name, "checksums") {
+				continue
+			}
+			if goos == "linux" && !strings.Contains(name, goarch) {
+				continue
+			}
+			if strings.Contains(name, want) {
+				return a, true
+			}
+		}
+	}
+	return Asset{}, false
+}
+
+// ChecksumsAsset is the release's SHA256SUMS.txt asset, if any.
+func (r Result) ChecksumsAsset() (Asset, bool) {
+	for _, a := range r.Assets {
+		name := strings.ToLower(a.Name)
+		if strings.Contains(name, "sha256") || strings.Contains(name, "checksums") {
+			return a, true
+		}
+	}
+	return Asset{}, false
 }
 
 // Checker queries an endpoint; tests point it at httptest.
@@ -59,6 +116,12 @@ type releaseJSON struct {
 	HTMLURL    string `json:"html_url"`
 	Draft      bool   `json:"draft"`
 	Prerelease bool   `json:"prerelease"`
+	Assets     []struct {
+		Name   string `json:"name"`
+		URL    string `json:"browser_download_url"`
+		Size   int64  `json:"size"`
+		Digest string `json:"digest"`
+	} `json:"assets"`
 }
 
 // Check fetches the latest release and compares it with current.
@@ -110,11 +173,19 @@ func Parse(body []byte, current string) (Result, error) {
 	if url == "" {
 		url = "https://github.com/" + Repo + "/releases/tag/" + rel.TagName
 	}
-	return Result{
+	res := Result{
 		Current: current,
 		Latest:  latest,
 		URL:     url,
 		Name:    rel.Name,
 		Newer:   version.IsNewer(latest, current),
-	}, nil
+	}
+	for _, a := range rel.Assets {
+		if a.Name != "" && a.URL != "" {
+			res.Assets = append(res.Assets, Asset{
+				Name: a.Name, URL: a.URL, Size: a.Size, Digest: a.Digest,
+			})
+		}
+	}
+	return res, nil
 }
