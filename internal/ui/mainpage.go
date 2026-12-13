@@ -664,7 +664,49 @@ type App struct {
 	lhNote        *ui.Signal[string]
 	lhEditor      *editor.State
 	lhRestoreOpen *ui.Signal[bool]
-	lhSeen        map[string]string // path -> hash of last snapshot taken
+	lhLabelText   *ui.Signal[string]
+
+	// Deepen batch 2 (deepen2.go).
+	rmOpen    *ui.Signal[bool]
+	rmNote    *ui.Signal[string]
+	rmShallow *ui.Signal[bool]
+	rmDeepen  *ui.Signal[string]
+
+	toOpen       *ui.Signal[bool]
+	toDeleteOpen *ui.Signal[bool]
+	toPath       string
+	toIsDir      bool
+	toRename     *ui.Signal[string]
+	toNewName    *ui.Signal[string]
+	toNote       *ui.Signal[string]
+
+	fsOpen        *ui.Signal[bool]
+	fsConfirmOpen *ui.Signal[bool]
+	fsPlan        git.SyncPlan
+	fsChecks      map[int]*ui.Signal[bool]
+	fsNote        *ui.Signal[string]
+
+	bbOpen   *ui.Signal[bool]
+	bbRemote *ui.Signal[string]
+	bbNote   *ui.Signal[string]
+	bbChecks map[string]*ui.Signal[bool]
+
+	ehOpen   *ui.Signal[bool]
+	ehTarget git.Commit
+	ehPath   string
+	ehHunks  *ui.Signal[[]git.Hunk]
+	ehChecks map[int]*ui.Signal[bool]
+
+	tpDiff      git.WorkingDiff
+	authorIndex []git.AuthorInfo
+
+	logRange *ui.Signal[string]
+	logPath  *ui.Signal[string]
+
+	settingsExtEditor  *ui.Signal[string]
+	settingsGraphOptIn *ui.Signal[bool]
+	settingsDiffPreset *ui.Signal[string]
+	lhSeen             map[string]string // path -> hash of last snapshot taken
 
 	winW, winH         int // remembered window size, 0 = default
 	winSaveTimer       *time.Timer
@@ -1097,7 +1139,30 @@ func NewApp(dir string) *App {
 			Buffer: editor.NewBuffer(""), ReadOnly: true,
 			Label: "Local History content",
 		},
-		lhRestoreOpen: ui.NewSignal(false),
+		lhRestoreOpen:      ui.NewSignal(false),
+		lhLabelText:        ui.NewSignal(""),
+		rmOpen:             ui.NewSignal(false),
+		rmNote:             ui.NewSignal(""),
+		rmShallow:          ui.NewSignal(false),
+		rmDeepen:           ui.NewSignal("100"),
+		toOpen:             ui.NewSignal(false),
+		toDeleteOpen:       ui.NewSignal(false),
+		toRename:           ui.NewSignal(""),
+		toNewName:          ui.NewSignal(""),
+		toNote:             ui.NewSignal(""),
+		fsOpen:             ui.NewSignal(false),
+		fsConfirmOpen:      ui.NewSignal(false),
+		fsNote:             ui.NewSignal(""),
+		bbOpen:             ui.NewSignal(false),
+		bbRemote:           ui.NewSignal("origin"),
+		bbNote:             ui.NewSignal(""),
+		ehOpen:             ui.NewSignal(false),
+		ehHunks:            ui.NewSignalFunc[[]git.Hunk](nil, nil),
+		logRange:           ui.NewSignal(""),
+		logPath:            ui.NewSignal(""),
+		settingsExtEditor:  ui.NewSignal(""),
+		settingsGraphOptIn: ui.NewSignal(false),
+		settingsDiffPreset: ui.NewSignal("Custom"),
 	}
 	a.wdEditor = &editor.DiffState{
 		Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
@@ -1139,6 +1204,9 @@ func (a *App) load() {
 	defer cancel()
 
 	repo, err := git.Open(ctx, a.dir)
+	if err == nil {
+		repo.InvalidateStatusCache()
+	}
 	if err != nil {
 		if a.repo == nil {
 			a.opened.Set(false)
@@ -1196,6 +1264,9 @@ func (a *App) load() {
 		a.errMsg.Set(err.Error())
 		return
 	}
+	if authors, err := repo.Authors(ctx); err == nil {
+		a.authorIndex = authors
+	}
 	if list, err := repo.AllBranches(ctx); err == nil {
 		a.branchList.Set(list)
 	} else {
@@ -1250,13 +1321,36 @@ func (a *App) load() {
 	}
 	if a.pendingRestoreHash != "" {
 		// Window-state restore: the remembered selection, only
-		// for the repository it was remembered in and only when
-		// it is in the loaded page (paging deep history at
-		// launch to find it would stall the open).
-		if repo.Root == a.pendingRestoreRepo && slices.ContainsFunc(commits,
-			func(c git.Commit) bool { return c.Hash == a.pendingRestoreHash }) {
-			a.selected.Set(a.pendingRestoreHash)
-			a.selectedMany.Replace(a.pendingRestoreHash)
+		// for the repository it was remembered in. Beyond the
+		// first page, page deeper (bounded: 20,000 commits) so
+		// a deep selection survives relaunch; not found within
+		// the bound keeps the HEAD selection.
+		if repo.Root == a.pendingRestoreRepo {
+			found := slices.ContainsFunc(commits,
+				func(c git.Commit) bool { return c.Hash == a.pendingRestoreHash })
+			for !found && a.logHasMore.Peek() && len(a.rawCommits) < 20000 {
+				page, err := repo.LogPage(ctx, len(a.rawCommits), logPageSize)
+				if err != nil || len(page.Commits) == 0 {
+					break
+				}
+				a.rawCommits = append(a.rawCommits, page.Commits...)
+				a.logTotal.Set(page.Total)
+				a.logHasMore.Set(page.HasMore)
+				found = slices.ContainsFunc(page.Commits,
+					func(c git.Commit) bool { return c.Hash == a.pendingRestoreHash })
+			}
+			if found {
+				if len(a.rawCommits) > limit {
+					commits = git.SpliceStashes(a.rawCommits, a.stashRows)
+					a.graphLayout = graph.Compute(commits, repo.Head)
+					a.tableLayout.Set(ui.TableLayout{Widths: map[string]float32{
+						"Graph": graphColumnWidth(a.graphLayout.Lanes),
+					}})
+					a.commits.Set(commits)
+				}
+				a.selected.Set(a.pendingRestoreHash)
+				a.selectedMany.Replace(a.pendingRestoreHash)
+			}
 		}
 		a.pendingRestoreHash, a.pendingRestoreRepo = "", ""
 	}
@@ -1340,6 +1434,10 @@ func (a *App) loadSync(ctx context.Context, repo *git.Repo) {
 // the cheap half of load, run alone after staging so checking a box
 // does not re-read the whole Log.
 func (a *App) loadStatus(ctx context.Context, repo *git.Repo) error {
+	// Exact Status here: a 2s cached status (git.StatusCached,
+	// engine-level for repeat callers) proved able to hide a
+	// bare working-tree edit from an explicit refresh, and
+	// correctness beats the ~46ms it saves.
 	changes, err := repo.Status(ctx)
 	if err != nil {
 		return err
@@ -1446,6 +1544,12 @@ func (a *App) runOp(name string, timeout time.Duration,
 	a.notifyMenu()
 	finish := func(result opResult, err error) {
 		a.busy.Set(false)
+		if a.repo != nil {
+			// The op may have changed only the working tree
+			// (discard/shelve), which the status fingerprint
+			// cannot see — never serve the cached status here.
+			a.repo.InvalidateStatusCache()
+		}
 		defer a.notifyMenu()
 		if result.statusOnly {
 			a.refreshStatus()
@@ -1867,7 +1971,8 @@ func (a *App) View() {
 	ui.Watch(func() string {
 		return a.logQuery.Get() + "\x00" + a.logBranch.Get() + "\x00" +
 			a.logAuthor.Get() + "\x00" + a.logDate.Get() + "\x00" +
-			fmt.Sprint(a.logRegex.Get(), a.logCase.Get())
+			fmt.Sprint(a.logRegex.Get(), a.logCase.Get()) + "\x00" +
+			a.logRange.Get() + "\x00" + a.logPath.Get()
 	}, func(_, _ string) { a.scheduleFilterSearch() })
 	// Editing the Push dialog's target recomputes what would be sent.
 	ui.Watch(func() string {
@@ -1914,6 +2019,7 @@ func (a *App) View() {
 		a.everydayDialogs()
 		a.gapsDialogs()
 		a.lastGapsDialogs()
+		a.deepen2Dialogs()
 		// No repository open is the welcome screen (recents,
 		// Open…, Clone…), not an empty main page behind an
 		// error banner.

@@ -45,7 +45,9 @@ func (a *App) logFilterActive() bool {
 	return strings.TrimSpace(a.logQuery.Get()) != "" ||
 		a.logBranch.Get() != allBranches ||
 		a.logAuthor.Get() != allUsers ||
-		a.logDate.Get() != allDates
+		a.logDate.Get() != allDates ||
+		strings.TrimSpace(a.logRange.Get()) != "" ||
+		strings.TrimSpace(a.logPath.Get()) != ""
 }
 
 func (a *App) clearLogFilter() {
@@ -55,6 +57,8 @@ func (a *App) clearLogFilter() {
 	a.logBranch.Set(allBranches)
 	a.logAuthor.Set(allUsers)
 	a.logDate.Set(allDates)
+	a.logRange.Set("")
+	a.logPath.Set("")
 	a.filterGen++
 	a.filterResults.Set(nil)
 }
@@ -92,6 +96,8 @@ func (a *App) runFilterSearch() {
 		Regex:         a.logRegex.Peek(),
 		CaseSensitive: a.logCase.Peek(),
 		Limit:         1000,
+		Range:         strings.TrimSpace(a.logRange.Peek()),
+		Path:          strings.TrimSpace(a.logPath.Peek()),
 	}
 	if b := a.logBranch.Peek(); b != allBranches {
 		query.Branch = b
@@ -177,13 +183,19 @@ func (a *App) branchFilterOptions() []string {
 	return options
 }
 
-// authorFilterOptions is All users plus every author in the loaded
-// Log page (full-history author enumeration is a whole-history scan
-// IntelliJ does from its index; Headlane has no index yet — the
-// search itself is full-history once an author is chosen).
+// authorFilterOptions is All users plus every author in the
+// author index (git shortlog --all, cached in .git/headlane —
+// deepen2), falling back to the loaded Log page before the index
+// has been read.
 func (a *App) authorFilterOptions() []string {
 	seen := map[string]bool{}
 	options := []string{allUsers}
+	for _, au := range a.authorIndex {
+		if au.Name != "" && !seen[au.Name] {
+			seen[au.Name] = true
+			options = append(options, au.Name)
+		}
+	}
 	for _, c := range a.commits.Get() {
 		if c.Author != "" && !seen[c.Author] {
 			seen[c.Author] = true
@@ -362,6 +374,10 @@ func (a *App) logToolbar() {
 			Style(s.Width(220))
 		ui.Checkbox(a.logRegex, "Regex").Label("Regex search")
 		ui.Checkbox(a.logCase, "Case").Label("Case-sensitive search")
+		ui.TextInput(a.logRange).Placeholder("main..HEAD").
+			Label("Revision range filter").Style(s.Width(110))
+		ui.TextInput(a.logPath).Placeholder("path/").
+			Label("Path filter").Style(s.Width(90))
 		ui.Button("Go to…").Key("log-goto").Label("Go to hash or ref").
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 			OnClick(a.openGoTo)

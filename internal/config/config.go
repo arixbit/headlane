@@ -161,11 +161,21 @@ type Settings struct {
 	// Language is "", LanguageEN or LanguageZhCN ("" is
 	// English). Only the main menus and key actions are
 	// localised so far — see internal/ui/i18n.go.
-	CompactRefs   bool   `json:"compactRefs,omitempty"`
-	BranchSort    string `json:"branchSort,omitempty"`
-	DateFormat    string `json:"dateFormat,omitempty"`
-	AuthorDisplay string `json:"authorDisplay,omitempty"`
-	Language      string `json:"language,omitempty"`
+	// CommitGraphOptIn: user explicitly opted in to Headlane
+	// writing git's commit-graph file (.git/objects/info/
+	// commit-graph) for large-repo speed. Default false:
+	// Headlane never modifies the repository's object store
+	// silently; the write happens only from the explicit
+	// Settings/Git-menu action or after this opt-in.
+	CommitGraphOptIn bool `json:"commitGraphOptIn,omitempty"`
+	// ExternalEditorCommand opens a project-tree file in the
+	// user's editor ("code {file}"), "" = none configured.
+	ExternalEditorCommand string `json:"externalEditorCommand,omitempty"`
+	CompactRefs           bool   `json:"compactRefs,omitempty"`
+	BranchSort            string `json:"branchSort,omitempty"`
+	DateFormat            string `json:"dateFormat,omitempty"`
+	AuthorDisplay         string `json:"authorDisplay,omitempty"`
+	Language              string `json:"language,omitempty"`
 }
 
 // Default is the settings a fresh install starts with: update by

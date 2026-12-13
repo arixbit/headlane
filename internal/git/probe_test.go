@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,13 +28,23 @@ func TestLargeRepoProbe(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
+	// HEADLANE_PROBE_COMMITS scales the main chain (default
+	// 49,000 + 1,000 branch commits = 50,000; set 199000 for
+	// the 200k probe).
+	mainCommits := 49000
+	if v := os.Getenv("HEADLANE_PROBE_COMMITS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1000 {
+			t.Fatalf("HEADLANE_PROBE_COMMITS=%q: want integer >= 1000", v)
+		}
+		mainCommits = n
+	}
 	const (
-		mainCommits   = 49000
 		branches      = 20
 		branchCommits = 50
 		files         = 2000
-		total         = mainCommits + branches*branchCommits // 50,000
 	)
+	total := mainCommits + branches*branchCommits
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
@@ -77,8 +88,8 @@ func TestLargeRepoProbe(t *testing.T) {
 	if len(firstPage) != 500 {
 		t.Fatalf("first page len = %d, want 500", len(firstPage))
 	}
-	measure("LogPage(49500,500)", func() (string, error) {
-		page, err := repo.LogPage(ctx, 49500, 500)
+	measure("LogPage(deep,500)", func() (string, error) {
+		page, err := repo.LogPage(ctx, total-500, 500)
 		return fmt.Sprintf("len=%d total=%d hasMore=%v", len(page.Commits), page.Total, page.HasMore), err
 	})
 	measure("SearchLog rare text", func() (string, error) {
@@ -99,7 +110,7 @@ func TestLargeRepoProbe(t *testing.T) {
 	})
 
 	var all []git.Commit
-	measure("LogPage(0,50000)", func() (string, error) {
+	measure("LogPage(0,total)", func() (string, error) {
 		page, err := repo.LogPage(ctx, 0, total)
 		all = page.Commits
 		return fmt.Sprintf("len=%d total=%d", len(page.Commits), page.Total), err
@@ -111,7 +122,7 @@ func TestLargeRepoProbe(t *testing.T) {
 		layout := graph.Compute(firstPage, repo.Head)
 		return fmt.Sprintf("rows=%d lanes=%d valid=%v", len(layout.Rows), layout.Lanes, layout.Valid), nil
 	})
-	measure("graph.Compute 50000", func() (string, error) {
+	measure("graph.Compute total", func() (string, error) {
 		layout := graph.Compute(all, repo.Head)
 		return fmt.Sprintf("rows=%d lanes=%d valid=%v", len(layout.Rows), layout.Lanes, layout.Valid), nil
 	})
@@ -126,6 +137,38 @@ func TestLargeRepoProbe(t *testing.T) {
 	measure("Status dirty", func() (string, error) {
 		changes, err := repo.Status(ctx)
 		return fmt.Sprintf("changes=%d", len(changes)), err
+	})
+	// Commit-graph: write explicitly (as the UI offer does) and
+	// re-measure the walk-heavy operations.
+	measure("commit-graph write", func() (string, error) {
+		cmd := exec.Command("git", "commit-graph", "write", "--reachable")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	})
+	measure("LogPage(0,500) graph", func() (string, error) {
+		page, err := repo.LogPage(ctx, 0, 500)
+		return fmt.Sprintf("len=%d total=%d", len(page.Commits), page.Total), err
+	})
+	measure("LogPage(deep,500) graph", func() (string, error) {
+		page, err := repo.LogPage(ctx, total-500, 500)
+		return fmt.Sprintf("len=%d total=%d", len(page.Commits), page.Total), err
+	})
+	measure("SearchLog rare graph", func() (string, error) {
+		commits, err := repo.SearchLog(ctx, git.LogQuery{Text: "rare-needle-xyz"})
+		return fmt.Sprintf("len=%d", len(commits)), err
+	})
+	measure("shortlog authors", func() (string, error) {
+		cmd := exec.Command("git", "shortlog", "-sne", "--all")
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		lines := 0
+		for _, b := range out {
+			if b == '\n' {
+				lines++
+			}
+		}
+		return fmt.Sprintf("authors=%d", lines), err
 	})
 }
 

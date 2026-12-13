@@ -114,6 +114,9 @@ func (a *App) protectedWarning(branch string) string {
 // and remotes from the open repository when there is one.
 func (a *App) openSettings() {
 	a.settingsExtDiff.Set(a.settings.ExternalDiffCommand)
+	a.settingsExtEditor.Set(a.settings.ExternalEditorCommand)
+	a.settingsGraphOptIn.Set(a.settings.CommitGraphOptIn)
+	a.settingsDiffPreset.Set("Custom")
 	a.writePresentationSignals()
 	a.settingsMethod.Set(a.settings.UpdateMethod)
 	a.settingsProtected.Set(strings.Join(a.settings.ProtectedBranches, "\n"))
@@ -154,6 +157,8 @@ func (a *App) confirmSettings() {
 	a.settings.UpdateMethod = a.settingsMethod.Peek()
 	a.settings.ProtectedBranches = protected
 	a.settings.ExternalDiffCommand = strings.TrimSpace(a.settingsExtDiff.Peek())
+	a.settings.ExternalEditorCommand = strings.TrimSpace(a.settingsExtEditor.Peek())
+	a.settings.CommitGraphOptIn = a.settingsGraphOptIn.Peek()
 	a.readPresentationSignals()
 	a.updateMethod.Set(a.settings.UpdateMethod)
 	if a.saveSettings() {
@@ -166,7 +171,7 @@ func (a *App) confirmSettings() {
 
 func (a *App) settingsDialogs() {
 	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
-		panel.Style(s.Width(520))
+		panel.Style(s.Width(640))
 		ui.Text("Settings").Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Headlane "+version.String()).
@@ -181,10 +186,10 @@ func (a *App) settingsDialogs() {
 		ui.Text("Update Project default").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		ui.RadioGroup(func() {
 			ui.Radio(a.settingsMethod, string(git.UpdateMerge),
-				"Merge the incoming changes into the current branch").
+				"Merge incoming changes").
 				Label("Default update by merge")
 			ui.Radio(a.settingsMethod, string(git.UpdateRebase),
-				"Rebase the current branch on top of the incoming changes").
+				"Rebase onto incoming changes").
 				Label("Default update by rebase")
 		})
 		ui.Text("Protected branches").Style(s.FontSize(12), s.FontWeight(s.Bold))
@@ -193,19 +198,34 @@ func (a *App) settingsDialogs() {
 			"protected branch warn inside their confirmation.").
 			Style(s.FontSize(11), muted)
 		ui.TextArea(a.settingsProtected).Placeholder("main\nrelease/*").
-			Label("Protected branches").Style(s.Height(72), s.Width(s.Fill))
-		ui.Text("External diff command").Style(s.FontSize(12), s.FontWeight(s.Bold))
-		ui.Text("Launched from a diff's External button with the two sides "+
-			"as temp files. {local} and {remote} are replaced with the "+
-			"paths (appended when absent). Empty disables it.").
-			Style(s.FontSize(11), muted)
-		ui.TextInput(a.settingsExtDiff).
-			Placeholder("code --diff {local} {remote}").
-			Label("External diff command")
+			Label("Protected branches").Style(s.Height(44), s.Width(s.Fill))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("External diff").Style(s.FontSize(12), muted, oneLine)
+			ui.Select(a.settingsDiffPreset, diffPresetOptions()).
+				Label("External diff tool preset")
+			ui.Button("Use").Key("settings-diff-preset").
+				Label("Use selected diff tool preset").
+				OnClick(a.applyDiffPreset)
+			ui.TextInput(a.settingsExtDiff).
+				Placeholder("code --diff {local} {remote}").
+				Label("External diff command").Style(s.Grow(1))
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("External editor").Style(s.FontSize(12), muted, oneLine)
+			ui.TextInput(a.settingsExtEditor).
+				Placeholder("code {file}").
+				Label("External editor command").Style(s.Grow(1))
+		})
+		ui.Checkbox(a.settingsGraphOptIn,
+			"Maintain commit-graph after fetches (off = never write .git/objects silently)").
+			Label("Maintain commit-graph after fetches")
 		a.presentationSettingsSection()
-		ui.Text("Commit identity").Style(s.FontSize(12), s.FontWeight(s.Bold))
-		ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)
-		ui.Text("Remotes").Style(s.FontSize(12), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Commit identity:").Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+			ui.Text(a.settingsIdentity).Style(s.FontSize(12), muted, oneLine)
+			ui.Box().Style(s.Grow(1))
+			ui.Text("Remotes").Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
+		})
 		ui.Show(func() bool { return len(a.settingsRemotes.Get()) == 0 }, func() {
 			ui.Text("No remotes defined for this repository.").
 				Style(s.FontSize(12), muted)
@@ -217,7 +237,7 @@ func (a *App) settingsDialogs() {
 					ui.Text(r.Name).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 					ui.Text(r.URL).Style(s.FontSize(12), muted, oneLine, s.Grow(1))
 				})
-			}).RowHeight(24).Label("Remotes").Style(s.Height(72), s.Width(s.Fill))
+			}).RowHeight(24).Label("Remotes").Style(s.Height(44), s.Width(s.Fill))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button("Define Remote…").Key("settings-define-remote").
 				Label("Define Remote").

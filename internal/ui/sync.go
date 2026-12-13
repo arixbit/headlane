@@ -330,7 +330,10 @@ func (a *App) doFetch() {
 		if err := repo.Fetch(ctx); err != nil {
 			return opResult{}, err
 		}
-		return opResult{status: "Fetched"}, nil
+		return opResult{status: "Fetched", after: func(error) bool {
+			a.maybeRefreshCommitGraph()
+			return false
+		}}, nil
 	})
 }
 

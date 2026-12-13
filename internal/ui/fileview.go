@@ -422,6 +422,14 @@ func (a *App) fileMenu(path string, deleted bool) func(m *ui.Menu) {
 		}
 		m.Item("File History").ID("file-history").Disabled(busy).
 			OnClick(func() { a.openHistory(path, "") })
+		m.Separator()
+		m.Item("Rename / Delete / New…").ID("file-ops").Disabled(busy).
+			OnClick(func() { a.openTreeOps(path, false) })
+		m.Item("Open in External Editor").ID("file-editor").Disabled(busy || deleted).
+			OnClick(func() {
+				a.toPath, a.toIsDir = path, false
+				a.doOpenExternalEditor()
+			})
 	}
 }
 

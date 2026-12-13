@@ -268,7 +268,29 @@ type LogQuery struct {
 	// Branch limits history to one branch: a local branch name,
 	// or a remote branch's short name ("origin/main"). "" is the
 	// whole Log revision set (branches, remotes, tags, HEAD).
+	// Mutually exclusive with Range.
 	Branch string
+	// Range limits history to a revision range with rev-list
+	// semantics: "A..B" is the commits reachable from B but not
+	// from A, "A...B" the symmetric difference (reachable from
+	// either, not from their merge bases). Both endpoints are
+	// required and must resolve to commits — branch and tag
+	// names, hashes, HEAD~2 and the like; an unresolvable or
+	// malformed range is an error naming it, never a silent
+	// empty result. Mutually exclusive with Branch, since both
+	// define the revision set.
+	Range string
+	// Path limits history to commits touching one repository
+	// path: a file, or a directory meaning everything under it,
+	// as a slash-separated path relative to the repository root
+	// ("internal/git/logpage.go", "internal/git"). The path is
+	// matched literally (no glob or pathspec magic) and need not
+	// exist in the working tree — a deleted file's history is
+	// the usual reason to ask. Absolute paths and paths escaping
+	// the repository ("../x") are errors. Note git's history
+	// simplification applies, as with git log -- path: merges
+	// that brought in no change to the path may be skipped.
+	Path string
 	// Since limits to commits committed at or after this time
 	// (git's --since, which reads the committer date).
 	Since time.Time
@@ -279,7 +301,11 @@ type LogQuery struct {
 
 // SearchLog searches the whole history, not just a loaded page,
 // and returns raw commits (no stash rows) newest first in
-// --topo-order, at most q.Limit of them.
+// --topo-order, at most q.Limit of them. Range replaces the
+// revision set and Path restricts to commits touching a path;
+// both combine with the other filters by AND, hash-prefix Text
+// included — a hash outside the range, or whose commit did not
+// touch the path, does not match.
 //
 // A hash-prefix Text only matches when the prefix resolves to a
 // single commit that is reachable from the searched revision set
@@ -306,7 +332,20 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 	if limit <= 0 {
 		limit = SearchLogDefaultLimit
 	}
-	revs, err := r.searchRevs(ctx, q.Branch)
+	if q.Range != "" && q.Branch != "" {
+		return nil, fmt.Errorf("log search: Range %q and Branch %q both define the revision set; set only one",
+			q.Range, q.Branch)
+	}
+	pathSpec, err := validateLogPath(q.Path)
+	if err != nil {
+		return nil, err
+	}
+	var revs []string
+	if q.Range != "" {
+		revs, err = r.searchRangeRevs(ctx, q.Range)
+	} else {
+		revs, err = r.searchRevs(ctx, q.Branch)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -333,6 +372,9 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 		args = append(args, extra...)
 		args = append(args, revs...)
 		args = append(args, logFormat)
+		if pathSpec != "" {
+			args = append(args, "--", pathSpec)
+		}
 		out, err := r.runner.Run(ctx, r.Root, args...)
 		if err != nil {
 			return nil, err
@@ -493,7 +535,7 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 	}
 	if hashMatch != "" {
 		if _, ok := matches[hashMatch]; !ok {
-			row, ok, err := r.hashMatchRow(ctx, hashMatch, revs, filterArgs)
+			row, ok, err := r.hashMatchRow(ctx, hashMatch, revs, filterArgs, pathSpec, q.Range != "")
 			if err != nil {
 				return nil, err
 			}
@@ -520,6 +562,9 @@ func (r *Repo) SearchLog(ctx context.Context, q LogQuery) ([]Commit, error) {
 	args := []string{"log", "--topo-order", "--format=%H"}
 	args = append(args, filterArgs...)
 	args = append(args, revs...)
+	if pathSpec != "" {
+		args = append(args, "--", pathSpec)
+	}
 	out, err := r.runner.Run(ctx, r.Root, args...)
 	if err != nil {
 		return nil, err
@@ -563,14 +608,85 @@ func (r *Repo) searchRevs(ctx context.Context, branch string) ([]string, error) 
 		branch, branch, branch)
 }
 
+// searchRangeRevs validates a LogQuery.Range and resolves it to
+// one revision argument built from full hashes ("<hashA>..<hashB>"
+// or "<hashA>...<hashB>"), so no endpoint syntax — flags, pathspec
+// colons, further ranges — can smuggle itself into the log query
+// that consumes it. Both endpoints are required; each must
+// resolve to a commit.
+func (r *Repo) searchRangeRevs(ctx context.Context, rangeText string) ([]string, error) {
+	sep := ".."
+	if strings.Contains(rangeText, "...") {
+		sep = "..."
+	}
+	left, right, ok := strings.Cut(rangeText, sep)
+	if !ok || left == "" || right == "" {
+		return nil, fmt.Errorf("invalid log range %q: want A..B or A...B with both endpoints", rangeText)
+	}
+	resolve := func(endpoint string) (string, error) {
+		if strings.HasPrefix(endpoint, "-") || strings.Contains(endpoint, "..") ||
+			strings.ContainsFunc(endpoint, func(c rune) bool {
+				return unicode.IsSpace(c) || unicode.IsControl(c)
+			}) {
+			return "", fmt.Errorf("invalid log range %q: bad endpoint %q", rangeText, endpoint)
+		}
+		out, err := r.runner.Run(ctx, r.Root,
+			"rev-parse", "--verify", "--quiet", endpoint+"^{commit}")
+		if err != nil {
+			return "", fmt.Errorf("invalid log range %q: %q does not resolve to a commit",
+				rangeText, endpoint)
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	leftHash, err := resolve(left)
+	if err != nil {
+		return nil, err
+	}
+	rightHash, err := resolve(right)
+	if err != nil {
+		return nil, err
+	}
+	return []string{leftHash + sep + rightHash}, nil
+}
+
+// validateLogPath turns a LogQuery.Path into a literal pathspec,
+// or "" for no path filter. The path must be relative to the
+// repository root and stay inside it; leading '-' and ':' are
+// refused so the value can never be read as a flag or as pathspec
+// magic, and the :(literal) prefix keeps glob characters in a
+// real file name literal.
+func validateLogPath(p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "-") ||
+		strings.HasPrefix(p, ":") ||
+		strings.ContainsFunc(p, unicode.IsControl) ||
+		(len(p) >= 3 && p[1] == ':' && (p[2] == '/' || p[2] == '\\') &&
+			(p[0] >= 'a' && p[0] <= 'z' || p[0] >= 'A' && p[0] <= 'Z')) {
+		return "", fmt.Errorf("invalid log path %q: want a path relative to the repository root", p)
+	}
+	clean := path.Clean(p)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("invalid log path %q: want a file or directory inside the repository", p)
+	}
+	return ":(literal)" + clean, nil
+}
+
 // hashMatchRow fetches a hash-prefix match's Log row when the
-// commit is reachable from revs and passes the Author/Since
+// commit is in the searched set and passes the Author/Since
 // filters; ok is false when it is not or does not. The filters
 // ride on the --no-walk query itself (git applies --author and
-// --since to the named commit), and reachability is a rev-list
-// count of what the commit reaches that revs do not: zero exactly
-// when revs reach the commit (and therefore its ancestors too).
-func (r *Repo) hashMatchRow(ctx context.Context, hash string, revs, filterArgs []string) (Commit, bool, error) {
+// --since to the named commit). Membership in the plain revision
+// set is a rev-list count of what the commit reaches that revs
+// do not: zero exactly when revs reach the commit. With a Range
+// or a Path that shortcut does not hold (a range is not a
+// reachability set, and --no-walk ignores pathspecs), so
+// membership is read off the searched set itself — a rev-list of
+// revs with the pathspec, scanned for the hash. That walk is the
+// price of a hash-prefix search combined with Range/Path, and
+// only that combination pays it.
+func (r *Repo) hashMatchRow(ctx context.Context, hash string, revs, filterArgs []string, pathSpec string, ranged bool) (Commit, bool, error) {
 	args := []string{"log", "--no-walk"}
 	args = append(args, filterArgs...)
 	args = append(args, logFormat, hash)
@@ -588,15 +704,31 @@ func (r *Repo) hashMatchRow(ctx context.Context, hash string, revs, filterArgs [
 	if len(commits) != 1 {
 		return Commit{}, false, fmt.Errorf("git log --no-walk %s: got %d commits, want 1", hash, len(commits))
 	}
-	args = append([]string{"rev-list", "--count", hash, "--not"}, revs...)
+	if pathSpec == "" && !ranged {
+		args = append([]string{"rev-list", "--count", hash, "--not"}, revs...)
+		out, err = r.runner.Run(ctx, r.Root, args...)
+		if err != nil {
+			return Commit{}, false, err
+		}
+		if strings.TrimSpace(string(out)) != "0" {
+			return Commit{}, false, nil
+		}
+		return commits[0], true, nil
+	}
+	args = append([]string{"rev-list"}, revs...)
+	if pathSpec != "" {
+		args = append(args, "--", pathSpec)
+	}
 	out, err = r.runner.Run(ctx, r.Root, args...)
 	if err != nil {
 		return Commit{}, false, err
 	}
-	if strings.TrimSpace(string(out)) != "0" {
-		return Commit{}, false, nil
+	for _, line := range strings.Fields(string(out)) {
+		if line == hash {
+			return commits[0], true, nil
+		}
 	}
-	return commits[0], true, nil
+	return Commit{}, false, nil
 }
 
 func capCommits(commits []Commit, limit int) []Commit {

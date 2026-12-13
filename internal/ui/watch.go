@@ -147,6 +147,7 @@ func (a *App) doRefresh(kind watch.Kind) {
 	if a.repo == nil {
 		return
 	}
+	a.repo.InvalidateStatusCache()
 	if kind == watch.Git {
 		// An auto-refresh must not clear an operation error the
 		// user has not seen yet — our own failed operation echoes

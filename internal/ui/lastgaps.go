@@ -436,7 +436,7 @@ func (a *App) doFolderCopy() {
 // --- extract changes from HEAD (split the last commit) ---
 
 func (a *App) openExtract(c git.Commit) {
-	if a.repo == nil || a.busy.Peek() || c.Hash != a.repo.Head {
+	if a.repo == nil || a.busy.Peek() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
@@ -446,7 +446,7 @@ func (a *App) openExtract(c git.Commit) {
 		a.errMsg.Set(err.Error())
 		return
 	}
-	pushed, _ := a.repo.HeadPushed(ctx)
+	pushed, _ := a.repo.CommitPushed(ctx, c.Hash)
 	a.exTarget = c
 	a.exPushed = pushed
 	a.exFiles.Set(files)
@@ -488,7 +488,10 @@ func (a *App) extractNote() string {
 	note := fmt.Sprintf("Check the files to extract from %s '%s'. "+
 		"The remaining files are recommitted with the same message; "+
 		"the extracted files return to the working tree unstaged, "+
-		"ready to commit separately. %d of %d file(s) checked.",
+		"ready to commit separately. A non-HEAD commit is split via "+
+		"interactive-rebase edit; if a later commit touches an extracted "+
+		"file the rebase stops for you to resolve or abort. "+
+		"%d of %d file(s) checked.",
 		a.exTarget.Short, a.exTarget.Subject, checked, len(files))
 	if len(a.exTarget.Parents) == 0 {
 		note += " This is a root commit — there is no parent to split against."
@@ -532,7 +535,7 @@ func (a *App) doExtract() {
 	repo := a.repo
 	a.runOp("Extracting changes from "+a.exTarget.Short, writeTimeout,
 		func(ctx context.Context) (opResult, error) {
-			hash, err := repo.ExtractFromHead(ctx, paths)
+			hash, err := repo.ExtractFromCommit(ctx, a.exTarget.Hash, paths)
 			if err != nil {
 				return opResult{}, err
 			}
@@ -785,6 +788,19 @@ func (a *App) lastGapsDialogs() {
 			a.tpPane("Index", a.tpStaged, "tp-index")
 			a.tpPane("Working Tree", a.tpWorking, "tp-working")
 		})
+		ui.Show(func() bool { return len(a.tpHunkRows()) > 0 }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text("Stage hunk:").Style(s.FontSize(11), muted, oneLine)
+				for _, i := range a.tpHunkRows() {
+					i := i
+					ui.Button(fmt.Sprintf("%d", i+1)).
+						Key(fmt.Sprintf("tp-stage-hunk-%d", i)).
+						Label(fmt.Sprintf("Stage hunk %d", i+1)).
+						Disabled(func() bool { return a.busy.Get() }).
+						OnClick(func() { a.tpStageHunk(i) })
+				}
+			})
+		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Button("Stage All").Key("tp-stage-all").
 				Label("Stage the whole file").
@@ -862,6 +878,10 @@ func (a *App) lastGapsDialogs() {
 					_, ok := a.selectedFolderEntry()
 					return !ok || a.busy.Get()
 				}).OnClick(func() { a.askFolderCopy(false) })
+			ui.Button("Synchronize…").Key("fc-sync").
+				Label("Synchronize folders with a checked plan").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.openFolderSync)
 			ui.Box().Style(s.Grow(1))
 			ui.PrimaryButton("Close").Key("fc-close").
 				Label("Close folder compare").
@@ -900,6 +920,18 @@ func (a *App) lastGapsDialogs() {
 			ui.Button("Cancel").Key("extract-cancel").
 				Label("Cancel extract").
 				OnClick(func() { a.exOpen.Set(false) })
+			ui.Show(func() bool {
+				return a.repo != nil && a.exTarget.Hash == a.repo.Head &&
+					len(a.extractPaths()) == 1
+			}, func() {
+				ui.Button("Extract Hunks…").Key("extract-hunks").
+					Label("Extract hunks of the checked file").
+					OnClick(func() {
+						paths := a.extractPaths()
+						a.exOpen.Set(false)
+						a.openExtractHunks(a.exTarget, paths[0])
+					})
+			})
 			ui.PrimaryButton("Extract").Key("extract-confirm").
 				Label("Extract checked files from this commit").
 				Disabled(func() bool { return !a.extractValid() }).
@@ -931,6 +963,18 @@ func (a *App) lastGapsDialogs() {
 			Label("Local History snapshots").
 			Style(s.Height(200), s.Width(s.Fill))
 		ui.Text(a.lhNote).Style(s.FontSize(11), muted)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(a.lhLabelText).Placeholder("Label for selected snapshot").
+				Label("Snapshot label").Style(s.Grow(1))
+			ui.Button("Set Label").Key("lh-set-label").
+				Label("Set label on selected snapshot").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.doLabelLocalHistory)
+			ui.Button("Restore Directory at This Time…").Key("lh-restore-dir").
+				Label("Restore directory to selected snapshot time").
+				Disabled(func() bool { return a.busy.Get() }).
+				OnClick(a.doRestoreLocalHistoryDir)
+		})
 		editor.View(a.lhEditor).Key("lh-content").
 			Label("Snapshot content").
 			Style(s.Grow(1), s.Width(s.Fill),

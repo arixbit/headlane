@@ -344,3 +344,22 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   pointer-vs-content (still 浅: NO migrate deliberately,
   subdir-pattern untrack may mismatch verbatim, two-pane dialog
   not shared diff surface).
+
+- Deepen-shallow batch 2 (audit 82 有*/31 浅/3 没有) is done:
+  commit-graph explicit/opt-in only (Settings toggle, fetch hook;
+  NEVER silent .git/objects writes) + Repository Maintenance
+  dialog (graph/shallow/partial/authors), author index cache +
+  signature badge cache + StatusCached dedupe (load/watcher
+  invalidate first) in git/deepen2_perf.go; LogQuery Range/Path;
+  project-tree Rename/Delete/New + external editor, folder sync
+  plan (newer wins, conflicts never applied, deletes never
+  pre-checked), ExtractFromCommit non-HEAD via rebase-edit +
+  ExtractHunksFromHead, batch branch push/update-ff, diff-tool
+  presets, Local History label + directory restore in
+  git/deepen2_ops.go; UI in ui/deepen2.go. Probe numbers in audit
+  (200k first page 2.91s→478ms with commit-graph; text search
+  still ~3.2s). Upgraded: shallow, project tree, folder sync,
+  range/path, batch branches, extract. Still 浅 incl. large-repo
+  (no inverted index), three-pane (read-only panes), external
+  diff (no per-type/merge), Local History (only while running),
+  state persistence (no dialog sizes/multi-window).

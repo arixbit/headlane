@@ -354,6 +354,9 @@ func (a *App) dirMenu(dir string) func(m *ui.Menu) {
 		m.Item("Directory History…").ID("dir-history").
 			Disabled(a.busy.Peek()).
 			OnClick(func() { a.openDirHistory(dir) })
+		m.Item("Rename / Delete / New…").ID("dir-ops").
+			Disabled(a.busy.Peek()).
+			OnClick(func() { a.openTreeOps(dir, true) })
 	}
 }
 
