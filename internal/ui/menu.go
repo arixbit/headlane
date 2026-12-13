@@ -135,7 +135,7 @@ func (a *App) Menu() *mygo.Menu {
 		{Role: mygo.RoleEditMenu},
 		{Label: L("Git"), Submenu: []*mygo.MenuItem{
 			menuItem("git:commit", L("Commit…"), a.effectiveBinding("commit").accelerator(),
-				opened, a.focusCommitMessage),
+				opened, a.openCommitDialog),
 			menuItem("git:commit-push", L("Commit and Push…"), a.effectiveBinding("commit-push").accelerator(),
 				commitOK, a.doCommitAndPush),
 			mygo.Separator(),
@@ -251,15 +251,90 @@ func (a *App) Menu() *mygo.Menu {
 	})
 }
 
-// focusCommitMessage is Commit… (Ctrl/⌘K) and Show Commit
-// Window (Alt+0): the Commit panel is always visible in
-// Headlane's layout, so invoking Commit focuses its message
-// field — IntelliJ opens/selects the commit tool window the
-// same way; it does not commit blind.
+// focusCommitMessage is Show Commit Window (Alt+0): the Commit
+// panel is always visible in Headlane's layout, so showing it
+// focuses its message field.
 func (a *App) focusCommitMessage() {
 	if a.msgEl != nil {
 		a.msgEl.Focus()
 	}
+}
+
+// openCommitDialog is Commit… (Ctrl/⌘K): IntelliJ opens the
+// commit dialog, so Headlane does too (Mac check 2026-12-13 —
+// focus-only read as a broken shortcut). The dialog reuses the
+// panel's exact state: same checkboxes (checked = staged), same
+// message draft, same commitState guards; nothing commits blind.
+func (a *App) openCommitDialog() {
+	if !a.opened.Peek() {
+		return
+	}
+	a.opsOpen.Set(false)
+	a.commitOpen.Set(true)
+}
+
+// commitDialog hosts the ⌘K commit dialog beside the other
+// menu dialogs.
+func (a *App) commitDialog() {
+	ui.Dialog(a.commitOpen, func(panel ui.Element) {
+		panel.Style(s.Width(560))
+		ui.Text(a.lt("Commit Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(func() string {
+			if len(a.clState.Lists) > 1 {
+				return fmt.Sprintf("Changelist: %s", a.clState.Active().Name)
+			}
+			return fmt.Sprintf("%d modified, %d unversioned",
+				len(a.tracked.Get()), len(a.untracked.Get()))
+		}).Style(s.FontSize(11), muted, oneLine)
+		fileRow := func(c git.Change) {
+			ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.CheckboxState(a.checkedSignal(c.Path), "").
+					Label("Include " + c.Path + " in commit").
+					Disabled(func() bool {
+						return a.busy.Get() ||
+							(c.Conflicted() && a.opState.Get() == "")
+					}).
+					OnClick(func() { a.toggleStage(c) })
+				ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
+				ui.Text(string(c.Code())).Style(s.FontSize(11), s.FontWeight(s.Bold),
+					s.TextColor(s.Palette.Accent))
+			})
+		}
+		ui.List(a.tracked, func(c git.Change) string { return c.Path },
+			func(c git.Change, row ui.ListRow) { fileRow(c) }).
+			RowHeight(24).Label("Files to commit").
+			Style(s.Height(174), s.Width(s.Fill))
+		ui.Show(func() bool { return len(a.untracked.Get()) > 0 }, func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("Unversioned Files  %d", len(a.untracked.Get()))
+			}).Style(s.FontSize(12), muted, s.Padding(0, 8))
+			ui.List(a.untracked, func(c git.Change) string { return c.Path },
+				func(c git.Change, row ui.ListRow) { fileRow(c) }).
+				RowHeight(24).Label("Unversioned files to commit").
+				Style(s.Height(72), s.Width(s.Fill))
+		})
+		ui.TextArea(a.msg).Placeholder("Commit message").
+			Label("Commit message (dialog)").
+			Style(s.Height(96), s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string { _, reason := a.commitState(); return reason }).
+				Style(s.FontSize(11), muted, oneLine, s.Grow(1))
+			ui.Button(a.L("Cancel")).Key("commit-dialog-cancel").
+				OnClick(func() { a.commitOpen.Set(false) })
+			ui.Button(a.L("Commit and Push…")).Key("commit-dialog-push").
+				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
+				OnClick(func() {
+					a.commitOpen.Set(false)
+					a.doCommitAndPush()
+				})
+			ui.PrimaryButton(a.L("Commit")).Key("commit-dialog-commit").
+				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
+				OnClick(func() {
+					a.commitOpen.Set(false)
+					a.doCommit()
+				})
+		})
+	})
 }
 
 // rollbackTargetsForMenu is what Rollback… acts on from the
@@ -303,7 +378,7 @@ func (a *App) registerShortcuts() {
 		}
 	}
 	bind("search", a.focusLogSearch)
-	bind("commit", a.focusCommitMessage)
+	bind("commit", a.openCommitDialog)
 	bind("commit-push", func() {
 		if ok, _ := a.commitState(); ok {
 			a.doCommitAndPush()
@@ -356,7 +431,7 @@ func (a *App) menuDialogs() {
 			enabled func() bool
 			run     func()
 		}{
-			{"Commit…", func() bool { return a.opened.Get() }, a.focusCommitMessage},
+			{"Commit…", func() bool { return a.opened.Get() }, a.openCommitDialog},
 			{"Commit and Push…", func() bool {
 				ok, _ := a.commitState()
 				return ok

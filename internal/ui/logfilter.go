@@ -380,21 +380,18 @@ func reachableFrom(commits []git.Commit, tip string) map[string]bool {
 func (a *App) logToolbar() {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(6), s.Align(s.Center),
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Text(a.lt("Branch:")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.logBranch, a.branchFilterOptions).Label("Branch filter")
-		ui.Text(a.lt("User:")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.logAuthor, a.authorFilterOptions).Label("User filter")
-		ui.Text(a.lt("Date:")).Style(s.FontSize(12), muted, oneLine)
 		ui.Select(a.logDate, dateFilterOptions).Label("Date filter")
 		a.logSearchEl = ui.SearchField(a.logQuery)
 		a.logSearchEl.Placeholder("Search commits").Label("Search commits").
-			Style(s.Width(220))
+			Style(s.Width(150))
 		ui.Checkbox(a.logRegex, "Regex").Label("Regex search")
 		ui.Checkbox(a.logCase, "Case").Label("Case-sensitive search")
 		ui.TextInput(a.logRange).Placeholder("main..HEAD").
-			Label("Revision range filter").Style(s.Width(110))
+			Label("Revision range filter").Style(s.Width(90))
 		ui.TextInput(a.logPath).Placeholder("path/").
-			Label("Path filter").Style(s.Width(90))
+			Label("Path filter").Style(s.Width(70))
 		ui.Button(a.L("Go to…")).Key("log-goto").Label("Go to hash or ref").
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 			OnClick(a.openGoTo)

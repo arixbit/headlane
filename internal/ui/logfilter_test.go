@@ -80,7 +80,10 @@ func TestFilterCommitsTextBranchAuthorDate(t *testing.T) {
 func TestLogToolbarFiltersRealRepo(t *testing.T) {
 	a := NewApp(makeBranchRepo(t))
 	tt := ui.NewTester(a.View, 1642, 1015)
-	if !tt.HasText("Branch:") || !tt.HasText("User:") || !tt.HasText("Date:") {
+	// No Branch:/User:/Date: text labels: they pushed the toolbar
+	// past the Log pane width at the default frame (Mac check
+	// 2026-12-13); the selects carry accessible labels instead.
+	if !tt.HasText("Regex") || !tt.HasText("Case") || !tt.HasText("Go to…") {
 		t.Fatalf("filter toolbar missing; texts=%q", tt.Texts())
 	}
 	total := len(a.commits.Peek())

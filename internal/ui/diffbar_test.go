@@ -157,3 +157,33 @@ func TestImageDiffWorkingTree(t *testing.T) {
 	a.diffImgMode.Set("Swipe")
 	tt.Frame()
 }
+
+// Regression (Mac check 2026-12-13): switching the working diff to
+// side-by-side left the old pane blank. DiffView decides its
+// structure at mount, so a layout toggle must remount it.
+func TestDiffSplitToggleRemountsOldSide(t *testing.T) {
+	a := NewApp(makeChangesRepo(t))
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openWorkingDiff("a.txt")
+	tt.Frame()
+	if _, ok := tt.Find("New text"); !ok {
+		t.Fatalf("unified diff new side missing; texts=%q", tt.Texts())
+	}
+	a.diffSplit.Set(true)
+	a.applyDiffOptions(false)
+	tt.Frame()
+	oldRect, ok := tt.Find("Old text")
+	if !ok || oldRect.W < 100 {
+		t.Errorf("split diff old side blank: rect=%+v ok=%v; texts=%q", oldRect, ok, tt.Texts())
+	}
+	newRect, ok := tt.Find("New text")
+	if !ok || newRect.W < 100 {
+		t.Errorf("split diff new side missing: rect=%+v ok=%v", newRect, ok)
+	}
+	a.diffSplit.Set(false)
+	a.applyDiffOptions(false)
+	tt.Frame()
+	if _, ok := tt.Find("New text"); !ok {
+		t.Errorf("back to unified: new side missing; texts=%q", tt.Texts())
+	}
+}

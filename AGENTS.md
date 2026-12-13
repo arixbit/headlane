@@ -156,8 +156,9 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   File/Edit/Git/View/Window/Help via MyGo App.SetMenu, rebuilt
   on state fingerprint change; IntelliJ VCS shortcuts
   (CmdOrCtrl+K/+Alt+K/+T/+Shift+K/+Alt+Z, Alt+`, Alt+9/0, +F,
-  +O, Settings) registered in-window too; Commit… focuses the
-  message field (panel is always visible), Git Operations
+  +O, Settings) registered in-window too; Commit… (⌘K) opens
+  the commit dialog (panel state reused; Alt+0 Show Commit
+  Window focuses the panel message field), Git Operations
   popup is a dialog list. No keymap customization, no
   Next/Previous Change, no unshallow, no hosting-account
   browsing — audit marks shortcuts/shallow 浅.
@@ -472,3 +473,16 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   wired (Button/Checkbox a.L, Text a.lt). Full test suite is
   the hardening gate. Still 浅: same structural list; Mac
   verification + real-user hardening remain 没有.
+
+- Mac real-device check 1 (2026-12-13, YiYi, source build):
+  watcher now arms at View mount (path-arg launch previously
+  never armed it — load() ran before post existed); diff
+  layout toggle remounts DiffView via DynamicOn (DiffView
+  builds unified/split structure at mount; Refresh does not
+  rebuild — old side stayed unmounted, blank left pane);
+  defaults leftW 430->480, rightPct 60->64, Log toolbar
+  labels dropped + fields narrowed (numbers 待真机微调 vs
+  Rebased); ⌘K opens commit dialog; release.sh empty-array
+  expansion made bash-3.2-safe. Trackpad scroll feel still
+  untested; split-diff long-line truncation to re-verify on
+  Mac now that the old side mounts.

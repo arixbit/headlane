@@ -158,7 +158,7 @@ func TestLineSelectionAccumulatesAndDiscards(t *testing.T) {
 		t.Errorf("drag-extend label wrong; texts=%q", tt.Texts())
 	}
 	// Clear selection drops everything.
-	if err := tt.Click("Clear selection"); err != nil {
+	if err := tt.Click("Clear line selection"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

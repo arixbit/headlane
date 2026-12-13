@@ -649,7 +649,7 @@ func (a *App) workingDiffPanel() {
 					return "Selected " + selectionSummary(sel) +
 						" · global lines, can span hunks"
 				}).Style(s.FontSize(11), muted, oneLine, s.Grow(1))
-				ui.Button(a.L("Clear selection")).Key("wd-clear-lines").
+				ui.Button(a.L("Clear")).Key("wd-clear-lines").
 					Label("Clear line selection").
 					Disabled(func() bool {
 						return a.busy.Get() || a.wdSelection.Get().Empty()
@@ -658,13 +658,13 @@ func (a *App) workingDiffPanel() {
 				ui.Show(func() bool {
 					return a.wdKind.Get() == int(git.WorkingUnstaged)
 				}, func() {
-					ui.Button(a.L("Stage selected lines")).Key("wd-stage-lines").
+					ui.Button(a.L("Stage lines")).Key("wd-stage-lines").
 						Label("Stage selected lines").
 						Disabled(func() bool {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
 						}).
 						OnClick(a.stageSelectedLines)
-					ui.Button(a.L("Discard selected lines…")).Key("wd-discard-lines").
+					ui.Button(a.L("Discard lines…")).Key("wd-discard-lines").
 						Label("Discard selected lines").
 						Disabled(func() bool {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"
@@ -674,7 +674,7 @@ func (a *App) workingDiffPanel() {
 				ui.Show(func() bool {
 					return a.wdKind.Get() == int(git.WorkingStaged)
 				}, func() {
-					ui.Button(a.L("Unstage selected lines")).Key("wd-unstage-lines").
+					ui.Button(a.L("Unstage lines")).Key("wd-unstage-lines").
 						Label("Unstage selected lines").
 						Disabled(func() bool {
 							return a.busy.Get() || a.wdSelection.Get().Empty() || a.diffWS.Get() != "Show"

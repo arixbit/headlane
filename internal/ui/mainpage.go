@@ -289,6 +289,7 @@ type App struct {
 	cloneCancel   context.CancelFunc
 	shortcutsOpen *ui.Signal[bool]
 	opsOpen       *ui.Signal[bool]
+	commitOpen    *ui.Signal[bool]
 	msgEl         *ui.TextAreaElement
 	// pickFolder is the native directory picker, injected so
 	// headless tests can drive Browse… without a window.
@@ -784,9 +785,9 @@ func NewApp(dir string) *App {
 		sort:            ui.NewSignal(ui.SortOrder{}),
 		selected:        ui.NewSignal(""),
 		selectedFile:    ui.NewSignal(""),
-		leftW:           ui.NewSignal[float32](430),
+		leftW:           ui.NewSignal[float32](480),
 		leftSplit:       ui.NewSignal[float32](54),
-		rightPct:        ui.NewSignal[float32](60),
+		rightPct:        ui.NewSignal[float32](64),
 		detailPct:       ui.NewSignal[float32](70),
 		msg:             ui.NewSignal(""),
 		leaf:            ui.NewSignal(""),
@@ -985,6 +986,7 @@ func NewApp(dir string) *App {
 		cloneProgress:           ui.NewSignal(""),
 		shortcutsOpen:           ui.NewSignal(false),
 		opsOpen:                 ui.NewSignal(false),
+		commitOpen:              ui.NewSignal(false),
 
 		subOpen:         ui.NewSignal(false),
 		subList:         ui.NewSignalFunc[[]git.Submodule](nil, nil),
@@ -1972,6 +1974,10 @@ func (a *App) View() {
 	// completion (reload, banner, re-enable) returns to this thread.
 	a.post = ui.Current().Post
 	a.uiCtx = ui.Current()
+	// Path-arg launch loads the repo in NewApp, before post exists,
+	// so load()'s startWatcher() no-ops there. Arm it now that the
+	// UI thread is live; same-root calls are idempotent.
+	a.startWatcher()
 	// Shortcuts re-register when the keymap changes in Settings:
 	// DynamicOn rebuilds this component, disposing the previous
 	// Shortcut set. (Watch/Effect callbacks run outside the
@@ -2098,6 +2104,7 @@ func (a *App) View() {
 		a.fileViewDialogs()
 		a.projectDialogs()
 		a.menuDialogs()
+		a.commitDialog()
 		a.commitOptionsDialogs()
 		a.everydayDialogs()
 		a.gapsDialogs()

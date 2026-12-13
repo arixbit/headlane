@@ -195,7 +195,7 @@ func (a *App) resetRepoState() {
 		a.clNewOpen, a.clRenameOpen, a.clDeleteOpen, a.shelveOpen,
 		a.unshelveOpen, a.deleteShelfOpen, a.shelfRenameOpen,
 		a.restoreOpen, a.openOpen, a.initOpen, a.opsOpen,
-		a.smartOpen, a.smartForceOpen, a.commitOptsOpen,
+		a.smartOpen, a.smartForceOpen, a.commitOptsOpen, a.commitOpen,
 		a.subOpen, a.subAddOpen, a.subRemoveOpen,
 		a.wtOpen, a.wtAddOpen, a.wtRemoveOpen, a.wtLockOpen,
 		a.lfsOpen, a.bisectOpen, a.reflogOpen,

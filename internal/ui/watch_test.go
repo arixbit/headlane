@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/arixbit/headlane/internal/watch"
+	"github.com/egoist/mygo/ui"
 )
 
 // makeManyCommits builds a repo with n commits, subjects "commit i",
@@ -176,4 +177,33 @@ func TestWatcherRefreshKeepsOperationError(t *testing.T) {
 	if a.errMsg.Peek() != "git branch: already exists" {
 		t.Fatalf("auto-refresh cleared operation error: %q", a.errMsg.Peek())
 	}
+}
+
+// Regression: path-arg launch (NewApp(dir)) loads before the UI
+// mounts, so the watcher must arm at View() time — external changes
+// then refresh without a manual ↻ first.
+func TestWatcherArmsOnViewMount(t *testing.T) {
+	dir := makeRepo(t)
+	a := NewApp(dir)
+	if a.watcher != nil {
+		t.Fatal("watcher armed before UI mount; test premise broken")
+	}
+	tt := ui.NewTester(a.View, 1642, 1015)
+	if a.watcher == nil {
+		t.Fatalf("watcher not armed on mount: %s", a.watchNote.Peek())
+	}
+	defer a.watcher.Close()
+	writeFile(t, dir, "mounted-new.txt", "hello\n")
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		for _, c := range a.untracked.Peek() {
+			if c.Path == "mounted-new.txt" {
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("external change never refreshed after mount; untracked=%v note=%q",
+		a.untracked.Peek(), a.watchNote.Peek())
 }

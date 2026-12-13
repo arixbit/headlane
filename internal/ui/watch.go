@@ -91,7 +91,7 @@ func (a *App) refreshBlocked() bool {
 		a.openOpen.Peek() || a.initOpen.Peek() || a.cloneOpen.Peek() ||
 		a.shortcutsOpen.Peek() || a.opsOpen.Peek() || a.aboutOpen.Peek() ||
 		a.smartOpen.Peek() || a.smartForceOpen.Peek() ||
-		a.commitOptsOpen.Peek() ||
+		a.commitOptsOpen.Peek() || a.commitOpen.Peek() ||
 		a.clNewOpen.Peek() || a.clRenameOpen.Peek() ||
 		a.clDeleteOpen.Peek() || a.shelveOpen.Peek() ||
 		a.unshelveOpen.Peek() || a.deleteShelfOpen.Peek() ||

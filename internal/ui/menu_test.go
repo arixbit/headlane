@@ -107,3 +107,55 @@ func TestShortcutsHelpAndOpsPopupRender(t *testing.T) {
 		t.Fatalf("ops popup missing; texts=%q", tt.Texts())
 	}
 }
+
+// ⌘K opens the commit dialog (IntelliJ shape), reusing panel
+// state: checking a file and writing the message there commits.
+func TestCommitDialogCommits(t *testing.T) {
+	dir := makeRepo(t)
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1642, 1015)
+	a.openCommitDialog()
+	tt.Frame()
+	if !a.commitOpen.Peek() {
+		t.Fatal("commit dialog did not open")
+	}
+	if !tt.HasText("Commit Changes") {
+		t.Fatalf("dialog title missing; texts=%q", tt.Texts())
+	}
+	// Cancel closes without committing.
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.commitOpen.Peek() {
+		t.Fatal("dialog still open after Cancel")
+	}
+	// Reopen, include README.md, write message, commit from dialog.
+	a.openCommitDialog()
+	tt.Frame()
+	if err := tt.Click("Include README.md in commit"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	a.msg.Set("dialog commit")
+	tt.Frame()
+	if err := tt.Click("Commit"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, tt, a)
+	if a.commitOpen.Peek() {
+		t.Error("dialog still open after Commit")
+	}
+	if a.errMsg.Peek() != "" {
+		t.Fatalf("commit error: %s", a.errMsg.Peek())
+	}
+	found := false
+	for _, c := range a.commits.Peek() {
+		if c.Subject == "dialog commit" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("dialog commit not in log; commits=%v", a.commits.Peek())
+	}
+}

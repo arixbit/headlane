@@ -419,8 +419,25 @@ func (a *App) diffBody(surface diffSurface, label string) {
 		_ = a.diffRev.Get()
 		return a.contentOf(surface).image == nil
 	}, func() {
-		editor.DiffView(a.diffState(surface)).Label(label).
-			Style(s.Grow(1), s.Width(s.Fill))
+		// DiffView builds its structure (unified: new editor only;
+		// split: both editors + bridge + divider) at mount from
+		// state.Layout, and Refresh() does not rebuild it. Remount
+		// on layout toggle or the old side stays unmounted — a
+		// blank left pane (Mac check 2026-12-13).
+		ui.DynamicOn(a.diffSplit.Get, func(split bool) {
+			// The remount fires on the signal write, before
+			// applyDiffOptions updates Layout; set it here so
+			// DiffView mounts the structure being switched to.
+			state := a.diffState(surface)
+			if split {
+				state.Layout = editor.DiffSplit
+			} else {
+				state.Layout = editor.DiffUnified
+			}
+			state.Connectors = split
+			editor.DiffView(state).Label(label).
+				Style(s.Grow(1), s.Width(s.Fill))
+		})
 	})
 }
 

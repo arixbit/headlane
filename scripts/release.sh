@@ -146,7 +146,9 @@ case ",$platforms," in
     ;;
 esac
 
-run mygo build -platform "$platforms" -version "$version" "${extra_flags[@]}"
+# ${arr[@]+...} form: bash 3.2 (macOS system bash) errors on
+# expanding an empty array under set -u.
+run mygo build -platform "$platforms" -version "$version" ${extra_flags[@]+"${extra_flags[@]}"}
 
 if [ "$dry_run" = 1 ]; then
   echo "release: dry run ok — version $version, platforms $platforms, host $(uname -s)."
