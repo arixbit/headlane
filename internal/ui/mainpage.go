@@ -1623,7 +1623,7 @@ func (a *App) runOp(name string, timeout time.Duration,
 		handled := result.after != nil && result.after(err)
 		if err != nil && !handled {
 			a.opStatus.Set("")
-			a.errMsg.Set(err.Error())
+			a.errMsg.Set(LocalizeGitError(a.settings.Language, err))
 		} else if err == nil {
 			a.opStatus.Set(result.status)
 		}
@@ -2226,7 +2226,7 @@ func (a *App) commitPanel() {
 			func(r changeRow, row ui.ListRow) {
 				if r.header {
 					list := r.list
-					row.Element().ContextMenu(a.changelistHeaderMenu(list))
+					row.Element().ContextMenu(a.changelistHeaderMenu(list)).OnDrop(func(paths []string, _ ui.Point) { a.dropOnChangelist(paths, list.ID) })
 					ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
 						s.Background(s.Palette.Surface)).Children(func() {
 						ui.Text(func() string {
@@ -2285,6 +2285,7 @@ func (a *App) commitPanel() {
 						s.TextColor(s.Palette.Accent))
 				})
 			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
+			DragRows(a.clDragRows).DragLabel(func(rows []int) string { return fmt.Sprintf("%d file(s)", len(a.clDragPaths(rows))) }).
 			Label("Changed files").Style(s.Height(174), s.Width(s.Fill))
 		ui.Text(func() string {
 			return fmt.Sprintf("Unversioned Files  %d", len(a.untracked.Get()))

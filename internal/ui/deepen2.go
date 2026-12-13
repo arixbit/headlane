@@ -651,11 +651,13 @@ func (a *App) extractHunksDialog() {
 	ui.Dialog(a.ehOpen, func(panel ui.Element) {
 		panel.Style(s.Width(640), s.Height(520))
 		ui.Text(func() string {
-			return "Extract Hunks — " + a.ehPath + " (" + a.ehTarget.Short + ")"
+			_ = a.presRev.Get()
+			return fmt.Sprintf(a.L("Extract Hunks — %s (%s)"),
+				a.ehPath, a.ehTarget.Short)
 		}).Style(s.FontSize(14), s.FontWeight(s.Bold), oneLine)
-		ui.Text("Checked hunks leave the HEAD commit and return unstaged; "+
+		ui.Text(a.lt("Checked hunks leave the HEAD commit and return unstaged; "+
 			"the rest is recommitted with the same message and author. "+
-			"The working tree must be clean.").
+			"The working tree must be clean.")).
 			Style(s.FontSize(11), muted)
 		rows := ui.NewMemoFunc(func() []int {
 			out := make([]int, len(a.ehHunks.Get()))
@@ -669,7 +671,8 @@ func (a *App) extractHunksDialog() {
 				h := a.ehHunks.Peek()[i]
 				ui.Row().Style(s.Height(24), s.Padding(0, 4), s.Gap(8),
 					s.Align(s.Center)).Children(func() {
-					ui.Checkbox(a.ehCheck(i), fmt.Sprintf("Hunk %d", i+1)).
+					ui.Checkbox(a.ehCheck(i),
+						fmt.Sprintf(a.L("Hunk %d"), i+1)).
 						Label(fmt.Sprintf("Extract hunk %d", i+1))
 					ui.Text(h.Header).Style(s.FontSize(11), muted, oneLine)
 				})
@@ -678,7 +681,7 @@ func (a *App) extractHunksDialog() {
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(a.L("Cancel")).Key("eh-cancel").Label("Cancel extract hunks").
 				OnClick(func() { a.ehOpen.Set(false) })
-			ui.PrimaryButton("Extract Checked Hunks").Key("eh-confirm").
+			ui.PrimaryButton(a.lt("Extract Checked Hunks")).Key("eh-confirm").
 				Label("Extract checked hunks").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doExtractHunks)
@@ -688,8 +691,11 @@ func (a *App) extractHunksDialog() {
 
 // --- three-pane per-hunk stage/unstage ---
 
-// tpHunks lists the unstaged hunks of the compared file for the
-// per-chunk buttons under the panes.
+// tpHunkRows lists the unstaged (Index → Working Tree) hunks of
+// the compared file for the per-hunk buttons under the panes.
+// Whole-file-only shapes (new/deleted/rename/binary/conflicted…)
+// list none: the Stage All button is their route, and the
+// WorkingDiff WholeOnly reason is why.
 func (a *App) tpHunkRows() []int {
 	c, ok := a.tpChange()
 	if !ok || a.repo == nil {
@@ -709,18 +715,74 @@ func (a *App) tpHunkRows() []int {
 	return out
 }
 
+// tpStagedHunkRows is the staged-side twin: the HEAD → Index
+// hunks behind the "Unstage hunk" buttons, kept in d6State so
+// the two sides' diffs (and their per-hunk fingerprints) never
+// overwrite each other.
+func (a *App) tpStagedHunkRows() []int {
+	c, ok := a.tpChange()
+	if !ok || a.repo == nil || !hasStaged(c) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+	defer cancel()
+	wd, err := a.repo.WorkingDiff(ctx, c, git.WorkingStaged)
+	if err != nil || wd.WholeOnly != "" {
+		return nil
+	}
+	a.d6s().tpStagedDiff = wd
+	out := make([]int, len(wd.Hunks))
+	for i := range out {
+		out[i] = i
+	}
+	return out
+}
+
+// tpStageHunk stages one unstaged hunk. The fingerprint is the
+// hunk's own (as in the Changes diff), not the whole patch's:
+// the engine re-reads the diff and refuses with ErrDiffChanged
+// when that exact hunk is no longer there. After the reload the
+// panes re-read from git's truth, so the Index pane shows the
+// hunk landed and the button rows recount.
 func (a *App) tpStageHunk(i int) {
 	c, ok := a.changeFor(a.tpPath)
-	if !ok || a.repo == nil {
+	if !ok || a.repo == nil || a.busy.Peek() ||
+		i < 0 || i >= len(a.tpDiff.Hunks) {
 		return
 	}
-	repo, path, fp := a.repo, a.tpPath, a.tpDiff.Fingerprint
+	repo, path, fp := a.repo, a.tpPath, a.tpDiff.Hunks[i].Fingerprint
 	a.runOp(fmt.Sprintf("Staging hunk %d of %s", i+1, path), writeTimeout,
 		func(ctx context.Context) (opResult, error) {
 			if err := repo.StageHunk(ctx, c, i, fp); err != nil {
 				return opResult{}, err
 			}
 			return opResult{status: fmt.Sprintf("Staged hunk %d of %s", i+1, path),
+				statusOnly: true, after: func(error) bool {
+					if a.tpOpen.Peek() {
+						a.loadThreePane(path)
+					}
+					return false
+				}}, nil
+		})
+}
+
+// tpUnstageHunk removes one staged hunk from the index (the
+// working tree is untouched), fingerprint-guarded exactly like
+// tpStageHunk, then reloads the panes.
+func (a *App) tpUnstageHunk(i int) {
+	c, ok := a.changeFor(a.tpPath)
+	diff := a.d6s().tpStagedDiff
+	if !ok || a.repo == nil || a.busy.Peek() ||
+		i < 0 || i >= len(diff.Hunks) {
+		return
+	}
+	repo, path, fp := a.repo, a.tpPath, diff.Hunks[i].Fingerprint
+	a.runOp(fmt.Sprintf("Unstaging hunk %d of %s", i+1, path), writeTimeout,
+		func(ctx context.Context) (opResult, error) {
+			if err := repo.UnstageHunk(ctx, c, i, fp); err != nil {
+				return opResult{}, err
+			}
+			return opResult{status: fmt.Sprintf("Unstaged hunk %d of %s", i+1, path),
 				statusOnly: true, after: func(error) bool {
 					if a.tpOpen.Peek() {
 						a.loadThreePane(path)

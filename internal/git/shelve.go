@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -150,12 +151,22 @@ func (r *Repo) ShelfPatch(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, shelfPatchName))
+	f, err := os.Open(filepath.Join(dir, shelfPatchName))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
+	}
+	defer f.Close()
+	// Preview only: cap the read (batch 6 hardening); a shelf
+	// patch past the cap is named, not loaded whole.
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileContentBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > MaxFileContentBytes {
+		return "", fmt.Errorf("shelf %s patch exceeds the %d-byte preview guard", id, MaxFileContentBytes)
 	}
 	return string(data), nil
 }

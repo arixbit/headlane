@@ -22,10 +22,11 @@ import (
 // format, main-menu language), Extract Changes from This Commit
 // (split HEAD), stash-vs-working-tree preview, and Local History.
 //
-// Honest limits, stated in the dialogs themselves: the three
-// panes are read-only and stage/unstage whole-file only (per-hunk
-// staging stays in the Changes diff, where the partial-staging
-// state lives); folder compare copies one file at a time behind
+// Honest limits, stated in the dialogs themselves: the HEAD pane
+// is read-only, the Index/Working Tree panes edit-and-save
+// (deepen5.go), and per-hunk stage/unstage buttons sit under the
+// panes beside whole-file Stage/Unstage All (line-level staging
+// stays in the Changes diff); folder compare copies one file at a time behind
 // a confirm and never deletes (no sync); Local History is
 // recorded only while Headlane runs; the language setting covers
 // the main menus and key items, not every dialog.
@@ -199,7 +200,8 @@ func (a *App) loadThreePane(path string) bool {
 	if a.tpPath == "" {
 		a.tpPath = path
 	}
-	a.tpTitle.Set("Compare HEAD / Index / Working Tree — " + a.tpPath)
+	a.tpTitle.Set(fmt.Sprintf(
+		a.L("Compare HEAD / Index / Working Tree — %s"), a.tpPath))
 	a.d5s().tpBinary = tp.Binary
 	a.d5s().tpStagedFP = git.StagedFingerprint(tp.Staged)
 	a.d5s().tpWorkingFP = git.StagedFingerprint(tp.Working)
@@ -213,21 +215,23 @@ func (a *App) loadThreePane(path string) bool {
 	}
 	var notes []string
 	if tp.Binary {
-		notes = append(notes, "A binary side shows no text; text sides still show.")
+		notes = append(notes, a.L("A binary side shows no text; text sides still show."))
 	}
 	if !tp.HeadExists {
-		notes = append(notes, "Not in HEAD (new file).")
+		notes = append(notes, a.L("Not in HEAD (new file)."))
 	}
 	if !tp.StagedExists {
-		notes = append(notes, "Not in the index (nothing staged).")
+		notes = append(notes, a.L("Not in the index (nothing staged)."))
 	}
 	if !tp.WorkingExists {
-		notes = append(notes, "Missing from the working tree (deleted).")
+		notes = append(notes, a.L("Missing from the working tree (deleted)."))
 	}
-	notes = append(notes,
+	notes = append(notes, a.L(
 		"Index and Working Tree panes are editable (Save buttons below, "+
-			"fingerprint-guarded); HEAD is read-only. Per-hunk staging "+
-			"stays in the Changes diff.")
+			"fingerprint-guarded); HEAD is read-only. Stage hunk moves one "+
+			"Index → Working Tree hunk into the index; Unstage hunk removes "+
+			"one HEAD → Index hunk from it. Line-level staging stays in "+
+			"the Changes diff."))
 	a.tpNote.Set(strings.Join(notes, " "))
 	return true
 }
@@ -294,8 +298,8 @@ func (a *App) openFolderCompare() {
 	if strings.TrimSpace(a.fcLeft.Peek()) == "" && a.repo != nil {
 		a.fcLeft.Set(a.repo.Root)
 	}
-	a.fcNote.Set("Compare two folders, then copy single files across. " +
-		"Nothing is deleted — this is not a sync.")
+	a.fcNote.Set(a.L("Compare two folders, then copy single files across. " +
+		"Nothing is deleted — this is not a sync."))
 	a.fcOpen.Set(true)
 }
 
@@ -328,13 +332,13 @@ func (a *App) runFolderCompare() {
 	left := strings.TrimSpace(a.fcLeft.Peek())
 	right := strings.TrimSpace(a.fcRight.Peek())
 	if left == "" || right == "" {
-		a.fcNote.Set("Both folders are needed — fill in left and right, then Compare.")
+		a.fcNote.Set(a.L("Both folders are needed — fill in left and right, then Compare."))
 		return
 	}
 	entries, err := git.CompareFolders(left, right)
 	if err != nil {
 		a.fcEntries.Set(nil)
-		a.fcNote.Set("Compare failed: " + err.Error())
+		a.fcNote.Set(fmt.Sprintf(a.L("Compare failed: %s"), err.Error()))
 		return
 	}
 	a.fcEntries.Set(entries)
@@ -354,8 +358,8 @@ func (a *App) runFolderCompare() {
 			a.fcSelected.Set(vis[0].Rel)
 		}
 	}
-	a.fcNote.Set(fmt.Sprintf("%d file(s), %d different. "+
-		"Copy moves one file at a time and never deletes.", len(entries), different))
+	a.fcNote.Set(fmt.Sprintf(a.L("%d file(s), %d different. "+
+		"Copy moves one file at a time and never deletes."), len(entries), different))
 }
 
 func (a *App) selectedFolderEntry() (git.FolderEntry, bool) {
@@ -411,13 +415,13 @@ func (a *App) folderCopyConfirmText() (title, body string) {
 	if a.fcCopyToRight {
 		src, dst = "left", "right"
 	}
-	title = fmt.Sprintf("Copy %s from %s to %s?", a.fcCopyRel, src, dst)
+	title = fmt.Sprintf(a.L("Copy %s from %s to %s?"), a.fcCopyRel, a.L(src), a.L(dst))
 	if a.fcCopyOverwrite {
-		body = fmt.Sprintf("The %s copy of %s will be overwritten. "+
-			"Nothing else is touched, and nothing is deleted.", dst, a.fcCopyRel)
+		body = fmt.Sprintf(a.L("The %s copy of %s will be overwritten. "+
+			"Nothing else is touched, and nothing is deleted."), a.L(dst), a.fcCopyRel)
 	} else {
-		body = fmt.Sprintf("%s does not exist on the %s yet; it will be created. "+
-			"Nothing else is touched, and nothing is deleted.", a.fcCopyRel, dst)
+		body = fmt.Sprintf(a.L("%s does not exist on the %s yet; it will be created. "+
+			"Nothing else is touched, and nothing is deleted."), a.fcCopyRel, a.L(dst))
 	}
 	return title, body
 }
@@ -491,30 +495,30 @@ func (a *App) extractNote() string {
 			checked++
 		}
 	}
-	note := fmt.Sprintf("Check the files to extract from %s '%s'. "+
+	note := fmt.Sprintf(a.L("Check the files to extract from %s '%s'. "+
 		"The remaining files are recommitted with the same message; "+
 		"the extracted files return to the working tree unstaged, "+
 		"ready to commit separately. A non-HEAD commit is split via "+
 		"interactive-rebase edit; if a later commit touches an extracted "+
 		"file the rebase stops for you to resolve or abort. "+
-		"%d of %d file(s) checked.",
+		"%d of %d file(s) checked."),
 		a.exTarget.Short, a.exTarget.Subject, checked, len(files))
 	if len(a.exTarget.Parents) == 0 {
-		note += " This is a root commit — there is no parent to split against."
+		note += a.L(" This is a root commit — there is no parent to split against.")
 	}
 	if dirty := len(a.tracked.Get()) + len(a.untracked.Get()); dirty > 0 {
-		note += fmt.Sprintf(" The working tree must be clean to split a commit "+
-			"(%d uncommitted change(s) now) — commit or stash them first.", dirty)
+		note += fmt.Sprintf(a.L(" The working tree must be clean to split a commit "+
+			"(%d uncommitted change(s) now) — commit or stash them first."), dirty)
 	}
 	if len(files) < 2 {
-		note += " This commit touches fewer than two files, so there is nothing to split."
+		note += a.L(" This commit touches fewer than two files, so there is nothing to split.")
 	} else if checked == len(files) {
-		note += " Extracting every file would leave an empty commit — leave at least one file behind."
+		note += a.L(" Extracting every file would leave an empty commit — leave at least one file behind.")
 	}
 	if a.exPushed {
-		note += " This commit has already been pushed — splitting it rewrites " +
+		note += a.L(" This commit has already been pushed — splitting it rewrites " +
 			"published history; the next push will need force-with-lease and " +
-			"anyone who pulled it will diverge."
+			"anyone who pulled it will diverge.")
 	}
 	return note
 }
@@ -784,6 +788,10 @@ func (a *App) doRestoreLocalHistory() {
 // --- dialogs ---
 
 func (a *App) lastGapsDialogs() {
+	// Batch 6 surfaces register here (index-offer banner row +
+	// shelf-export overwrite confirm); mainpage.go's dialog
+	// list is not grown from the side.
+	a.deepen6Dialogs()
 	ui.Dialog(a.tpOpen, func(panel ui.Element) {
 		panel.Style(s.Width(1080), s.Height(620))
 		ui.Text(a.tpTitle).Style(s.FontSize(14), s.FontWeight(s.Bold), oneLine)
@@ -796,7 +804,7 @@ func (a *App) lastGapsDialogs() {
 		})
 		ui.Show(func() bool { return len(a.tpHunkRows()) > 0 }, func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text("Stage hunk:").Style(s.FontSize(11), muted, oneLine)
+				ui.Text(a.lt("Stage hunk:")).Style(s.FontSize(11), muted, oneLine)
 				for _, i := range a.tpHunkRows() {
 					i := i
 					ui.Button(fmt.Sprintf("%d", i+1)).
@@ -807,12 +815,25 @@ func (a *App) lastGapsDialogs() {
 				}
 			})
 		})
+		ui.Show(func() bool { return len(a.tpStagedHunkRows()) > 0 }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(a.lt("Unstage hunk:")).Style(s.FontSize(11), muted, oneLine)
+				for _, i := range a.tpStagedHunkRows() {
+					i := i
+					ui.Button(fmt.Sprintf("%d", i+1)).
+						Key(fmt.Sprintf("tp-unstage-hunk-%d", i)).
+						Label(fmt.Sprintf("Unstage hunk %d", i+1)).
+						Disabled(func() bool { return a.busy.Get() }).
+						OnClick(func() { a.tpUnstageHunk(i) })
+				}
+			})
+		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Stage All").Key("tp-stage-all").
+			ui.Button(a.lt("Stage All")).Key("tp-stage-all").
 				Label("Stage the whole file").
 				Disabled(func() bool { return !a.tpCanStage() }).
 				OnClick(func() { a.tpStageAll(true) })
-			ui.Button("Unstage All").Key("tp-unstage-all").
+			ui.Button(a.lt("Unstage All")).Key("tp-unstage-all").
 				Label("Unstage the whole file").
 				Disabled(func() bool { return !a.tpCanUnstage() }).
 				OnClick(func() { a.tpStageAll(false) })
@@ -833,21 +854,21 @@ func (a *App) lastGapsDialogs() {
 
 	ui.Dialog(a.fcOpen, func(panel ui.Element) {
 		panel.Style(s.Width(780), s.Height(640))
-		ui.Text("Compare Folders").Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Compare Folders")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Left").Style(s.FontSize(12), muted, oneLine)
-			ui.TextInput(a.fcLeft).Placeholder("Left folder").
+			ui.Text(a.lt("Left")).Style(s.FontSize(12), muted, oneLine)
+			ui.TextInput(a.fcLeft).Placeholder(a.L("Left folder")).
 				Label("Left folder").Style(s.Grow(1))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Right").Style(s.FontSize(12), muted, oneLine)
-			ui.TextInput(a.fcRight).Placeholder("Right folder").
+			ui.Text(a.lt("Right")).Style(s.FontSize(12), muted, oneLine)
+			ui.TextInput(a.fcRight).Placeholder(a.L("Right folder")).
 				Label("Right folder").Style(s.Grow(1))
-			ui.PrimaryButton("Compare").Key("fc-compare").
+			ui.PrimaryButton(a.lt("Compare")).Key("fc-compare").
 				Label("Compare folders").
 				OnClick(a.runFolderCompare)
 		})
-		ui.Checkbox(a.fcDiffOnly, "Different only").
+		ui.Checkbox(a.fcDiffOnly, a.L("Different only")).
 			Label("Show different files only")
 		rows := ui.NewMemoFunc(func() []git.FolderEntry {
 			return filterFolderEntries(a.fcEntries.Get(), a.fcDiffOnly.Get())
@@ -874,25 +895,25 @@ func (a *App) lastGapsDialogs() {
 				return fmt.Sprintf("%s — %s · left/right %s",
 					e.Rel, e.Status, folderSizes(e))
 			}
-			return "No file selected."
+			return a.L("No file selected.")
 		}).Style(s.FontSize(12), muted, oneLine)
 		ui.Text(a.fcNote).Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Copy →").Key("fc-copy-right").
+			ui.Button(a.lt("Copy →")).Key("fc-copy-right").
 				Label("Copy selected file from left to right").
 				Disabled(func() bool {
 					_ = a.fcSelected.Get()
 					_, ok := a.selectedFolderEntry()
 					return !ok || a.busy.Get()
 				}).OnClick(func() { a.askFolderCopy(true) })
-			ui.Button("Copy ←").Key("fc-copy-left").
+			ui.Button(a.lt("Copy ←")).Key("fc-copy-left").
 				Label("Copy selected file from right to left").
 				Disabled(func() bool {
 					_ = a.fcSelected.Get()
 					_, ok := a.selectedFolderEntry()
 					return !ok || a.busy.Get()
 				}).OnClick(func() { a.askFolderCopy(false) })
-			ui.Button("Synchronize…").Key("fc-sync").
+			ui.Button(a.lt("Synchronize…")).Key("fc-sync").
 				Label("Synchronize folders with a checked plan").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.openFolderSync)
@@ -905,14 +926,14 @@ func (a *App) lastGapsDialogs() {
 	ui.AlertDialog(a.fcCopyOpen,
 		func() string { title, _ := a.folderCopyConfirmText(); return title },
 		func() string { _, body := a.folderCopyConfirmText(); return body },
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Copy", OnClick: a.doFolderCopy})
+		ui.AlertButton{Label: a.L("Cancel")},
+		ui.AlertButton{Label: a.L("Copy"), OnClick: a.doFolderCopy})
 
 	ui.Dialog(a.exOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text("Extract Changes from This Commit").
+		ui.Text(a.lt("Extract Changes from This Commit")).
 			Style(s.FontSize(14), s.FontWeight(s.Bold))
-		ui.Text(func() string { return a.extractNote() }).
+		ui.Text(func() string { _ = a.presRev.Get(); return a.extractNote() }).
 			Style(s.FontSize(12), muted)
 		ui.List(a.exFiles, func(f git.FileChange) string { return f.Path },
 			func(f git.FileChange, _ ui.ListRow) {
@@ -922,7 +943,7 @@ func (a *App) lastGapsDialogs() {
 						Label("Extract " + f.Path)
 					ui.Box().Style(s.Grow(1))
 					if f.Binary {
-						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
 					} else {
 						ui.Textf("+%d −%d", f.Added, f.Deleted).
 							Style(s.FontSize(11), muted, oneLine)
@@ -938,7 +959,7 @@ func (a *App) lastGapsDialogs() {
 				return a.repo != nil && a.exTarget.Hash == a.repo.Head &&
 					len(a.extractPaths()) == 1
 			}, func() {
-				ui.Button("Extract Hunks…").Key("extract-hunks").
+				ui.Button(a.lt("Extract Hunks…")).Key("extract-hunks").
 					Label("Extract hunks of the checked file").
 					OnClick(func() {
 						paths := a.extractPaths()
@@ -946,7 +967,7 @@ func (a *App) lastGapsDialogs() {
 						a.openExtractHunks(a.exTarget, paths[0])
 					})
 			})
-			ui.PrimaryButton("Extract").Key("extract-confirm").
+			ui.PrimaryButton(a.lt("Extract")).Key("extract-confirm").
 				Label("Extract checked files from this commit").
 				Disabled(func() bool { return !a.extractValid() }).
 				OnClick(a.doExtract)
@@ -955,10 +976,10 @@ func (a *App) lastGapsDialogs() {
 
 	ui.Dialog(a.lhOpen, func(panel ui.Element) {
 		panel.Style(s.Width(820), s.Height(640))
-		ui.Text("Local History").Style(s.FontSize(14), s.FontWeight(s.Bold))
-		ui.Text("Snapshots of tracked files, recorded only while Headlane "+
+		ui.Text(a.lt("Local History")).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(a.lt("Snapshots of tracked files, recorded only while Headlane "+
 			"runs — edits saved here and external changes the watcher sees. "+
-			"This is not a backup and does not replace commits.").
+			"This is not a backup and does not replace commits.")).
 			Style(s.FontSize(11), muted)
 		ui.List(a.lhList, func(e git.LocalHistoryEntry) string { return e.ID },
 			func(e git.LocalHistoryEntry, _ ui.ListRow) {
@@ -978,13 +999,13 @@ func (a *App) lastGapsDialogs() {
 			Style(s.Height(200), s.Width(s.Fill))
 		ui.Text(a.lhNote).Style(s.FontSize(11), muted)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.TextInput(a.lhLabelText).Placeholder("Label for selected snapshot").
+			ui.TextInput(a.lhLabelText).Placeholder(a.L("Label for selected snapshot")).
 				Label("Snapshot label").Style(s.Grow(1))
-			ui.Button("Set Label").Key("lh-set-label").
+			ui.Button(a.lt("Set Label")).Key("lh-set-label").
 				Label("Set label on selected snapshot").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doLabelLocalHistory)
-			ui.Button("Restore Directory at This Time…").Key("lh-restore-dir").
+			ui.Button(a.lt("Restore Directory at This Time…")).Key("lh-restore-dir").
 				Label("Restore directory to selected snapshot time").
 				Disabled(func() bool { return a.busy.Get() }).
 				OnClick(a.doRestoreLocalHistoryDir)
@@ -994,7 +1015,7 @@ func (a *App) lastGapsDialogs() {
 			Style(s.Grow(1), s.Width(s.Fill),
 				s.BorderColor(s.Palette.Border), s.BorderWidth(1))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button("Snapshot Now").Key("lh-snapshot-now").
+			ui.Button(a.lt("Snapshot Now")).Key("lh-snapshot-now").
 				Label("Snapshot the selected change now").
 				Disabled(func() bool {
 					return a.busy.Get() || a.wdSelected.Get() == ""
@@ -1006,7 +1027,7 @@ func (a *App) lastGapsDialogs() {
 			ui.Button(a.L("Close")).Key("lh-close").
 				Label("Close Local History").
 				OnClick(func() { a.lhOpen.Set(false) })
-			ui.PrimaryButton("Restore…").Key("lh-restore").
+			ui.PrimaryButton(a.lt("Restore…")).Key("lh-restore").
 				Label("Restore selected snapshot").
 				Disabled(func() bool {
 					_ = a.lhSelected.Get()
@@ -1018,26 +1039,26 @@ func (a *App) lastGapsDialogs() {
 	ui.AlertDialog(a.lhRestoreOpen,
 		func() string {
 			e, _ := a.selectedLocalHistory()
-			return "Restore " + e.Path + " from Local History?"
+			return fmt.Sprintf(a.L("Restore %s from Local History?"), e.Path)
 		},
 		func() string {
 			e, _ := a.selectedLocalHistory()
-			return fmt.Sprintf("The current %s will be overwritten with the %s "+
+			return fmt.Sprintf(a.L("The current %s will be overwritten with the %s "+
 				"snapshot from %s. The current content is snapshotted first "+
 				"(label before-restore, unless it already is the latest "+
 				"snapshot), so this restore can itself be undone "+
-				"from the same list.",
+				"from the same list."),
 				e.Path, e.Label, e.Time.Local().Format("2006-01-02 15:04:05"))
 		},
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Restore", Destructive: true,
+		ui.AlertButton{Label: a.L("Cancel")},
+		ui.AlertButton{Label: a.L("Restore"), Destructive: true,
 			OnClick: a.doRestoreLocalHistory})
 }
 
-// tpPane is one labelled read-only pane of the three-pane compare.
+// tpPane is one labelled pane of the three-pane compare.
 func (a *App) tpPane(title string, state *editor.State, key string) {
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Gap(4)).Children(func() {
-		ui.Text(title).Style(s.FontSize(11), s.FontWeight(s.Bold), muted, oneLine)
+		ui.Text(a.lt(title)).Style(s.FontSize(11), s.FontWeight(s.Bold), muted, oneLine)
 		editor.View(state).Key(key).Label(title+" content").
 			Style(s.Grow(1), s.Width(s.Fill),
 				s.BorderColor(s.Palette.Border), s.BorderWidth(1))

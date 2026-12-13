@@ -14,8 +14,8 @@ import (
 // Here…": the commits from the chosen one to HEAD, oldest first
 // (the order they will be applied), each with an action drop-down
 // (Pick / Reword / Edit / Squash / Fixup / Drop) and up/down
-// reorder buttons — MyGo has no drag-reorder list, so buttons are
-// the honest equivalent, and they work from the keyboard. Selecting
+// reorder buttons and drag-reorder (MyGo List.Reorder, beta.11;
+// buttons/keyboard remain for accessibility). Selecting
 // a Reword/Squash row opens its message editor below the list; a
 // squash message left untouched keeps git's combined message, an
 // edited one becomes the group's final message. Warnings are
@@ -341,7 +341,9 @@ func (a *App) rebaseDialogs() {
 						Label("Move down " + row.commit.Subject).
 						OnClick(func() { a.moveRebaseRow(row.commit.Hash, 1) })
 				})
-			}).RowHeight(30).Label("Commits to rebase").
+			}).RowHeight(30).Reorder(func(rows []int, to int) {
+			a.rebaseRows.Set(ui.MoveItems(a.rebaseRows.Peek(), rows, to))
+		}).Label("Commits to rebase").
 			Style(s.Height(240), s.Width(s.Fill))
 		ui.Show(func() bool {
 			row, ok := a.selectedRebaseRow()

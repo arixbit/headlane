@@ -323,7 +323,11 @@ func (r *Repo) CompareFiles(ctx context.Context, hash string) ([]FileChange, err
 // WorktreeFile returns the working-tree content of path; ok is false
 // when it does not exist there (deleted locally), matching FileAt.
 func (r *Repo) WorktreeFile(path string) (content string, ok bool, err error) {
-	data, err := os.ReadFile(filepath.Join(r.Root, path))
+	full := filepath.Join(r.Root, path)
+	if info, serr := os.Stat(full); serr == nil && info.Size() > MaxFileContentBytes {
+		return "", false, fmt.Errorf("%s is %d bytes, over the %d-byte content guard", path, info.Size(), MaxFileContentBytes)
+	}
+	data, err := os.ReadFile(full)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}

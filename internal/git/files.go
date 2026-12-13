@@ -84,6 +84,12 @@ func ParseNumstat(out []byte) ([]FileChange, error) {
 	return files, nil
 }
 
+// MaxFileContentBytes caps whole-blob/file reads (FileAt,
+// WorktreeFile): diff/viewer callers apply their own 4MiB text
+// guard, but the content must not be loaded unbounded first
+// (batch 6 hardening audit). 32MiB leaves every text use room.
+const MaxFileContentBytes = 32 << 20
+
 // FileAt returns the content of path at revision rev. ok is false when
 // the path does not exist at rev (added/deleted side of a diff); a git
 // failure is an error, never silently an empty file.
@@ -91,12 +97,19 @@ func (r *Repo) FileAt(ctx context.Context, rev, path string) (content string, ok
 	// ls-tree with a literal pathspec distinguishes "absent" (empty
 	// output) from a real failure (non-zero exit), which `git show`
 	// alone cannot.
-	out, err := r.runner.Run(ctx, r.Root, "ls-tree", "-z", rev, "--", ":(literal)"+path)
+	out, err := r.runner.Run(ctx, r.Root, "ls-tree", "-l", "-z", rev, "--", ":(literal)"+path)
 	if err != nil {
 		return "", false, err
 	}
 	if len(out) == 0 {
 		return "", false, nil
+	}
+	// ls-tree -l: "<mode> <type> <oid> <size>\t<path>"; refuse a
+	// huge blob before `git show` loads it whole.
+	if fields := strings.Fields(strings.SplitN(string(out), "\t", 2)[0]); len(fields) == 4 {
+		if size, serr := strconv.ParseInt(fields[3], 10, 64); serr == nil && size > MaxFileContentBytes {
+			return "", false, fmt.Errorf("%s at %s is %d bytes, over the %d-byte content guard", path, rev, size, MaxFileContentBytes)
+		}
 	}
 	out, err = r.runner.Run(ctx, r.Root, "show", rev+":"+path)
 	if err != nil {

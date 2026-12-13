@@ -366,17 +366,17 @@ func (a *App) openShelve(targets []git.Change) {
 func (a *App) shelveState() (bool, string) {
 	switch {
 	case !a.opened.Get():
-		return false, "Open a repository first"
+		return false, a.L("Open a repository first")
 	case a.busy.Get():
 		return false, a.opStatus.Get()
 	case a.opState.Get() != "":
-		return false, fmt.Sprintf("A %s is in progress — Continue or Abort it first", a.opState.Get())
+		return false, fmt.Sprintf(a.L("A %s is in progress — Continue or Abort it first"), a.opState.Get())
 	case slices.ContainsFunc(a.shelveTargets, func(c git.Change) bool { return c.Conflicted() }):
-		return false, "Conflicted files cannot be shelved — resolve them first"
+		return false, a.L("Conflicted files cannot be shelved — resolve them first")
 	case len(a.shelveTargets) == 0:
-		return false, "Nothing selected to shelve"
+		return false, a.L("Nothing selected to shelve")
 	default:
-		return true, fmt.Sprintf("%d file(s) will be shelved and removed from the working tree",
+		return true, fmt.Sprintf(a.L("%d file(s) will be shelved and removed from the working tree"),
 			len(a.shelveTargets))
 	}
 }
@@ -608,9 +608,10 @@ func (a *App) changelistDialogs() {
 		panel.Style(s.Width(520))
 		ui.Text(a.L("Shelve Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
-			return "On branch " + a.branchLabel.Get()
+			_ = a.presRev.Get()
+			return fmt.Sprintf(a.L("On branch %s"), a.branchLabel.Get())
 		}).Style(s.FontSize(12), muted, oneLine)
-		ui.TextInput(a.shelveName).Placeholder("Name (optional)").
+		ui.TextInput(a.shelveName).Placeholder(a.L("Name (optional)")).
 			OnSubmit(a.confirmShelve).Label("Shelf name")
 		ui.List(a.shelveList, func(c git.Change) string { return c.Path },
 			func(c git.Change, _ ui.ListRow) {
@@ -622,7 +623,7 @@ func (a *App) changelistDialogs() {
 				})
 			}).RowHeight(22).Label("Files to shelve").
 			Style(s.Height(110), s.Width(s.Fill))
-		ui.Text(func() string { _, reason := a.shelveState(); return reason }).
+		ui.Text(func() string { _ = a.presRev.Get(); _, reason := a.shelveState(); return reason }).
 			Style(s.FontSize(12), muted)
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(a.L("Cancel")).Key("shelve-cancel").
@@ -637,10 +638,11 @@ func (a *App) changelistDialogs() {
 		panel.Style(s.Width(620))
 		ui.Text(a.L("Unshelve Changes")).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Text(func() string {
-			return "Apply to branch " + a.branchLabel.Get()
+			_ = a.presRev.Get()
+			return fmt.Sprintf(a.L("Apply to branch %s"), a.branchLabel.Get())
 		}).Style(s.FontSize(12), muted, oneLine)
 		ui.Show(func() bool { return len(a.shelfList.Get()) == 0 }, func() {
-			ui.Text("No shelves").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("No shelves")).Style(s.FontSize(12), muted)
 		})
 		ui.List(a.shelfList, func(sh git.Shelf) string { return sh.ID },
 			func(sh git.Shelf, _ ui.ListRow) {
@@ -665,8 +667,9 @@ func (a *App) changelistDialogs() {
 			}).RowHeight(26).Label("Shelves").
 			Style(s.Height(110), s.Width(s.Fill))
 		ui.Text(func() string {
+			_ = a.presRev.Get()
 			if sh := a.selectedShelf(); sh.ID != "" {
-				return fmt.Sprintf("Files in shelf  %d", len(a.shelfFiles.Get()))
+				return fmt.Sprintf(a.L("Files in shelf  %d"), len(a.shelfFiles.Get()))
 			}
 			return ""
 		}).Style(s.FontSize(12), s.FontWeight(s.Bold))
@@ -689,7 +692,7 @@ func (a *App) changelistDialogs() {
 						Style(s.Grow(1)).
 						OnClick(func() { a.openShelfFileDiff(f.Path) })
 					if f.Binary {
-						ui.Text("binary").Style(s.FontSize(11), muted, oneLine)
+						ui.Text(a.lt("binary")).Style(s.FontSize(11), muted, oneLine)
 					} else if f.Added != 0 || f.Deleted != 0 {
 						ui.Textf("+%d −%d", f.Added, f.Deleted).
 							Style(s.FontSize(11), muted, oneLine)
@@ -699,16 +702,17 @@ func (a *App) changelistDialogs() {
 			Style(s.Height(88), s.Width(s.Fill))
 		ui.Text(a.shelfPatch).Style(s.FontSize(11), muted, s.Height(88))
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Unshelve to changelist:").Style(s.FontSize(12), muted)
+			ui.Text(a.lt("Unshelve to changelist:")).Style(s.FontSize(12), muted)
 			ui.Select(a.shelfTarget, a.changelistNames).Label("Unshelve to changelist")
 		})
-		ui.Checkbox(a.shelfUnstaged, "Arrive unstaged (unchecked)").
+		ui.Checkbox(a.shelfUnstaged, a.L("Arrive unstaged (unchecked)")).
 			Label("Unshelve arriving unstaged")
 		ui.Text(func() string {
+			_ = a.presRev.Get()
 			picked := a.shelfPicked.Len()
 			total := len(a.shelfFiles.Get())
 			if picked < total {
-				return fmt.Sprintf("Partial unshelve: %d of %d files — the shelf keeps the rest", picked, total)
+				return fmt.Sprintf(a.L("Partial unshelve: %d of %d files — the shelf keeps the rest"), picked, total)
 			}
 			return ""
 		}).Style(s.FontSize(12), muted)
@@ -726,6 +730,13 @@ func (a *App) changelistDialogs() {
 				Disabled(func() bool {
 					return a.busy.Get() || len(a.shelfList.Get()) == 0
 				}).OnClick(func() { a.deleteShelfOpen.Set(true) })
+			ui.Button(a.lt("Export…")).Key("shelf-export").Label("Export shelf to a file").
+				Disabled(func() bool {
+					return a.busy.Get() || len(a.shelfList.Get()) == 0
+				}).OnClick(a.exportSelectedShelf)
+			ui.Button(a.lt("Import…")).Key("shelf-import").Label("Import shelf from a file").
+				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
+				OnClick(a.importShelf)
 			ui.Box().Style(s.Grow(1))
 			ui.Button(a.L("Cancel")).Key("unshelve-cancel").
 				OnClick(func() { a.unshelveOpen.Set(false) })
@@ -737,15 +748,16 @@ func (a *App) changelistDialogs() {
 		})
 		ui.Show(func() bool { return a.opState.Get() != "" }, func() {
 			ui.Text(func() string {
-				return fmt.Sprintf("A %s is in progress — Continue or Abort it before unshelving.",
+				_ = a.presRev.Get()
+				return fmt.Sprintf(a.L("A %s is in progress — Continue or Abort it before unshelving."),
 					a.opState.Get())
 			}).Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
 		})
 	})
 	ui.Dialog(a.shelfRenameOpen, func(panel ui.Element) {
 		panel.Style(s.Width(420))
-		ui.Text("Rename Shelf").Style(s.FontSize(14), s.FontWeight(s.Bold))
-		ui.TextInput(a.shelfRenameName).Placeholder("Name").
+		ui.Text(a.lt("Rename Shelf")).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.TextInput(a.shelfRenameName).Placeholder(a.L("Name")).
 			OnSubmit(a.confirmRenameShelf).Label("Shelf name")
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(a.L("Cancel")).Key("shelf-rename-cancel").
@@ -756,10 +768,12 @@ func (a *App) changelistDialogs() {
 		})
 	})
 	ui.AlertDialog(a.deleteShelfOpen,
-		func() string { return "Delete shelf '" + a.selectedShelf().Name + "'?" },
 		func() string {
-			return "The shelved changes will be permanently deleted. Unlike a stash, a shelf has no reflog behind it."
+			return fmt.Sprintf(a.L("Delete shelf '%s'?"), a.selectedShelf().Name)
 		},
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Delete", Destructive: true, OnClick: a.doDeleteShelf})
+		func() string {
+			return a.L("The shelved changes will be permanently deleted. Unlike a stash, a shelf has no reflog behind it.")
+		},
+		ui.AlertButton{Label: a.L("Cancel")},
+		ui.AlertButton{Label: a.L("Delete"), Destructive: true, OnClick: a.doDeleteShelf})
 }

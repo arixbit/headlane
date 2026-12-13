@@ -247,6 +247,14 @@ incremental/auto refresh, rebase graph preview, shelve per-file
 diff, changelist move shortcuts, editable three-pane panes,
 per-repository layouts, and a 100k-file monorepo probe
 (Status clean 744ms). The PNG icons are also not pushed yet.
+Batch 6 narrowed further without upgrading any row: three-pane
+per-hunk unstage, shelve export/import as a validated zip
+archive, a large-repository search-index build offer, a 402-key
+zh-CN dictionary plus localized git errors (original appended),
+parser fuzz targets and corrupt-state/content-guard hardening,
+changelist drag-to-header and interactive-rebase drag-reorder
+(MyGo beta.11 drag APIs verified), and monorepo Status
+optimization evidence (no safe win; tracked lstat dominates).
 
 Not yet verified on a real Mac: scroll feel, split dragging, diff
 look, graph lane rendering, Branches popup, submenu and branch-compare inspector feel,

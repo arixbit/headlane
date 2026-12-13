@@ -36,9 +36,9 @@
 | 整文件暂存/取消暂存（勾选） | 有 | 有* | ops.go Stage/Unstage |  |
 | 部分暂存：按 hunk | 有 | 有* | git/partial.go StageHunk/UnstageHunk/DiscardHunk（生成 patch + git apply --cached/--reverse，指纹防过期）；ui/changes.go hunk 列表；混合勾选框表示部分暂存 | 新建/删除/重命名/模式变更/二进制/>4MiB/未跟踪/冲突整文件 only（明示原因）；Mac 未验 |
 | 部分暂存：按行 | 有 | 有* | git/partial.go LineSelection（old/new 多 range 混合、全局行号跨 hunk）Stage/Unstage/DiscardLinesSelection，no-newline marker 按两侧末行状态重导（字节级矩阵测试）；ui/changes.go gutter 双侧累积选区+Clear+Discard 确认 | gutter 拖选手感 Mac 未验 |
-| 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 浅 | ThreePaneCompare 三侧对照 + 整文件 Stage/Unstage All + 栏下逐 hunk Stage（指纹校验）；staged 侧可经 Edit Staged Version 对话框编辑写回 index（git/deepen4_apply.go WriteStagedContent，指纹防覆盖、保 mode） | Index/Working 栏内可编辑+Save（指纹守卫，HEAD 只读）；逐 hunk unstage 仍在 Changes diff |
-| Changelists（命名分组独立提交） | 有 | 浅 | git/changelist.go（持久化、active、移动、每 list 草稿、CommitScoped 临时 index）；git/deepen_cl.go Stage/UnstageChanges 批量勾选；ui 头菜单 Check/Uncheck All + Commit Changelist (stage all) 显式动作 | 仍建立在 index 模型上：普通 Commit 只提交已勾选（stage-all 是显式动作非默认语义）、staged/unstaged 两部分不能分属两 list、无拖拽移动（右键菜单多选 + Alt+Shift+↑/↓ 快捷键移至相邻 list） |
-| Shelve/Unshelve | 有 | 浅 | git/shelve.go + deepen_cl.go UnshelveWithOptions（逐文件 partial、unstaged 到达：plain apply 优先、HEAD 移动走 --3way 后 unstage 且已暂存目标拒绝、RenameShelf）；ui 逐文件勾选+Arrive unstaged+Rename | shelf 绑定本 worktree 的 .git 不跨 clone；patch 预览为截断文本；逐文件 diff 已有（点文件名，git/deepen5_preview.go ShelfFileDiff） |
+| 三栏 Compare HEAD/Staged/Local 可编辑暂存 | 有 | 浅 | ThreePaneCompare 三侧对照 + 整文件 Stage/Unstage All + 栏下逐 hunk Stage（指纹校验）；staged 侧可经 Edit Staged Version 对话框编辑写回 index（git/deepen4_apply.go WriteStagedContent，指纹防覆盖、保 mode） | Index/Working 栏内可编辑+Save（指纹守卫，HEAD 只读）；逐 hunk stage/unstage 均在栏下（batch6） |
+| Changelists（命名分组独立提交） | 有 | 浅 | git/changelist.go（持久化、active、移动、每 list 草稿、CommitScoped 临时 index）；git/deepen_cl.go Stage/UnstageChanges 批量勾选；ui 头菜单 Check/Uncheck All + Commit Changelist (stage all) 显式动作 | 仍建立在 index 模型上：普通 Commit 只提交已勾选（stage-all 是显式动作非默认语义）、staged/unstaged 两部分不能分属两 list、拖拽移动已有（DragRows→header OnDrop，batch6）+ 右键多选 + Alt+Shift+↑/↓ |
+| Shelve/Unshelve | 有 | 浅 | git/shelve.go + deepen_cl.go UnshelveWithOptions（逐文件 partial、unstaged 到达：plain apply 优先、HEAD 移动走 --3way 后 unstage 且已暂存目标拒绝、RenameShelf）；ui 逐文件勾选+Arrive unstaged+Rename | shelf 导出/导入单文件 zip 可跨 clone（batch6，校验防 zip-slip/bomb）；逐文件 diff 已有 |
 | Commit 勾选文件+message 守卫 | 有 | 有* | ops.go Commit；ErrEmptyMessage/ErrNothingStaged |  |
 | Commit and Push… | 有 | 有* | ui/sync.go 经 Push 对话框 |  |
 | Amend（追加改动到已有提交） | 浅 | 有* | commitopts.go CommitOptions.Amend；CommitScopedWithOptions 临时 index 只折入 active list 已暂存（含部分暂存），无暂存时改消息；ui/commitopts.go 齿轮对话框预填 HEAD 消息、已推送警告 | 非 HEAD 靠 rebase reword（同 IntelliJ） |
@@ -108,7 +108,7 @@
 | Cherry-pick（多选/merge mainline） | 有 | 有* | logops.go CherryPick | 无 cherry-pick 选中文件到 changelist |
 | Revert 提交（多选） | 有 | 有* | logops.go Revert | 无 revert 选中改动 |
 | Reset soft/mixed/hard/keep+预览 | 有 | 有* | ResetTo/ResetPreview |  |
-| Interactive Rebase（pick/reword/edit/squash/fixup/drop/重排） | 有 | 浅 | rebase.go + InteractiveRebaseMerges（--rebase-merges label/reset/merge -C todo，merge 拓扑保留、段内 reorder、reword/drop、onto/keep-empty/root/嵌套 merge 实测）；ui 自动路由 | 无拖拽；graph 预览已有（结果 lane 顺序/drop/fold 标记，PreviewInteractiveRebase）；merge 在范围内不支持 squash/fixup/edit/autosquash/update-refs（明示拒绝）；octopus/criss-cross 拒绝 |
+| Interactive Rebase（pick/reword/edit/squash/fixup/drop/重排） | 有 | 浅 | rebase.go + InteractiveRebaseMerges（--rebase-merges label/reset/merge -C todo，merge 拓扑保留、段内 reorder、reword/drop、onto/keep-empty/root/嵌套 merge 实测）；ui 自动路由 | 拖拽重排已有（List.Reorder，batch6）；graph 预览已有（结果 lane 顺序/drop/fold 标记，PreviewInteractiveRebase）；merge 在范围内不支持 squash/fixup/edit/autosquash/update-refs（明示拒绝）；octopus/criss-cross 拒绝 |
 | Rebase 选项（--onto/autosquash/update-refs/keep-empty） | 有 | 有* | RebasePlan Onto/Autosquash/UpdateRefs/KeepEmpty；AutosquashSteps（fixup!/squash!/amend! 匹配与重排）；ui/rebase.go Onto 输入+三勾选 | onto 为文本输入，无分支选择器 |
 | Squash/Fixup 选中提交（Log 直接） | 有 | 有* | git/rebase_ext.go FixupCommit（仅 staged）+ SquashIntoCommit（fixup 提交+autosquash rebase，脏树先拒不留半成品）；Log 右键 Fixup/Squash Staged Changes into This Commit… 确认对话框 | 作用于 staged 改动，非多选提交合并（那走 interactive rebase） |
 | Undo last commit 到 changelist | 有 | 有* | Log HEAD 右键 Undo Last Commit…：soft reset（root 删 ref 保 index，detached root 拒绝），文件入 active changelist、message 成草稿，已推送警告 | merge HEAD 拒绝 |
@@ -147,7 +147,7 @@
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | Conflicts 对话框 Accept Yours/Theirs/Merge | 有 | 有* | ui/merge.go | 无 Resolve All Simple |
-| 三栏 Merge tool 逐 chunk accept | 有 | 浅 | git/merge.go ParseChunks/ApplyResolution | 自由滚动不同步；中心非 base 起点而是工作区文件 |
+| 三栏 Merge tool 逐 chunk accept | 有 | 浅 | git/merge.go ParseChunks/ApplyResolution | 自由滚动不同步（editor 无 scroll 回调，batch6 取证确认；TrackScroll 只覆盖滚动容器）；中心非 base 起点 |
 | Merge tool extras（apply non-conflicting/queue/revert resolution） | 有 | 有* | Conflicts 对话框 Apply Non-Conflicting（stage 相等侧）、解决后自动打开下一冲突文件、已解决列表 Revert Resolution（守卫防误删干净文件） | 已解决追踪仅本 session；rename/stash-pop 冲突 revert 拒绝 |
 | 二进制/delete-modify/子模块冲突选边 | 有 | 有* | side-choice+原因 |  |
 | CRLF 警告与修复 | 有 | 有* | Commit 面板 CRLF 横幅（check-attr eol、autocrlf/eol 标注）+ Fix… 确认后 git add --renormalize | 扫描上限 2000 候选 |
@@ -184,14 +184,14 @@
 | 快捷键体系（Commit/Push/Update/Rollback 等） | 有 | 有* | 15 action keymap 自定义（冲突检测保留默认并报错、none 解绑、保存即时重注册、菜单加速键同步）+ F7/Shift+F7 | Commit… 聚焦消息框非弹窗 |
 | 菜单结构（Git 主菜单等） | 有 | 有* | ui/menu.go 原生菜单栏 File/Edit/Git/View/Window/Help（MyGo App.SetMenu，禁用态随状态重建）；Git Operations popup 对话框 | 菜单栏真机观感 Mac 未验 |
 | 主题（深/浅） | 有 | 有* | Light/Dark/System（MyGo SetThemes 真跟随系统）+ accent 预设/自定义 hex，保存即时生效 | 无完整自定义主题编辑器 |
-| i18n/无障碍 | 有（平台级） | 浅 | zh-CN 词典 318 键、本批接线 185 处调用点（菜单/对话框标题/按钮/状态）+ a11yLabel/a11yState | 长尾正文/说明与 git 错误仍英文；无 roles/live regions |
+| i18n/无障碍 | 有（平台级） | 浅 | zh-CN 词典 318 键、本批接线 185 处调用点（菜单/对话框标题/按钮/状态）+ a11yLabel/a11yState | 词典 402 键；git 错误 zh-CN 解释+原文（batch6）；长尾正文仍英文；无 roles/live regions |
 
 ### 工程化
 
 | 功能 | Rebased/IntelliJ | Headlane | 证据 | 差距说明 |
 |---|---|---|---|---|
 | 大仓库性能（10万+提交/monorepo） | 有（索引/分页/平台优化） | 浅 | 分页 500 + commit-graph opt-in（200k 首屏 2.91s→478ms）+ 作者/签名缓存 + 文本搜索倒排索引 opt-in（见 Log 索引行） | 索引 opt-in；monorepo 探针 100k 文件/5k 目录：Status clean 744ms、TrackedFiles 117ms、10 dirty 431ms、watcher 4096 目录上限截断明示（deepen5_probe_test.go） |
-| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | windowState + 对话框宽度 + per-repo layout（tab/splits/选中按仓库存取，切换恢复） | 无多窗口状态；对话框高度不记 |
+| 崩溃恢复/状态持久化（窗口/布局/选中） | 有 | 浅 | windowState + 对话框宽度 + per-repo layout（tab/splits/选中按仓库存取，切换恢复） | 无多窗口状态（MyGo NewWindow 可用，阻塞在单 App 模型+全局菜单，batch6 取证）；对话框高度不记 |
 | 打包/签名/公证/自动更新 | 有（dmg/Homebrew/winget/AppImage） | 浅 | mygo.json + scripts/release.sh + Makefile（mygo build：.app/dmg、exe/NSIS、tar.gz/deb/rpm/PKGBUILD、SHA256SUMS）；internal/version 单源版本 + internal/update 查 GitHub Releases（Help/Settings 入口，只报告开下载页）；docs/releasing.md | 刻意 ad-hoc/未签名（YiYi 不要付费开发者账号）：无公证、无 Homebrew/winget、Download Update 下载+SHA256 校验（不安装/不执行）；无静默自动安装；PNG 图标未进仓库，release 构建需先本地放入；dmg/NSIS 需在 Mac/Windows 上打，未验 |
 | 跨平台验证（Win/Linux） | 有 | 浅 | make crosscheck 五目标编译通过（darwin/arm64+amd64、windows/amd64、linux/amd64+arm64，CGO=0）；Linux amd64 二进制 --version/--help 冒烟通过且 release 脚本自动校验 | Windows/Linux GUI 从未运行；macOS .app/dmg 与 Windows 安装器未在对应平台产出验证 |
 | Mac 真机 UI 验证 | 有（真实用户群） | 没有 | README 明记未验 | 所有 有* 均为无头测试结论 |
@@ -233,6 +233,7 @@
 12. ~~最后可实现缺口~~（2026-12-12 完成：三栏对照、文件夹比较、呈现设置、Extract 拆分 HEAD 提交、Stash vs 工作区、Local History、zh-CN 主菜单；除 Stash vs 本地为有* 外均浅，见矩阵。剩余没有：多仓库同窗口（刻意）、Mac 真机验证、真实用户硬化）。
 13. ~~深化浅层批次 1~~（2026-12-12：按行暂存/GPG 升有*，changelists/shelve/LFS 加深仍浅，审计 76/37/3）。
 15. ~~深化浅层批次 4~~（2026-12-13：apply/append chunk、staged 侧编辑、外部工具按类型+外部 merge、incoming ls-remote+reset-to-remote、rebase-merges、protected block、blame 选项/列开关、Log 倒排索引 opt-in、i18n 扩键、对话框宽度持久化；可编辑 diff/apply chunk/外部 diff/incoming/protected/update/blame 升有*，审计 97/17/3）。
+17. ~~深化浅层批次 6~~（2026-12-13：三栏逐 hunk unstage、shelve 导出/导入 zip、大仓库索引构建提示、i18n 402 键+git 错误本地化、parser fuzz/损坏恢复/内容守卫、monorepo Status 优化取证无安全收益、MyGo API 取证纠正拖拽/多窗口/滚动三项误判并接线 changelist 拖拽+rebase 拖拽重排；无行升级，审计仍 97/17/3）。
 16. ~~深化浅层批次 5（长尾）~~（2026-12-13：Settings 确认开关/fetch-push 默认/cleanup、呈现深度、i18n 318 键+185 接线、索引 v2 子串+增量/自动刷新、rebase graph 预览、shelve 逐文件 diff、changelist 快捷键、三栏栏内编辑、per-repo layout、monorepo 100k 探针；无行升级——剩余浅均为结构性/长尾，审计仍 97/17/3）。
 14. ~~深化浅层批次 2~~（2026-12-13：commit-graph opt-in+200k 探针、作者/签名/Status 缓存、Unshallow/Deepen/partial 展示、项目树文件操作+外部编辑器、三栏逐 hunk stage、文件夹同步计划、非 HEAD/逐 hunk Extract、批量分支 push/update、diff 预设注册表、Log range/path 过滤、选中深恢复、Local History 标签/目录恢复；Shallow/项目树/文件夹同步/range-path/批量分支/Extract 升有*，审计 82/31/3）。
 

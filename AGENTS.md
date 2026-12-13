@@ -422,3 +422,29 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   untracked rollback, which always ask. Density/font apply on
   next launch (Table built once). Still 浅: same structural
   list as batch 4.
+
+- Deepen-shallow batch 6 (audit unchanged 97/17/3 — narrowing +
+  hardening, no row upgraded) is done: three-pane per-hunk
+  unstage in pane (also fixed tpStageHunk whole-patch fingerprint
+  bug), shelve export/import single-file zip archive
+  (git/deepen6.go: whitelist entries, zip-slip/bomb caps,
+  manifest cross-check, new ID on import, never overwrites) with
+  Unshelve-dialog Export/Import + overwrite confirm, index-build
+  offer banner for large repos (IndexBuildOffer probe, 20k
+  threshold, explicit build only, per-repo dismissal), i18n
+  dictionary 402 keys + git error localization (zh-CN explanation
+  + original verbatim, wired in runOp), parser fuzz targets
+  (status/log/numstat/patch/blame/chunks, zero findings),
+  corrupt-state recovery tests, content guards (FileAt ls-tree -l
+  size-first, WorktreeFile stat, ShelfPatch capped read,
+  MaxFileContentBytes 32MiB). Monorepo Status: measured options
+  (porcelain v2/normal/untrackedCache/fsmonitor/parallel) — no
+  safe win, bottleneck is tracked lstat; evidence comment in
+  git.go Status, behaviour unchanged. MyGo beta.11 API evidence
+  CORRECTED: drag exists (List/Table DragRows/Reorder, Element
+  OnDrop) — changelist drag-to-header and rebase drag-reorder
+  now wired; multi-window exists (repeated NewWindow) — blocker
+  is Headlane single-App model + global menu, not MyGo; scroll
+  position observable (TrackScroll/ScrollState) — Log
+  scroll-paging implementable, not yet done; editor scroll-change
+  callback still absent (merge free-scroll sync needs polling).

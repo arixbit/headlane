@@ -257,6 +257,27 @@ func (c Change) Code() byte {
 }
 
 // Status returns the working tree changes, in git's own order.
+//
+// Monorepo probe (batch 6, 100k tracked files / 5k dirs, Linux
+// VM, interleaved rounds): this invocation is already the fast
+// shape. --untracked-files=normal is quicker but collapses
+// untracked directories into one entry, breaking the Unversioned
+// list, which needs every untracked file; --untracked-files=no
+// saves only ~5-10%, so the tracked lstat walk dominates and the
+// untracked scan is not the bottleneck. Porcelain v2 and
+// -c core.untrackedCache=true measured within noise of v1 (the
+// cache's first run pays ~1.5x to populate the UNTR index
+// extension, and forcing it per-invocation would override a
+// user's explicit core.untrackedCache=false and write that
+// extension behind their back — the same opt-in line
+// WriteCommitGraph holds; a user who enabled it in config gets
+// it here already). Splitting tracked/untracked into parallel
+// processes (status --untracked-files=no + ls-files --others)
+// caps out at that same ~5-10% while risking semantic drift
+// (nested repos, submodule untracked content, index-lock
+// contention), and -c core.fsmonitor=true was slower on the VM.
+// So: no flag tricks; StatusCached is the dedupe layer, and the
+// remaining cost is git walking the tree.
 func (r *Repo) Status(ctx context.Context) ([]Change, error) {
 	out, err := r.runner.Run(ctx, r.Root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
