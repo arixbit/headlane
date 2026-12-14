@@ -184,7 +184,7 @@ func keymapActions() []keyAction {
 		settings = "cmd+,"
 	}
 	return []keyAction{
-		{"commit", "Commit…", "cmd+k"},
+		{"commit", "Focus Commit Message", "cmd+k"},
 		{"commit-push", "Commit and Push…", "cmd+alt+k"},
 		{"update", "Update Project…", "cmd+t"},
 		{"push", "Push…", "cmd+shift+k"},

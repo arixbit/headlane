@@ -10,12 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The Rebased-structure flows (2026-12-13): Log is the permanent
-// default editor tab; clicking a changed file replaces the Log
-// view with a full-area diff preview tab while the Log tab
-// stays; switching back and closing return to Log; the left
-// rail switches one tool window at a time.
-
 // clickCommitMore opens the Commit tool window's overflow menu
 // and clicks one item (Stash/Unstash/Shelve/Unshelve/New
 // Changelist live there now, IntelliJ toolbar order).
@@ -60,22 +54,33 @@ func TestDefaultFrameIsLogTabCommitToolWindow(t *testing.T) {
 	}
 }
 
-func TestClickChangedFileOpensDiffPreviewTabReplacingLog(t *testing.T) {
-	a := NewApp(makeRepo(t)) // README.md modified, notes.txt untracked
+func selectThenActivate(t *testing.T, tt *ui.Tester, a *App, label string, selection *ui.Signal[string], path string) {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("missing row %q", label)
+	}
+	tt.ClickCount(r.Center(), 1)
+	if selection.Peek() != path || a.activeTab.Peek() != "log" || len(a.tabs.Peek()) != 1 {
+		t.Fatalf("single click %q selected %q tabs=%v", label, selection.Peek(), a.tabs.Peek())
+	}
+	tt.ClickCount(r.Center(), 2)
+}
+
+func TestChangedFileSelectionAndActivation(t *testing.T) {
+	a := NewApp(makeRepo(t))
 	tt := ui.NewTester(a.View, 1642, 1015)
 	tt.Frame()
-	// Single click on the changed file row (selection).
-	a.wdSelected.Set("README.md")
-	tt.Frame()
+	selectThenActivate(t, tt, a, "README.md", a.changeSelection, "README.md")
 	tab := a.activeEditorTab()
-	if tab.kind != tabWorkingDiff || tab.path != "README.md" || !tab.preview {
-		t.Fatalf("active tab = %+v, want README.md diff preview", tab)
+	if tab.kind != tabWorkingDiff || tab.path != "README.md" || tab.preview {
+		t.Fatalf("unexpected tab %+v", tab)
 	}
 	// Log view replaced full-area; Log tab still in the strip.
 	if tt.HasText("Commit Details") || tt.HasText("Branches") {
 		t.Errorf("Log still visible beside diff; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("README.md (diff)") {
+	if !tt.HasText("Commit: README.md") {
 		t.Errorf("diff tab title missing; texts=%q", tt.Texts())
 	}
 	if !tt.HasText("Log") {
@@ -84,14 +89,13 @@ func TestClickChangedFileOpensDiffPreviewTabReplacingLog(t *testing.T) {
 	if got := a.wdEditor.New.String(); !strings.Contains(got, "changed") {
 		t.Errorf("diff new side = %q, want working tree content", got)
 	}
-	// Clicking another changed file replaces the preview.
-	a.wdSelected.Set("notes.txt")
-	tt.Frame()
-	if len(a.tabs.Peek()) != 2 {
-		t.Fatalf("tabs = %v, want Log + one preview", a.tabs.Peek())
+	// Selecting a different row must not redirect the active editor.
+	if err := tt.Click("notes.txt"); err != nil {
+		t.Fatal(err)
 	}
-	if tab := a.activeEditorTab(); tab.path != "notes.txt" || !tab.preview {
-		t.Fatalf("active tab = %+v, want notes.txt preview", tab)
+	tt.Frame()
+	if a.changeSelection.Peek() != "notes.txt" || a.wdSelected.Peek() != "README.md" || a.activeEditorTab() != tab {
+		t.Fatal("single click changed the open diff")
 	}
 	// Back to Log via its tab; selection/scroll state intact.
 	if err := tt.Click("Editor tab Log"); err != nil {
@@ -101,12 +105,9 @@ func TestClickChangedFileOpensDiffPreviewTabReplacingLog(t *testing.T) {
 	if a.activeTab.Peek() != "log" || !tt.HasText("Commit Details") {
 		t.Errorf("did not return to Log; active=%q", a.activeTab.Peek())
 	}
-	// Close the preview tab: back to Log, strip is Log only.
-	a.activateEditorTab("wd:notes.txt")
+	a.activateEditorTab("wd:README.md")
 	tt.Frame()
-	if err := tt.Click("Close tab notes.txt (diff)"); err != nil {
-		t.Fatal(err)
-	}
+	tt.KeyPress(ui.Cmd, ui.KeyW)
 	tt.Frame()
 	if len(a.tabs.Peek()) != 1 || a.activeTab.Peek() != "log" {
 		t.Errorf("after close tabs=%v active=%q, want Log only",
@@ -123,11 +124,10 @@ func TestDoubleClickPinsAndCommitSelectionKeepsDiffTab(t *testing.T) {
 	if tab := a.activeEditorTab(); tab.preview {
 		t.Fatalf("openWorkingDiff tab is preview, want pinned: %+v", tab)
 	}
-	// A preview of another file does not replace the pinned tab.
-	a.wdSelected.Set("notes.txt")
+	a.openWorkingDiff("notes.txt")
 	tt.Frame()
 	if len(a.tabs.Peek()) != 3 {
-		t.Fatalf("tabs = %v, want Log + pinned + preview", a.tabs.Peek())
+		t.Fatalf("tabs = %v, want Log and two open diffs", a.tabs.Peek())
 	}
 	// Selecting a Log commit updates details only; diff tabs stay.
 	a.showLogTab()
@@ -150,11 +150,14 @@ func TestClickCommitFileOpensCommitDiffTab(t *testing.T) {
 	tt := ui.NewTester(a.View, 1642, 1015)
 	tt.Frame()
 	// HEAD changed internal/git/git.go; click it in Changed Files.
-	a.selectedFile.Set("internal/git/git.go")
+	selectThenActivate(t, tt, a, "git.go", a.selectedFile, "internal/git/git.go")
 	tt.Frame()
 	tab := a.activeEditorTab()
-	if tab.kind != tabCommitDiff || tab.path != "internal/git/git.go" || !tab.preview {
-		t.Fatalf("active tab = %+v, want commit diff preview", tab)
+	if tab.kind != tabCommitDiff || tab.path != "internal/git/git.go" || tab.preview {
+		t.Fatalf("active tab = %+v, want repository diff", tab)
+	}
+	if !tt.HasText("Repository Diff: git.go") {
+		t.Error("missing repository diff title")
 	}
 	if got := a.diff.New.String(); !strings.Contains(got, "func Log()") {
 		t.Errorf("commit diff new side = %q", got)
@@ -169,37 +172,30 @@ func TestClickCommitFileOpensCommitDiffTab(t *testing.T) {
 	}
 }
 
-func TestRailSwitchesToolWindowAndCollapses(t *testing.T) {
-	a := NewApp(makeRepo(t))
+func TestIndependentToolWindows(t *testing.T) {
+	t.Setenv("HEADLANE_CONFIG", filepath.Join(t.TempDir(), "settings.json"))
+	dir := makeRepo(t)
+	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
 	tt.Frame()
-	if err := tt.Click("Project"); err != nil {
-		t.Fatal(err)
+	for _, step := range []struct {
+		tool, state     string
+		commit, project bool
+	}{
+		{"Project", "both", true, true}, {"Commit", "project", false, true}, {"Project", "", false, false}, {"Commit", "commit", true, false}, {"Project", "both", true, true},
+	} {
+		if err := tt.Click(step.tool); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.leftTool.Peek() != step.state || tt.HasText("Unversioned Files  1") != step.commit || tt.HasText("Project files") != step.project {
+			t.Fatalf("after %s got %q, want %+v", step.tool, a.leftTool.Peek(), step)
+		}
 	}
-	tt.Frame()
-	if a.leftTool.Peek() != "project" {
-		t.Fatalf("leftTool = %q, want project", a.leftTool.Peek())
-	}
-	if !tt.HasText("README.md   M") {
-		t.Errorf("project tree badge missing; texts=%q", tt.Texts())
-	}
-	if tt.HasText("Unversioned Files  1") {
-		t.Errorf("Commit panel still visible beside Project")
-	}
-	// Clicking the open tool window collapses the left side.
-	if err := tt.Click("Project"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.leftTool.Peek() != "" {
-		t.Fatalf("leftTool = %q, want collapsed", a.leftTool.Peek())
-	}
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.leftTool.Peek() != "commit" || !tt.HasText("Unversioned Files  1") {
-		t.Errorf("Commit tool window did not reopen; leftTool=%q", a.leftTool.Peek())
+	a.SaveWindowState()
+	b := NewApp(dir)
+	if b.leftTool.Peek() != "both" {
+		t.Fatalf("restored %q", b.leftTool.Peek())
 	}
 	// Rail Log returns the editor area to the Log tab.
 	a.openWorkingDiff("README.md")
@@ -219,11 +215,11 @@ func TestClickProjectFileOpensSourceTabAndSave(t *testing.T) {
 	tt := ui.NewTester(a.View, 1642, 1015)
 	a.showLeftTool("project")
 	tt.Frame()
-	a.leaf.Set("README.md")
+	selectThenActivate(t, tt, a, "≡ README.md   M", a.leaf, "README.md")
 	tt.Frame()
 	tab := a.activeEditorTab()
-	if tab.kind != tabFile || tab.path != "README.md" || !tab.preview {
-		t.Fatalf("active tab = %+v, want README.md source preview", tab)
+	if tab.kind != tabFile || tab.path != "README.md" || tab.preview {
+		t.Fatalf("active tab = %+v, want README.md source tab", tab)
 	}
 	waitIdle(t, tt, a)
 	tt.Frame()

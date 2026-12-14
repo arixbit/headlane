@@ -16,17 +16,12 @@ import (
 // IntelliJ platform with the Git Log moved into the main editor
 // area: the Log is an editor tab, and a diff or a source file is
 // another editor tab that replaces it full-area while the Log tab
-// stays in the strip. The left side is one tool window at a time
-// (Project or Commit), switched from the rail. This file owns
+// stays in the strip. Commit and Project can share the left rail. This file owns
 // that frame: the tab model, the rail, the tab strip, the editor
 // area, and the Log tab's Branches | Commits | Changed Files +
 // Commit Details layout.
 //
-// Click semantics (documented choice): YiYi's "点" is a
-// single-click preview, IntelliJ's preview-tab behaviour —
-// clicking a changed file, a commit's file or a project file
-// opens a preview tab (italic title) that the next preview
-// replaces. Double-click/Enter, the Diff toolbar button, ⌘D and
+// Single click selects a file. Double-click/Enter, the Diff toolbar button, ⌘D and
 // context-menu Open/Show Diff pin the tab. The Log tab is
 // permanent (Rebased's default; it cannot be closed, the rail's
 // Log button and ⌘9/Alt+9 return to it).
@@ -80,13 +75,13 @@ func (t editorTab) id() string {
 	return "log"
 }
 
-// title is the tab strip label: file name, with a (diff) /
-// (merge) / mode suffix so a source tab and its diff are
-// distinguishable; the full path is the tooltip.
+// The tab title distinguishes local changes from a repository revision.
 func (t editorTab) title() string {
 	switch t.kind {
-	case tabWorkingDiff, tabCommitDiff:
-		return path.Base(t.path) + " (diff)"
+	case tabWorkingDiff:
+		return "Commit: " + path.Base(t.path)
+	case tabCommitDiff:
+		return "Repository Diff: " + path.Base(t.path)
 	case tabCompare:
 		return t.name
 	case tabFile:
@@ -303,17 +298,14 @@ func (a *App) activateEditorTab(id string) {
 	a.scheduleWindowSave()
 }
 
-// driveTab loads the singleton panel behind t. Programmatic
-// selection writes are suppressed so they do not open preview
-// tabs of their own.
+// driveTab loads the singleton panel behind t.
 func (a *App) driveTab(t editorTab) {
 	if a.repo == nil {
 		return
 	}
-	a.suppressTabOpen++
-	defer func() { a.suppressTabOpen-- }()
 	switch t.kind {
 	case tabWorkingDiff:
+		a.changeSelection.Set(t.path)
 		if a.wdSelected.Peek() != t.path {
 			a.wdKind.Set(t.wdKind)
 			a.wdSelected.Set(t.path)
@@ -524,19 +516,14 @@ func (a *App) tabStates() []config.EditorTabState {
 
 // --- frame: rail, left tool window, tab strip, editor area ---
 
-// activityRail is Rebased's tool-window rail: Project and
-// Commit on top (one left tool window at a time; clicking the
-// open one collapses the left side), Log at the bottom
-// returning the editor area to the Log tab. The old rail's
-// dead Git/Terminal buttons are gone — Git operations live in
-// the Git menu / operations popup, and there is no terminal.
+// The rail toggles Commit and Project independently. Log returns to its tab.
 func (a *App) activityRail() {
 	ui.Column().Style(s.Width(38), s.Height(s.Fill), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
 		railButton := func(icon, label, tool string) {
 			iconButton(icon).Key("rail-"+strings.ToLower(label)).
 				Label(label).Tooltip(label+" tool window").
-				Style(s.Width(37), s.Height(40), s.When(func() bool { return a.leftTool.Get() == tool }, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Background))).
+				Style(s.Width(37), s.Height(40), s.When(func() bool { return a.leftTool.Get() == tool || a.leftTool.Get() == "both" }, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Background))).
 				Disabled(func() bool { return !a.opened.Get() }).
 				OnClick(func() { a.toggleLeftTool(tool) })
 		}
@@ -552,27 +539,37 @@ func (a *App) activityRail() {
 	})
 }
 
-// toggleLeftTool switches the left tool window; clicking the
-// open one collapses the left side (editor area widens).
 func (a *App) toggleLeftTool(tool string) {
-	if a.leftTool.Peek() == tool {
+	switch a.leftTool.Peek() {
+	case tool:
 		a.leftTool.Set("")
-	} else {
-		a.leftTool.Set(tool)
+	case "both":
+		if tool == "commit" {
+			a.leftTool.Set("project")
+		} else {
+			a.leftTool.Set("commit")
+		}
+	default:
+		a.showLeftTool(tool)
+		return
 	}
 	a.scheduleWindowSave()
 }
 
-// showLeftTool opens a left tool window (menus/shortcuts).
 func (a *App) showLeftTool(tool string) {
+	if current := a.leftTool.Peek(); current != "" && current != tool {
+		tool = "both"
+	}
 	a.leftTool.Set(tool)
 	a.scheduleWindowSave()
 }
 
-// leftToolWindow hosts the one open left tool window.
 func (a *App) leftToolWindow() {
-	ui.Show(func() bool { return a.leftTool.Get() == "commit" }, a.commitPanel)
-	ui.Show(func() bool { return a.leftTool.Get() == "project" }, a.projectTree)
+	ui.Show(func() bool { return a.leftTool.Get() == "both" }, func() {
+		ui.SplitVerticalPercent(a.leftSplit, a.commitPanel, a.projectTree).Limits(ui.SplitLimits{FirstMin: 352, SecondMin: 90}).Style(fill)
+	}, func() {
+		ui.Show(func() bool { return a.leftTool.Get() == "commit" }, a.commitPanel, a.projectTree)
+	})
 }
 
 // editorArea is the tab strip plus the active tab full-area:
@@ -861,8 +858,7 @@ func (a *App) branchesPaneRows() {
 }
 
 // changedFilesPane is the Log tab's right-top: the selected
-// commit's Changed Files. Single-click opens the file's diff as
-// a preview tab; double-click pins it.
+// commit's Changed Files. Activation opens a repository diff.
 func (a *App) changedFilesPane() {
 	a.outlinePane("Changed Files", a.outline, a.selectedFile, true)
 }
@@ -910,7 +906,7 @@ func (a *App) outlinePane(title string, rows *ui.Signal[[]outlineNode],
 			}).Select(selected).
 			OnActivate(func(n outlineNode) {
 				if n.file != nil && annotate {
-					a.openCommitDiff(a.selected.Peek(), n.file.Path, false)
+					a.openCommitDiff(a.selected.Peek(), n.file.Path)
 				}
 			}).
 			Expanded(a.outlineOpen).
@@ -978,12 +974,10 @@ func (a *App) commitDetailsPane() {
 	})
 }
 
-// openCommitDiff opens a commit file's diff tab (preview for a
-// single click, pinned for double-click/⌘D/menu).
-func (a *App) openCommitDiff(hash, path string, preview bool) {
+func (a *App) openCommitDiff(hash, path string) {
 	if hash == "" || path == "" {
 		return
 	}
 	a.openEditorTab(editorTab{kind: tabCommitDiff, hash: hash,
-		path: path, preview: preview})
+		path: path})
 }

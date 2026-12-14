@@ -17,9 +17,8 @@ import (
 )
 
 // File viewer, Annotate (blame) and File History — IntelliJ's
-// read-side surfaces as editor tabs (editor.go): clicking a
-// project file opens its source as a preview tab replacing the
-// Log view, double-click/menu Open pins it, and the working-tree
+// read-side surfaces as editor tabs (editor.go): activating a
+// project file opens its source in a tab. The working-tree
 // source is editable with a guarded Save (a revision view stays
 // read-only). Annotate and History are modes of the same tab,
 // retitled in the strip.
@@ -50,15 +49,6 @@ const historyPageSize = 200
 
 func (a *App) openFile(path string) { a.openFileView(path, "", fvViewer) }
 
-// openFilePreview is the project-tree single click: a preview
-// source tab the next preview replaces.
-func (a *App) openFilePreview(path string) {
-	if a.repo == nil || path == "" {
-		return
-	}
-	a.openEditorTab(editorTab{kind: tabFile, path: path,
-		mode: fvViewer, preview: true})
-}
 func (a *App) openBlame(path, rev string) {
 	a.openFileView(path, rev, fvBlame)
 }

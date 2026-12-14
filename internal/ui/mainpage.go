@@ -1,7 +1,6 @@
 // Package mainpage is Headlane's main window in Rebased's shape:
 // top bar (project, branch widget, Update Project…/Push…), a
-// tool-window rail switching one left tool window at a time
-// (Project or Commit), and the main editor area where the Git
+// rail with independently toggled Commit and Project panes, and the main editor where the Git
 // Log is the permanent default tab and diff/source/compare/merge
 // tabs replace it full-area (editor.go). Wired to internal/git
 // against a real local repository.
@@ -103,12 +102,12 @@ type App struct {
 	selectedFile *ui.Signal[string] // selected file in the Changes outline
 
 	leftW     *ui.Signal[float32]
-	leftSplit *ui.Signal[float32] // legacy split, persisted only
+	leftSplit *ui.Signal[float32] // percentage occupied by Commit when both panes are open
 	rightPct  *ui.Signal[float32] // Log: Commits over right column
 	detailPct *ui.Signal[float32] // Log: Changed Files over Commit Details
 
 	// Rebased frame state (editor.go): editor tabs, the open
-	// left tool window ("commit"/"project"/"" collapsed), the
+	// left tools ("commit"/"project"/"both"/"" collapsed), the
 	// Log Branches pane, and the compare tab's own outline so a
 	// comparison never hijacks the Log's Changed Files.
 	tabs                  *ui.Signal[[]editorTab]
@@ -123,8 +122,6 @@ type App struct {
 	paneTags              *ui.Signal[[]git.Tag]
 	commitGroupByDir      *ui.Signal[bool]
 	treeExpanded          *ui.Set[string]
-	suppressTabOpen       int  // programmatic selection writes
-	leafWatchArmed        bool // Watch fires once at mount; that is restore, not a click
 	pendingTabs           []config.EditorTabState
 	pendingActiveTab      string
 	pendingTabsRepo       string
@@ -337,14 +334,15 @@ type App struct {
 	// (changes.go). wdSelected is the changed file whose diff the
 	// diff tab hosts ("" = none); wdMany is the
 	// Changes/Unversioned multi-selection Rollback acts on.
-	wdSelected  *ui.Signal[string]
-	wdMany      *ui.Set[string]
-	wdKind      *ui.Signal[int] // git.WorkingKind
-	wdNote      *ui.Signal[string]
-	wdWholeOnly *ui.Signal[bool]
-	wdHunks     *ui.Signal[[]git.Hunk]
-	wdCurrent   git.WorkingDiff
-	wdEditor    *editor.DiffState
+	changeSelection *ui.Signal[string] // Commit list selection is independent of the open working diff.
+	wdSelected      *ui.Signal[string]
+	wdMany          *ui.Set[string]
+	wdKind          *ui.Signal[int] // git.WorkingKind
+	wdNote          *ui.Signal[string]
+	wdWholeOnly     *ui.Signal[bool]
+	wdHunks         *ui.Signal[[]git.Hunk]
+	wdCurrent       git.WorkingDiff
+	wdEditor        *editor.DiffState
 	// Line selection accumulates across sides and drags
 	// (changes.go): wdSelCommitted holds finished ranges,
 	// wdSelLatest is the editor's current range, wdSelection is
@@ -815,7 +813,7 @@ func NewApp(dir string) *App {
 		selected:            ui.NewSignal(""),
 		selectedFile:        ui.NewSignal(""),
 		leftW:               ui.NewSignal[float32](456),
-		leftSplit:           ui.NewSignal[float32](54),
+		leftSplit:           ui.NewSignal[float32](50),
 		rightPct:            ui.NewSignal[float32](70),
 		detailPct:           ui.NewSignal[float32](70),
 		tabs:                ui.NewSignalFunc([]editorTab{{kind: tabLog}}, nil),
@@ -931,6 +929,7 @@ func NewApp(dir string) *App {
 			Old: editor.NewBuffer(""), New: editor.NewBuffer(""),
 			Layout: editor.DiffUnified,
 		},
+		changeSelection:  ui.NewSignal(""),
 		wdSelected:       ui.NewSignal(""),
 		wdMany:           ui.NewSet[string](),
 		wdKind:           ui.NewSignal(int(git.WorkingUnstaged)),
@@ -1943,9 +1942,7 @@ func (a *App) loadCommitFiles(hash string) {
 	if !slices.ContainsFunc(files, func(f git.FileChange) bool {
 		return f.Path == a.selectedFile.Peek()
 	}) {
-		a.suppressTabOpen++
 		a.selectedFile.Set("")
-		a.suppressTabOpen--
 	}
 }
 
@@ -2074,51 +2071,10 @@ func (a *App) View() {
 			a.saveChangelists()
 		}
 	})
-	// Single-click preview: selecting a changed file opens its
-	// diff as a preview editor tab replacing the Log view;
-	// selecting a commit's changed file does the same. Double-
-	// click/Enter (OnActivate), Diff and ⌘D pin instead.
-	ui.Watch(a.wdSelected.Get, func(path, _ string) {
-		if path == "" || strings.HasPrefix(path, "cl:") ||
-			strings.HasPrefix(path, "dir:") || a.suppressTabOpen > 0 {
-			return
-		}
-		if _, ok := a.changeFor(path); ok {
-			kind := int(git.WorkingUnstaged)
-			if c, _ := a.changeFor(path); !hasUnstaged(c) && hasStaged(c) {
-				kind = int(git.WorkingStaged)
-			}
-			a.openEditorTab(editorTab{kind: tabWorkingDiff, path: path,
-				wdKind: kind, preview: true})
-		}
-	})
-	ui.Watch(a.selectedFile.Get, func(path, _ string) {
-		if path == "" || a.suppressTabOpen > 0 ||
-			a.activeTab.Peek() != "log" {
-			return
-		}
-		if slices.ContainsFunc(a.commitFiles, func(f git.FileChange) bool {
-			return f.Path == path
-		}) {
-			a.openCommitDiff(a.selected.Peek(), path, true)
-		}
-	})
 	ui.Watch(func() string {
 		return a.selected.Get() + "\x00" + a.selectedFile.Get() +
 			"\x00" + a.compareSelectedFile.Get()
 	}, func(_, _ string) { a.loadDiff() })
-	// Project tree single click: source preview tab. Directory
-	// and root rows are not files and open nothing.
-	ui.Watch(a.leaf.Get, func(path, _ string) {
-		if !a.leafWatchArmed {
-			a.leafWatchArmed = true
-			return
-		}
-		if path == "" || a.suppressTabOpen > 0 || !a.isProjectFile(path) {
-			return
-		}
-		a.openFilePreview(path)
-	})
 	// Diff options apply to every surface; registered once here
 	// because no single diff surface is always mounted any more.
 	ui.Watch(func() string {
@@ -2230,8 +2186,6 @@ func (a *App) View() {
 		ui.Show(a.opened.Get, func() {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 				a.activityRail()
-				// One left tool window at a time, or none when
-				// collapsed; the editor area takes the rest.
 				ui.Show(func() bool { return a.leftTool.Get() != "" }, func() {
 					ui.Split(a.leftW, a.leftToolWindow, a.editorArea).
 						Limits(ui.SplitLimits{FirstMin: 260, FirstMax: 640, SecondMin: 490}).
@@ -2293,7 +2247,10 @@ func (a *App) topBar() {
 		iconButton("M11 6.5a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0M10 10l4 4").Key("search").Label("Search commits").Tooltip(a.L("Search")).
 			Disabled(func() bool { return !a.opened.Get() }).
 			OnClick(a.focusLogSearch)
-		ui.Button("⚙").Style(toolbarIcon, s.FontSize(16)).Key("settings").Label("Settings").Tooltip(a.L("Settings")).OnClick(a.openSettings)
+		ui.Button("⚙").Style(toolbarIcon, s.FontSize(16)).Key("settings").Label("Settings").Tooltip(a.L("Settings")).
+			PopoverMenuButton(func(m *ui.Menu) {
+				m.Item(a.L("Settings…")).ID("settings-open").OnClick(a.openSettings)
+			}, ui.PopoverMenuButtonOptions{})
 	})
 }
 
@@ -2314,9 +2271,9 @@ func panelHeader(title string, tools ...string) {
 // Toolbar order follows IntelliJ's Commit tool window — Show
 // Diff, Refresh, Add, Rollback, Stash Silently, Group by —
 // with Stash/Unstash/Shelve/Unshelve/New Changelist in the
-// overflow menu (and the Git menu). Clicking a file opens its
-// diff as a preview editor tab; double-click pins it.
+// overflow menu. File selection leaves the active editor alone.
 func (a *App) commitPanel() {
+	stacked := func() bool { return a.leftTool.Get() == "both" }
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -2328,7 +2285,7 @@ func (a *App) commitPanel() {
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.tracked.Get())+len(a.untracked.Get()) == 0
-				}).OnClick(a.showSelectedDiff)
+				}).OnClick(a.showSelectedWorkingDiff)
 			iconButton("M13 6a5.5 5.5 0 1 0 0 5M13 2v4H9").Key("Commit-↻").Label("Refresh changes").Tooltip(a.L("Refresh changes")).
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
 			iconButton("M8 2v12M2 8h12").Key("commit-add").Label("Add to VCS").
@@ -2397,10 +2354,6 @@ func (a *App) commitPanel() {
 					return
 				}
 				c := r.change
-				// Selecting the row opens its diff as a preview
-				// editor tab; right-click carries Show Diff,
-				// Stage/Unstage, Move to Changelist, Shelve and
-				// Rollback… (changes.go).
 				row.Element().ContextMenu(a.changeMenu(c))
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 					label := "Stage " + c.Path
@@ -2435,7 +2388,7 @@ func (a *App) commitPanel() {
 					ui.Text(string(c.Code())).Style(s.FontSize(11), s.FontWeight(s.Bold),
 						s.TextColor(s.Palette.Accent))
 				})
-			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
+			}).RowHeight(24).Select(a.changeSelection).SelectMany(a.wdMany).
 			OnActivate(func(r changeRow) {
 				if !r.header && r.dir == "" {
 					a.openWorkingDiff(r.change.Path)
@@ -2458,9 +2411,9 @@ func (a *App) commitPanel() {
 					ui.Text(c.Path).Style(s.FontSize(12), oneLine, s.Grow(1))
 					ui.Text("?").Style(s.FontSize(11), s.FontWeight(s.Bold), muted)
 				})
-			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
+			}).RowHeight(24).Select(a.changeSelection).SelectMany(a.wdMany).
 			OnActivate(func(c git.Change) { a.openWorkingDiff(c.Path) }).
-			Label("Unversioned files").Style(s.Height(96), s.Width(s.Fill))
+			Label("Unversioned files").Style(s.Height(96), s.Width(s.Fill), s.When(stacked, s.Height(24)))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12)).Children(func() {
 			ui.Checkbox(a.optAmend, a.L("Amend")).Label("Amend last commit").Disabled(a.busy.Get).OnClick(a.toggleAmend)
 			ui.Box().Style(s.Width(10))
@@ -2468,7 +2421,7 @@ func (a *App) commitPanel() {
 		})
 		a.msgEl = ui.TextArea(a.msg)
 		a.msgEl.Placeholder("Commit message").Label("Commit message").
-			Style(s.Height(s.Percent(27.4)), s.MinHeight(72), s.Margin(0, 14))
+			Style(s.Height(s.Percent(27.4)), s.MinHeight(72), s.Margin(0, 14), s.When(stacked, s.Height(s.Percent(15)), s.MinHeight(48)))
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(4), s.Align(s.Center), barWrap).Children(func() {
 			ui.PrimaryButton(a.L("Commit")).Key("commit").Style(shrinky, s.Padding(6, 8)).
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
@@ -2542,8 +2495,7 @@ func sortTree(nodes []treeNode) {
 }
 
 // projectTree is the Project tool window: the repository tree
-// with status badges. Single-click a file opens its source as a
-// preview editor tab (leaf watch in View); double-click pins it.
+// with status badges. Double-click or Enter opens a source tab.
 // Header tools are real: New… (tree ops at the root), Refresh,
 // Collapse All. Expansion survives tool-window switches.
 func (a *App) projectTree() {
@@ -2617,24 +2569,6 @@ func fileGlyph(name string) string {
 		return "▦"
 	}
 	return "·"
-}
-
-// isProjectFile reports whether path is a file row in the
-// project tree (not a directory, not the root).
-func (a *App) isProjectFile(path string) bool {
-	var walk func(nodes []treeNode) bool
-	walk = func(nodes []treeNode) bool {
-		for _, n := range nodes {
-			if n.path == path {
-				return len(n.kids) == 0 && n.path != a.project.Peek()
-			}
-			if walk(n.kids) {
-				return true
-			}
-		}
-		return false
-	}
-	return walk(a.treeRoots.Peek())
 }
 
 func (a *App) logPanel() {

@@ -107,7 +107,7 @@ type WindowState struct {
 	SelectedCommit string  `json:"selectedCommit,omitempty"`
 	RepoPath       string  `json:"repoPath,omitempty"`
 	// Rebased-structure frame state (2026-12-13): which left
-	// tool window is open ("commit", "project", "none" =
+	// tool window is open ("commit", "project", "both", "none" =
 	// collapsed; "" = never recorded, the UI picks Commit),
 	// the editor tabs and the active one, the Log Branches
 	// pane, and the Commit panel's group-by-directory toggle.
@@ -187,7 +187,7 @@ func CleanEditorTabs(tabs []EditorTabState) []EditorTabState {
 // CleanLeftTool keeps only the known left tool-window values.
 func CleanLeftTool(v string) string {
 	switch strings.TrimSpace(v) {
-	case "commit", "project", "none":
+	case "commit", "project", "both", "none":
 		return strings.TrimSpace(v)
 	}
 	return ""

@@ -19,13 +19,10 @@ the product definition, not a reference.
 ## How it works
 
 - **UI**: Go + MyGo native UI (MyGo 1.0 line). One main window shaped
-  like Rebased: top bar (project, branch widget, Update Project…,
-  Push…), a rail switching one left tool window at a time (Project
-  or Commit), and the main editor area where the Git Log is the
-  permanent default tab — Branches pane, Commits graph, Changed
-  Files and Commit Details — and clicking a changed or project
-  file replaces it full-area with that file's diff/source tab
-  (single-click preview, double-click pins). See
+  like Rebased, with independently toggled Commit and Project panes.
+  When both are visible, Commit sits above Project. Log is the permanent
+  default tab. A single click selects a file and a double-click opens
+  its diff or source in a separate editor tab. See
   [docs/entry-points.md](docs/entry-points.md) for where every
   feature lives.
 - **Git engine**: pure Go driving the system `git` CLI (plumbing

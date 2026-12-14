@@ -11,22 +11,15 @@ reference. Before inventing any UX, check what Rebased does and match
 it; a deliberate difference needs YiYi's explicit OK.
 
 **Rebased's structure is the yardstick; Arbor is not a reference.**
-YiYi's 2026-12-13 verdict: the page had followed Arbor (Commit and
-Project stacked in one left column, Log permanently beside a
-squeezed inspector diff) and was not Rebased restored. The frame
-now follows Rebased/IntelliJ (docs/entry-points.md is the map):
-top bar project menu, branch widget, Update Project… / Push…,
-Search, Settings; rail switching ONE left tool window at a time
-(Project or Commit, click again to collapse; Log at the bottom
-returns to the Log tab); the main editor area is editor tabs —
-Log permanent and default (Branches pane | Commits graph |
-Changed Files over Commit Details), diff/source/compare/merge
-tabs replacing it full-area. Single click opens a preview tab
-(italic, replaced by the next preview); double-click/Enter,
-Diff, ⌘D and context-menu Open/Show Diff pin. Selecting a
-commit updates Changed Files + Details only and never closes a
-diff tab. Do not reintroduce stacked tool windows, a permanent
-inspector, or dead rail buttons.
+The 2026-12-14 Rebased 1.1.13 interaction check and YiYi's decisions
+supersede the earlier single-pane and preview assumptions. See
+docs/interaction-audit.md and docs/entry-points.md. Commit and Project
+toggle independently, with Commit above Project when both are open.
+A single click selects a file without changing the editor. Double-click
+or Enter opens a diff or source tab. Log stays in the tab strip. Selecting
+a commit updates Changed Files and Details. Keep the permanent inspector
+out of this layout. Cmd+K focuses the Commit message field, while the
+Git menu retains the explicit commit dialog.
 
 ## Stack decisions
 
@@ -123,8 +116,8 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   internal/git/probe_test.go behind HEADLANE_PROBE=1: first page
   ~610ms on the Linux VM, no commit-graph/index.)
 - Commit diff + Rollback + partial staging are done:
-  selecting a Changes/Unversioned row opens its diff as a
-  preview editor tab (Unstaged Index→Working Tree / Staged
+  double-clicking a Changes/Unversioned row opens its diff as an
+  editor tab (Unstaged Index→Working Tree / Staged
   HEAD→Index, labelled; double-click/Diff/⌘D pins, ✕ closes
   back to the previous tab); hunk
   stage/unstage/discard and gutter line-selection stage/unstage
@@ -139,7 +132,7 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   conflicted and mid-operation rollback refuse. Watcher refresh
   reloads the open diff or closes it when the file goes clean.
 - Blame/Annotate + File History are done: file editor tab
-  (project-tree click preview / double-click pin, context menus,
+  (project-tree click selects / double-click opens, context menus,
   outline Annotate/History at the selected revision, working-diff
   header buttons); git/blame.go --line-porcelain -M -C (rename
   following, uncommitted lines, -w toggle, binary/>4MiB guards),
@@ -166,9 +159,9 @@ Xiaomu's), and no pure-black/white/vivid-orange either — too harsh.
   File/Edit/Git/View/Window/Help via MyGo App.SetMenu, rebuilt
   on state fingerprint change; IntelliJ VCS shortcuts
   (CmdOrCtrl+K/+Alt+K/+T/+Shift+K/+Alt+Z, Alt+`, Alt+9/0, +F,
-  +O, Settings) registered in-window too; Commit… (⌘K) opens
-  the commit dialog (panel state reused; Alt+0 Show Commit
-  Window focuses the panel message field), Git Operations
+  +O, Settings) registered in-window too; Git > Commit… opens
+  the commit dialog (panel state reused; ⌘K and Alt+0
+  focus the panel message field), Git Operations
   popup is a dialog list. No keymap customization, no
   Next/Previous Change, no unshallow, no hosting-account
   browsing — audit marks shortcuts/shallow 浅.

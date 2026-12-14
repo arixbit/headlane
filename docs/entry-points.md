@@ -4,10 +4,10 @@
 Log 在主编辑区）：
 
 ```
-顶栏：项目 ▾ | ⎇ 分支 ▾（Branches 弹窗）| ↙ Update Project… | ↗ Push…        ⌕ Search | ⚙ Settings
-左 rail：Project / Commit（工具窗口，一次一个，点已打开的收起）        底部 Log（回 Log 标签页）
+顶栏：项目 ▾ | ↙ Update Project… | ↗ Push… | ⎇ 分支 ▾（Branches 弹窗）        ⌕ Search | ⚙ Settings
+左 rail：Commit / Project（独立开关，可同时显示）        底部 Log（回 Log 标签页）
 左侧工具窗口：Commit（Changes/Unversioned 勾选、message、Commit / Commit and Push…）
-             或 Project（文件树 + 状态徽标）
+             下方 Project（文件树 + 状态徽标）
 主编辑区（editor tabs，互斥占满）：
   Log（常驻默认标签页，不可关）：Branches 窗格 | Commits graph | Changed Files / Commit Details
   diff 标签页：本地改动 diff、提交文件 diff、比较 diff
@@ -16,7 +16,7 @@ Log 在主编辑区）：
 底栏：分支、modified/unversioned 数、选中提交位置、stash/submodule/LFS 计数、upstream ↑↓、操作状态、项目 · HEAD
 ```
 
-点击语义（已定）：**单击 = 预览标签页**（标题斜体，下一次单击预览替换它）；
+文件行**单击只选中**，保留当前编辑器内容。
 双击/Enter、Diff 按钮、⌘D、右键 Open/Show Diff = **固定标签页**。
 选中提交只更新 Log 右侧 Changed Files + Commit Details，不跳页、不关 diff。
 关标签页回到上一个用过的标签页（通常 Log）。⌘W 关当前标签页（Log 除外），
@@ -26,7 +26,7 @@ Log 在主编辑区）：
 
 | 功能 | 入口 |
 |---|---|
-| Update Project / Push | 顶栏按钮；Git 菜单；⌘T / ⌘⇧K |
+| Update Project / Push | 顶栏按钮；Git 菜单；⌘T / ⌘⇧K；Push 按钮右侧箭头 → Force Push… |
 | Fetch / Fetch…（prune/tags/清理） | Branches 弹窗 Fetch；Git 菜单 Fetch / Fetch… |
 | Pull… | Git 菜单 |
 | Branches 弹窗（搜索/Recent/Local/Remote/Favourites/分组） | 顶栏分支按钮；Git 菜单 Branches… |
@@ -37,8 +37,8 @@ Log 在主编辑区）：
 | 提交选中/多选操作（checkout revision、新分支/tag、cherry-pick、revert、reset、compare with local、amend message、copy revision、push up to here、undo last commit、fixup/squash into、extract、interactive rebase、bisect 预填） | Log 提交右键菜单 |
 | Log 过滤/搜索（Branch/User/Date/文本/正则/大小写/range/path） | Log 标签页工具栏；⌘F / 顶栏 Search（回 Log 并聚焦） |
 | Go to Hash/Ref | Log 工具栏 Go to…；Git 菜单 |
-| Changed Files → 提交 diff | Log 右侧单击文件（预览）/双击（固定）；Changed Files 头 Annotate/History |
-| 本地改动 diff（hunk/行暂存、discard、可编辑本地侧） | Commit 工具窗口单击文件（预览）/双击、Diff 按钮、⌘D、右键 Show Diff（固定） |
+| Changed Files → 提交 diff | Log 右侧单击文件（选中）/双击（固定）；Changed Files 头 Annotate/History |
+| 本地改动 diff（hunk/行暂存、discard、可编辑本地侧） | Commit 工具窗口单击文件（选中）/双击、Diff 按钮、⌘D、右键 Show Diff（固定） |
 | 整文件 stage/unstage | Commit 勾选框；行右键 Stage/Unstage |
 | Add（未跟踪加入 Git） | Commit 工具栏 Add；勾选 Unversioned 行 |
 | Rollback/Delete | Commit 工具栏 Rollback…；行右键；Git 菜单；⌘⌥Z |
@@ -46,10 +46,10 @@ Log 在主编辑区）：
 | Group by（Changelist/Directory） | Commit 工具栏 Group by ▾ |
 | Stash / Stash Silently / Unstash | Commit 工具栏 Stash Silently + ⋯ 菜单；Git 菜单；Log 中 stash 行右键 Apply/Pop/Drop |
 | Shelve / Unshelve（含导出/导入） | Commit 工具栏 ⋯；行右键 Shelve；Git 菜单 |
-| Commit / Commit and Push / Commit 选项（amend/author/sign-off/签名/hooks/历史/模板） | Commit 工具窗口底部 + ⚙；⌘K Commit 对话框；⌘⌥K |
+| Commit / Commit and Push / Commit 选项（amend/author/sign-off/签名/hooks/历史/模板） | Commit 工具窗口底部 + ⚙；⌘K 或分支菜单 Commit… 聚焦消息框，Git 菜单 Commit… 打开提交对话框；⌘⌥K |
 | 冲突解决（Conflicts 对话框、三栏 merge、accept side、apply non-conflicting、revert resolution、外部 merge） | 操作横幅 Resolve…；Changes 冲突行 Resolve…；Git 菜单 Resolve Conflicts…；merge 在编辑区标签页 |
 | Continue/Abort（merge/rebase/cherry-pick/revert） | 操作横幅 |
-| Project 文件源码/Annotate/History | Project 工具窗口单击（预览）/双击、右键 Open/Annotate/File History（固定）；源码标签页内 View/Annotate/History 切换、Lines…（选中行历史） |
+| Project 文件源码/Annotate/History | Project 工具窗口单击（选中）/双击、右键 Open/Annotate/File History（固定）；源码标签页内 View/Annotate/History 切换、Lines…（选中行历史） |
 | 目录历史 / 文件新建·重命名·删除 / 外部编辑器 | Project 树右键（目录/文件）；Project 头 + |
 | .gitignore 添加 / Ignored Files | Unversioned 行右键；Git 菜单 Ignored Files… |
 | Compare with Local / Compare with Current / Diff with Working Tree | Log 右键；分支子菜单；结果为比较标签页（✕ Compare 关闭） |
@@ -65,7 +65,7 @@ Log 在主编辑区）：
 | Clean Untracked | Git 菜单 Clean Untracked… |
 | Incoming 检查 / Apply Chunk / Edit Staged Version | Git Operations 弹窗（⌥`）；Log/Changes 相关右键 |
 | Batch Branch Operations / Merge with Options / Clone from GitHub (gh) | Git 菜单 |
-| Settings（主题/accent/键位/i18n/protected branches/呈现/确认开关…） | 顶栏 ⚙；File 菜单 Settings…；⌘, |
+| Settings（主题/accent/键位/i18n/protected branches/呈现/确认开关…） | 顶栏 ⚙ → Settings…；File 菜单 Settings…；⌘, |
 | Open/Clone/Recent/New Window（多窗口） | 顶栏项目菜单；File 菜单；⌘O / ⌘⇧N |
 | Git Operations 弹窗 | ⌥`；Git 菜单 |
 | 快捷键帮助 / About / 检查更新 | Help 菜单 |

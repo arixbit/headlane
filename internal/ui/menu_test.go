@@ -33,9 +33,12 @@ func TestMenuStructureAndDisabledStates(t *testing.T) {
 	if item := m.ItemByID("git:push"); item == nil || !item.Disabled {
 		t.Errorf("Push… should be disabled with no repo: %+v", item)
 	}
+	if item := m.ItemByID("file:close-window"); item == nil || item.Accelerator != "" || item.Role == mygo.RoleClose {
+		t.Fatal("native Close Window must not claim the editor tab shortcut")
+	}
 	if item := m.ItemByID("git:commit"); item == nil ||
-		item.Accelerator != "CmdOrCtrl+K" {
-		t.Errorf("Commit accelerator = %+v, want CmdOrCtrl+K", item)
+		item.Accelerator != "" {
+		t.Errorf("Commit dialog must not intercept the panel shortcut: %+v", item)
 	}
 	if item := m.ItemByID("git:ops"); item == nil ||
 		item.Accelerator != "Alt+`" {
@@ -108,8 +111,24 @@ func TestShortcutsHelpAndOpsPopupRender(t *testing.T) {
 	}
 }
 
-// ⌘K opens the commit dialog (IntelliJ shape), reusing panel
-// state: checking a file and writing the message there commits.
+func TestCommitShortcutFocusesMessage(t *testing.T) {
+	a := NewApp(makeRepo(t))
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	a.toggleLeftTool("commit")
+	a.showLeftTool("project")
+	tt.Frame()
+	for range 2 {
+		tt.KeyPress(ui.Cmd, ui.KeyK)
+		tt.Frame()
+		tt.Frame()
+		if a.commitOpen.Peek() || a.leftTool.Peek() != "both" || !tt.Focused("Commit message") {
+			t.Fatal("Cmd+K must focus Commit without hiding Project or opening a dialog")
+		}
+	}
+}
+
+// The menu dialog shares the panel state.
 func TestCommitDialogCommits(t *testing.T) {
 	dir := makeRepo(t)
 	a := NewApp(dir)

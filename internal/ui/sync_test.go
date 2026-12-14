@@ -241,10 +241,17 @@ func TestPushRejectedThenForceWithLease(t *testing.T) {
 	if a.pushOpen.Peek() {
 		t.Error("dialog should be closed after a rejected push")
 	}
-	// Force Push… asks first; cancelling the ask does nothing.
+	// Force Push… is in the split button menu. Cancelling the confirmation does nothing.
 	a.openPush()
 	tt.Frame()
-	if err := tt.Click("Force Push"); err != nil {
+	if _, visible := tt.Find("Force Push…"); visible {
+		t.Fatal("force push exposed outside the menu")
+	}
+	if err := tt.Click("Push options"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Force Push…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -262,7 +269,11 @@ func TestPushRejectedThenForceWithLease(t *testing.T) {
 		t.Fatal("cancelled force push overwrote the remote")
 	}
 	// Confirming force-with-lease overwrites, explicitly.
-	if err := tt.Click("Force Push"); err != nil {
+	if err := tt.Click("Push options"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Force Push…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -323,7 +334,7 @@ func TestUpdateDialogMergeRebaseRemembered(t *testing.T) {
 	if a.updateMethod.Peek() != "rebase" {
 		t.Fatalf("method after reopen = %q, want remembered rebase", a.updateMethod.Peek())
 	}
-	if err := tt.Click("Update"); err != nil {
+	if err := tt.Click("OK"); err != nil {
 		t.Fatal(err)
 	}
 	waitIdle(t, tt, a)
@@ -357,7 +368,7 @@ func TestUpdateConflictLandsInBannerAbort(t *testing.T) {
 	tt := ui.NewTester(a.View, 1642, 1015)
 	a.openUpdate()
 	tt.Frame()
-	if err := tt.Click("Update"); err != nil { // merge default
+	if err := tt.Click("OK"); err != nil { // merge default
 		t.Fatal(err)
 	}
 	waitIdle(t, tt, a)

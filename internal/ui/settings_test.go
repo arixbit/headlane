@@ -23,6 +23,13 @@ func TestSettingsPersistAndProtectedWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if a.settingsOpen.Peek() {
+		t.Fatal("gear should open a menu before Settings")
+	}
+	if err := tt.Click("Settings…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	for _, want := range []string{
 		"Settings", "Update Project default", "Protected branches",
 		"alice <alice@example.com>", "No remotes defined",
@@ -86,6 +93,9 @@ func TestDefineRemoteFromPushDialog(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("No remotes defined for this repository.") {
 		t.Fatalf("push dialog no-remote note missing; texts=%q", tt.Texts())
+	}
+	if _, ok := tt.Find("Remote branch"); ok || tt.HasText("Set upstream to /") {
+		t.Fatal("no-remote state should offer Define Remote instead of a target field")
 	}
 	if err := tt.Click("Define Remote"); err != nil {
 		t.Fatal(err)

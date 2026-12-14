@@ -730,6 +730,7 @@ var zhCN = map[string]string{
 	"No tags":                        "无标签",
 	"Show Project Window":            "显示项目窗口",
 	"Show Diff":                      "显示差异",
+	"Close Window":                   "关闭窗口",
 	"Close Editor Tab":               "关闭编辑器标签页",
 	"Next Editor Tab":                "下一个编辑器标签页",
 	"Previous Editor Tab":            "上一个编辑器标签页",

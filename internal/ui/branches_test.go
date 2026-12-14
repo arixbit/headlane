@@ -36,11 +36,14 @@ func TestBranchesPopupListsAndCheckouts(t *testing.T) {
 	}
 	tt.Frame()
 	for _, want := range []string{
-		"+ New Branch…", "Recent", "Local Branches", "main", "feature",
+		"Commit…", "New Branch…", "Recent", "Local Branches", "main", "feature",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("popup missing %q; texts=%q", want, tt.Texts())
 		}
+	}
+	if r, ok := tt.Find("Search branches"); !ok || r.H > 48 {
+		t.Fatalf("branch search should occupy one row: %+v", r)
 	}
 	// Filter narrows the list.
 	a.branchQuery.Set("feat")
@@ -474,5 +477,20 @@ func TestDeletingComparedBranchEndsCompare(t *testing.T) {
 	}
 	if a.errMsg.Peek() != "" {
 		t.Errorf("errMsg = %q, want no banner", a.errMsg.Peek())
+	}
+}
+
+func TestBranchCommitFocusesToolWindow(t *testing.T) {
+	a := NewApp(makeRepo(t))
+	tt := ui.NewTester(a.View, 1440, 900)
+	for _, label := range []string{"Project", "Branch main", "Commit…"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	tt.Frame()
+	if a.commitOpen.Peek() || a.leftTool.Peek() != "both" || !tt.Focused("Commit message") {
+		t.Fatalf("branch Commit should focus the message field, dialog=%v tool=%q focused=%v", a.commitOpen.Peek(), a.leftTool.Peek(), tt.Focused("Commit message"))
 	}
 }

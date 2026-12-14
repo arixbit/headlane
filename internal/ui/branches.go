@@ -46,9 +46,11 @@ func (a *App) branchesMenu(m *ui.Menu) {
 
 	m.Item("Search branches").ID("branch-search").Content(func(ui.MenuItemContent) {
 		ui.SearchField(a.branchQuery).Placeholder("Search branches").
-			Label("Search branches").Style(s.Basis(360), s.Shrink(1), s.MinWidth(160))
+			Label("Search branches").Style(s.Width(340), s.Height(30), s.Shrink(1), s.MinWidth(160))
 	})
-	m.Item("+ New Branch…").ID("branch-new").OnClick(func() { a.openNewBranch("") })
+	m.Item("Commit…").ID("branch-commit").Disabled(a.repo == nil || a.busy.Peek()).OnClick(a.focusCommitMessage)
+	m.Separator()
+	m.Item("New Branch…").ID("branch-new").OnClick(func() { a.openNewBranch("") })
 	m.Item("Fetch").ID("branch-fetch").
 		Disabled(a.repo == nil || a.busy.Peek()).
 		Tooltip("Fetch all remotes (remote-tracking refs only)").
@@ -215,6 +217,14 @@ func (a *App) localBranchOps(sub *ui.Menu, b git.Branch, current, idPrefix strin
 		OnClick(func() {
 			a.enterBranchCompare("refs/heads/"+b.Name, b.Name, true)
 		})
+	sub.Separator()
+	sub.Item(rebaseLabel(b.Name, current)).ID(idPrefix + b.Name + ":rebase").
+		Disabled(b.Current || current == "").
+		OnClick(func() { a.doRebase(b.Name) })
+	sub.Item(mergeLabel(b.Name, current)).ID(idPrefix + b.Name + ":merge").
+		Disabled(b.Current || current == "").
+		OnClick(func() { a.doMerge(b.Name) })
+	sub.Separator()
 	sub.Item("Rename…").ID(idPrefix + b.Name + ":rename").
 		OnClick(func() { a.openRename(b.Name) })
 	sub.Item("Delete…").ID(idPrefix + b.Name + ":delete").Danger().
@@ -226,12 +236,6 @@ func (a *App) localBranchOps(sub *ui.Menu, b git.Branch, current, idPrefix strin
 		Disabled(b.Current || b.Upstream == "" || b.UpstreamGone).
 		Tooltip(updateFFTooltip(b)).
 		OnClick(func() { a.doUpdateBranchFF(b) })
-	sub.Item(mergeLabel(b.Name, current)).ID(idPrefix + b.Name + ":merge").
-		Disabled(b.Current || current == "").
-		OnClick(func() { a.doMerge(b.Name) })
-	sub.Item(rebaseLabel(b.Name, current)).ID(idPrefix + b.Name + ":rebase").
-		Disabled(b.Current || current == "").
-		OnClick(func() { a.doRebase(b.Name) })
 	sub.Separator()
 	favLabel := "Add to Favourites"
 	if isFavourite(a.settings.Favourites(a.repoRoot()), b.Name) {

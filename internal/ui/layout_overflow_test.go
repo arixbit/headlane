@@ -70,6 +70,15 @@ func TestToolbarsReachableAtDefaultWidth(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
+		a.toggleLeftTool("project")
+		tt.Frame()
+		file, ok = tt.Find("Stage a.txt")
+		untracked, _ = tt.Find("Unversioned Files  1")
+		if !ok || file.Y+file.H > untracked.Y {
+			t.Errorf("Stacked Commit clipped at %v: %+v, unversioned %+v", size, file, untracked)
+		}
+		a.toggleLeftTool("project")
+		tt.Frame()
 		// Overflow menu items reachable too.
 		if err := tt.Click("More commit actions"); err != nil {
 			t.Fatal(err)

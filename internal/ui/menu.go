@@ -130,11 +130,16 @@ func (a *App) Menu() *mygo.Menu {
 			menuItem("file:settings", L("Settings…"), settingsAccel, true,
 				a.openSettings),
 			mygo.Separator(),
-			{Role: mygo.RoleClose},
+			// RoleClose claims Cmd+W before the editor tab can handle it.
+			{ID: "file:close-window", Label: L("Close Window"), Click: func(_ *mygo.MenuItem, w *mygo.Window) {
+				if w != nil {
+					w.Close()
+				}
+			}},
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Label: L("Git"), Submenu: []*mygo.MenuItem{
-			menuItem("git:commit", L("Commit…"), a.effectiveBinding("commit").accelerator(),
+			menuItem("git:commit", L("Commit…"), "",
 				opened, a.openCommitDialog),
 			menuItem("git:commit-push", L("Commit and Push…"), a.effectiveBinding("commit-push").accelerator(),
 				commitOK, a.doCommitAndPush),
@@ -206,8 +211,8 @@ func (a *App) Menu() *mygo.Menu {
 			menuItem("git:local-history", L("Local History…"), "",
 				idle, a.openLocalHistory),
 			menuItem("git:three-pane", L("Compare HEAD/Staged/Local…"), "",
-				idle && a.wdSelected.Peek() != "",
-				func() { a.openThreePane(a.wdSelected.Peek()) }),
+				idle && a.changeSelection.Peek() != "",
+				func() { a.openThreePane(a.changeSelection.Peek()) }),
 			menuItem("git:batch-branches", "Batch Branch Operations…", "",
 				idle, a.openBatchBranches),
 			menuItem("git:repo-maint", "Repository Maintenance…", "",
@@ -267,6 +272,9 @@ func (a *App) Menu() *mygo.Menu {
 // field mounts with the tool window, so focus lands after the
 // frame that mounts it.
 func (a *App) focusCommitMessage() {
+	if !a.opened.Peek() {
+		return
+	}
 	a.showLeftTool("commit")
 	if a.post != nil {
 		a.post(func() {
@@ -290,11 +298,8 @@ func (a *App) saveActiveTab() {
 	}
 }
 
-// openCommitDialog is Commit… (Ctrl/⌘K): IntelliJ opens the
-// commit dialog, so Headlane does too (Mac check 2026-12-13 —
-// focus-only read as a broken shortcut). The dialog reuses the
-// panel's exact state: same checkboxes (checked = staged), same
-// message draft, same commitState guards; nothing commits blind.
+// The Git menu retains its explicit dialog. The keyboard shortcut
+// focuses the Commit tool window instead.
 func (a *App) openCommitDialog() {
 	if !a.opened.Peek() {
 		return
@@ -303,8 +308,7 @@ func (a *App) openCommitDialog() {
 	a.commitOpen.Set(true)
 }
 
-// commitDialog hosts the ⌘K commit dialog beside the other
-// menu dialogs.
+// commitDialog shares the tool window draft and staging state.
 func (a *App) commitDialog() {
 	ui.Dialog(a.commitOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
@@ -372,8 +376,8 @@ func (a *App) commitDialog() {
 // changed file, else nothing.
 func (a *App) rollbackTargetsForMenu() []git.Change {
 	paths := a.wdMany.PeekKeys()
-	if len(paths) == 0 && a.wdSelected.Peek() != "" {
-		paths = []string{a.wdSelected.Peek()}
+	if len(paths) == 0 && a.changeSelection.Peek() != "" {
+		paths = []string{a.changeSelection.Peek()}
 	}
 	var targets []git.Change
 	for _, path := range paths {
@@ -408,7 +412,7 @@ func (a *App) registerShortcuts() {
 		}
 	}
 	bind("search", a.focusLogSearch)
-	bind("commit", a.openCommitDialog)
+	bind("commit", a.focusCommitMessage)
 	bind("commit-push", func() {
 		if ok, _ := a.commitState(); ok {
 			a.doCommitAndPush()

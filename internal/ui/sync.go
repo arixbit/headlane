@@ -352,7 +352,7 @@ func (a *App) doFetchWithStatus(status string) {
 func (a *App) syncDialogs() {
 	ui.Dialog(a.pushOpen, func(panel ui.Element) {
 		panel.Style(s.Width(560))
-		ui.Text(a.L("Push Commits")).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		ui.Text(func() string { return a.L("Push Commits") + " to " + a.project.Get() }).Style(s.FontSize(14), s.FontWeight(s.Bold))
 		ui.Show(func() bool { return a.pushCommitted != "" }, func() {
 			ui.Text(func() string {
 				return "Committed " + shortHash(a.pushCommitted) + ". Push it now?"
@@ -366,19 +366,20 @@ func (a *App) syncDialogs() {
 				return a.pushInfo.Branch
 			}).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine)
 			ui.Text("→").Style(s.FontSize(12), muted)
-			ui.Select(a.pushRemote, func() []string {
-				return a.pushRemoteNames.Get()
-			}).Label("Remote")
-			ui.Text("/").Style(s.FontSize(12), muted)
-			ui.TextInput(a.pushBranch).Placeholder("Remote branch").
-				Label("Remote branch").Style(s.Grow(1))
+			ui.Show(func() bool { return len(a.pushInfo.Remotes) == 0 }, func() {
+				ui.Button(a.L("Define Remote…")).Key("push-define-remote").
+					Label("Define Remote").
+					OnClick(func() { a.openDefineRemote(true) })
+			}, func() {
+				ui.Select(a.pushRemote, func() []string {
+					return a.pushRemoteNames.Get()
+				}).Label("Remote")
+				ui.Text("/").Style(s.FontSize(12), muted)
+				ui.TextInput(a.pushBranch).Placeholder("Remote branch").
+					Label("Remote branch").Style(s.Grow(1))
+			})
 		})
 		ui.Text(a.pushNote).Style(s.FontSize(12), muted)
-		ui.Show(func() bool { return len(a.pushInfo.Remotes) == 0 }, func() {
-			ui.PrimaryButton(a.L("Define Remote…")).Key("push-define-remote").
-				Label("Define Remote").
-				OnClick(func() { a.openDefineRemote(true) })
-		})
 		ui.List(a.pushCommits, func(c git.Commit) string { return c.Hash },
 			func(c git.Commit, _ ui.ListRow) {
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(8),
@@ -389,16 +390,18 @@ func (a *App) syncDialogs() {
 				})
 			}).RowHeight(24).Label("Commits to push").
 			Style(s.Height(168), s.Width(s.Fill))
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Checkbox(a.pushSetUpstream, "").Label("Set upstream").
-				OnClick(func() {
-					a.pushUpstreamTouched = true
-					a.pushSetUpstream.Set(!a.pushSetUpstream.Peek())
-				})
-			ui.Text(func() string {
-				return "Set upstream to " + a.pushRemote.Get() + "/" +
-					strings.TrimSpace(a.pushBranch.Get())
-			}).Style(s.FontSize(12), oneLine)
+		ui.Show(func() bool { return len(a.pushInfo.Remotes) > 0 }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Checkbox(a.pushSetUpstream, "").Label("Set upstream").
+					OnClick(func() {
+						a.pushUpstreamTouched = true
+						a.pushSetUpstream.Set(!a.pushSetUpstream.Peek())
+					})
+				ui.Text(func() string {
+					return "Set upstream to " + a.pushRemote.Get() + "/" +
+						strings.TrimSpace(a.pushBranch.Get())
+				}).Style(s.FontSize(12), oneLine)
+			})
 		})
 		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			ui.Text(a.L("Push tags:")).Style(s.FontSize(12), muted)
@@ -412,23 +415,23 @@ func (a *App) syncDialogs() {
 			})
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Button(a.L("Force Push…")).Key("push-force").Label("Force Push").
-				Disabled(func() bool {
-					return a.busy.Get() || len(a.pushInfo.Remotes) == 0 ||
-						a.pushInfo.Branch == "" ||
-						!validBranchName(strings.TrimSpace(a.pushBranch.Get()))
-				}).OnClick(func() {
-				if a.d5s().settings.ConfirmForcePush {
-					a.forceOpen.Set(true)
-				} else {
-					a.confirmPush(true)
-				}
-			})
 			ui.Box().Style(s.Grow(1))
 			ui.Button(a.L("Cancel")).Key("push-cancel").OnClick(a.cancelPush)
-			ui.PrimaryButton(a.L("Push")).Key("push-confirm").
+			push := ui.PrimarySplitButton(a.L("Push"))
+			push.Button.Key("push-confirm").Label("Push").
 				Disabled(func() bool { return a.busy.Get() || !a.pushTargetValid() }).
 				OnClick(func() { a.confirmPush(false) })
+			push.Arrow.Label("Push options").Disabled(func() bool {
+				return a.busy.Get() || len(a.pushInfo.Remotes) == 0 || a.pushInfo.Branch == "" || !validBranchName(strings.TrimSpace(a.pushBranch.Get()))
+			}).PopoverMenuButton(func(m *ui.Menu) {
+				m.Item(a.L("Force Push…")).ID("push-force").Danger().OnClick(func() {
+					if a.d5s().settings.ConfirmForcePush {
+						a.forceOpen.Set(true)
+					} else {
+						a.confirmPush(true)
+					}
+				})
+			}, ui.PopoverMenuButtonOptions{})
 		})
 	})
 	ui.AlertDialog(a.forceOpen,
@@ -467,7 +470,7 @@ func (a *App) syncDialogs() {
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(a.L("Cancel")).Key("update-cancel").
 				OnClick(func() { a.updateOpen.Set(false) })
-			ui.PrimaryButton("Update").Key("update-confirm").
+			ui.PrimaryButton(a.L("OK")).Key("update-confirm").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.updateSync.HasUpstream()
 				}).OnClick(a.confirmUpdate)

@@ -151,6 +151,7 @@ func (a *App) resetRepoState() {
 	a.sort.Set(ui.SortOrder{})
 	a.msg.Set("")
 	a.leaf.Set("")
+	a.changeSelection.Set("")
 	a.branchList.Set(git.BranchList{})
 	a.branchQuery.Set("")
 	a.opState.Set("")
@@ -467,7 +468,7 @@ func (a *App) welcomePanel() {
 func (a *App) projectMenu(m *ui.Menu) {
 	m.Item("Open…").ID("project-open").
 		OnClick(a.openOpenDialog)
-	m.Item("Clone…").ID("project-clone").
+	m.Item("Clone Repository…").ID("project-clone").
 		OnClick(a.openCloneDialog)
 	recents := a.recents.Peek()
 	if len(recents) > 0 {

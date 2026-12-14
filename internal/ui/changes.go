@@ -64,8 +64,7 @@ func hasStaged(c git.Change) bool { return c.Staged() && !c.Conflicted() }
 
 // openWorkingDiff opens path's local diff as a pinned editor
 // tab, defaulting to the unstaged side when there is one (what
-// review before staging wants), else the staged side. The
-// single-click preview path is the wdSelected watch in View.
+// review before staging wants), else the staged side.
 func (a *App) openWorkingDiff(path string) {
 	c, ok := a.changeFor(path)
 	if !ok || a.repo == nil {
@@ -78,16 +77,16 @@ func (a *App) openWorkingDiff(path string) {
 	a.openEditorTab(editorTab{kind: tabWorkingDiff, path: path, wdKind: kind})
 }
 
-// showSelectedDiff is the Commit toolbar's Diff button and ⌘D:
-// the selected changed file's diff, pinned; with no selection,
-// the first change. On the Log tab it pins the selected commit
-// file's diff instead.
 func (a *App) showSelectedDiff() {
 	if a.activeTab.Peek() == "log" && a.selectedFile.Peek() != "" {
-		a.openCommitDiff(a.selected.Peek(), a.selectedFile.Peek(), false)
+		a.openCommitDiff(a.selected.Peek(), a.selectedFile.Peek())
 		return
 	}
-	if path := a.wdSelected.Peek(); path != "" &&
+	a.showSelectedWorkingDiff()
+}
+
+func (a *App) showSelectedWorkingDiff() {
+	if path := a.changeSelection.Peek(); path != "" &&
 		!strings.HasPrefix(path, "cl:") && !strings.HasPrefix(path, "dir:") {
 		a.openWorkingDiff(path)
 		return
@@ -189,9 +188,7 @@ func (a *App) closeWorkingDiff() {
 }
 
 func (a *App) clearWorkingDiff() {
-	a.suppressTabOpen++
 	a.wdSelected.Set("")
-	a.suppressTabOpen--
 	a.wdHunks.Set(nil)
 	a.wdNote.Set("")
 	a.clearLineSelection()
