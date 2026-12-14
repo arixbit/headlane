@@ -14,7 +14,7 @@ import (
 // (wrapped onto a second row is fine, clipped is not). The
 // Rebased frame keeps barWrap/shrinky on every toolbar.
 func TestToolbarsReachableAtDefaultWidth(t *testing.T) {
-	for _, size := range [][2]float32{{1642, 1015}, {1180, 820}} {
+	for _, size := range [][2]float32{{1642, 1015}, {1440, 900}, {1180, 820}, {960, 700}, {800, 600}} {
 		a := NewApp(makeChangesRepo(t))
 		tt := ui.NewTester(a.View, size[0], size[1])
 		tt.Frame()
@@ -27,11 +27,49 @@ func TestToolbarsReachableAtDefaultWidth(t *testing.T) {
 			"Stash Silently", "Group changes by",
 			"More commit actions", "Refresh changes",
 			"Commit and Push…", "Commit options",
-			"Editor tab Log", "Hide Branches pane",
+			"Editor tab Log", "Show Branches pane", "Changed Files", "Commit Details", "Commit log",
 		}
 		for _, label := range logLabels {
 			assertReachable(t, tt, label, size[0])
 		}
+		diff, _ := tt.Find("Show Diff")
+		more, _ := tt.Find("More commit actions")
+		if diff.Y != more.Y {
+			t.Errorf("Commit toolbar wrapped at %v", size)
+		}
+		push, _ := tt.Find("Commit and Push…")
+		gear, _ := tt.Find("Commit options")
+		if gear.Y >= push.Y+push.H {
+			t.Errorf("Commit footer wrapped at %v", size)
+		}
+		file, ok := tt.Find("Stage a.txt")
+		untracked, _ := tt.Find("Unversioned Files  1")
+		if !ok || file.Y+file.H > untracked.Y {
+			t.Errorf("First change clipped at %v: %+v, unversioned %+v", size, file, untracked)
+		}
+		if size[0] == 1440 {
+			branch, _ := tt.Find("Branch filter")
+			refresh, _ := tt.Find("Refresh log")
+			if refresh.Y >= branch.Y+branch.H {
+				t.Error("Log filters wrapped at 1440")
+			}
+
+			msg, _ := tt.Find("Commit message")
+			if msg.H < 226 || msg.H > 230 || msg.W < 425 {
+				t.Errorf("Commit message bounds at %v: %+v", size, msg)
+			}
+		}
+		if err := tt.Click("Show Branches pane"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		for _, label := range []string{"Hide Branches pane", "Commit log", "Changed Files", "Commit Details", "Path filter", "Refresh log"} {
+			assertReachable(t, tt, label, size[0])
+		}
+		if err := tt.Click("Hide Branches pane"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
 		// Overflow menu items reachable too.
 		if err := tt.Click("More commit actions"); err != nil {
 			t.Fatal(err)

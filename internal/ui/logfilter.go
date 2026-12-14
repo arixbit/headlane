@@ -387,26 +387,32 @@ func reachableFrom(commits []git.Commit, tip string) map[string]bool {
 // and Date selects, the search field, and — while a filter is
 // active — the result count and a way back to the full Log.
 func (a *App) logToolbar() {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(6), s.Align(s.Center), barWrap,
+	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 6), s.Gap(3), s.Align(s.Center), barWrap,
 		s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Select(a.logBranch, a.branchFilterOptions).Label("Branch filter").
-			Style(s.Basis(120), s.Shrink(1), s.MinWidth(76))
-		ui.Select(a.logAuthor, a.authorFilterOptions).Label("User filter").
-			Style(s.Basis(120), s.Shrink(1), s.MinWidth(76))
-		ui.Select(a.logDate, dateFilterOptions).Label("Date filter").
-			Style(s.Basis(120), s.Shrink(1), s.MinWidth(76))
 		a.logSearchEl = ui.SearchField(a.logQuery)
-		a.logSearchEl.Placeholder("Search commits").Label("Search commits").
-			Style(s.Basis(150), s.Shrink(1), s.MinWidth(80))
-		ui.Checkbox(a.logRegex, "Regex").Label("Regex search").Style(s.Shrink(0))
-		ui.Checkbox(a.logCase, "Case").Label("Case-sensitive search").Style(s.Shrink(0))
-		ui.TextInput(a.logRange).Placeholder("main..HEAD").
-			Label("Revision range filter").Style(s.Basis(90), s.Shrink(1), s.MinWidth(56))
+		a.logSearchEl.Placeholder("Search").Label("Search commits").
+			Style(s.Basis(94), s.Shrink(1), s.MinWidth(80))
+		ui.Button(".*").Label("Regex search").Tooltip(a.L("Regex search")).
+			Style(toolbarIcon, s.Width(22), s.When(a.logRegex.Get, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Border))).
+			OnClick(func() { a.logRegex.Set(!a.logRegex.Peek()) })
+		ui.Button("Aa").Label("Case-sensitive search").Tooltip(a.L("Case-sensitive search")).
+			Style(toolbarIcon, s.Width(22), s.When(a.logCase.Get, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Border))).
+			OnClick(func() { a.logCase.Set(!a.logCase.Peek()) })
+		ui.Select(a.logBranch, a.branchFilterOptions).Label("Branch filter").
+			Style(s.Basis(106), s.Shrink(1), s.MinWidth(76), s.FontSize(11), s.Padding(0, 4))
+		ui.Select(a.logAuthor, a.authorFilterOptions).Label("User filter").
+			Style(s.Basis(88), s.Shrink(1), s.MinWidth(76), s.FontSize(11), s.Padding(0, 4))
+		ui.Select(a.logDate, dateFilterOptions).Label("Date filter").
+			Style(s.Basis(88), s.Shrink(1), s.MinWidth(76), s.FontSize(11), s.Padding(0, 4))
+		ui.TextInput(a.logRange).Placeholder("Range").Tooltip("Revision range (main..HEAD)").
+			Label("Revision range filter").Style(s.Basis(60), s.Shrink(1), s.MinWidth(56))
 		ui.TextInput(a.logPath).Placeholder("path/").
-			Label("Path filter").Style(s.Basis(70), s.Shrink(1), s.MinWidth(48))
-		ui.Button(a.L("Go to…")).Key("log-goto").Label("Go to hash or ref").Style(shrinky).
+			Label("Path filter").Style(s.Basis(50), s.Shrink(1), s.MinWidth(48))
+		ui.Button("→").Key("log-goto").Label("Go to hash or ref").Tooltip(a.L("Go to…")).Style(toolbarIcon).
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 			OnClick(a.openGoTo)
+		ui.Button("↻").Key("log-refresh").Label("Refresh log").Tooltip(a.L("Refresh log")).Style(toolbarIcon).
+			Disabled(a.busy.Get).OnClick(a.load)
 		ui.Show(a.logFilterActive, func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%d matches in full history",

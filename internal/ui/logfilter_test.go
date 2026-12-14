@@ -83,9 +83,20 @@ func TestLogToolbarFiltersRealRepo(t *testing.T) {
 	// No Branch:/User:/Date: text labels: they pushed the toolbar
 	// past the Log pane width at the default frame (Mac check
 	// 2026-12-13); the selects carry accessible labels instead.
-	if !tt.HasText("Regex") || !tt.HasText("Case") || !tt.HasText("Go to…") {
+	if !tt.HasText("Regex") || !tt.HasText("Case") || !tt.HasText("Go to hash or ref") {
 		t.Fatalf("filter toolbar missing; texts=%q", tt.Texts())
 	}
+	for _, label := range []string{"Regex search", "Case-sensitive search"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if !a.logRegex.Peek() || !a.logCase.Peek() {
+		t.Fatal("Log search modes did not toggle")
+	}
+	a.clearLogFilter()
+	tt.Frame()
 	total := len(a.commits.Peek())
 
 	a.logQuery.Set("feature")

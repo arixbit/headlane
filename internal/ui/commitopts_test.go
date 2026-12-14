@@ -15,6 +15,16 @@ func TestCommitOptionsDialogAmendAuthorSignOff(t *testing.T) {
 	a := NewApp(dir)
 	tt := ui.NewTester(a.View, 1642, 1015)
 
+	a.msg.Set("draft before amend")
+	for _, want := range []string{"second commit", "draft before amend"} {
+		if err := tt.Click("Amend last commit"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !strings.Contains(a.msg.Peek(), want) {
+			t.Fatalf("panel amend message = %q, want %q", a.msg.Peek(), want)
+		}
+	}
 	a.openCommitOptions()
 	tt.Frame()
 	for _, want := range []string{

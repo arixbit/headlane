@@ -814,15 +814,15 @@ func NewApp(dir string) *App {
 		sort:                ui.NewSignal(ui.SortOrder{}),
 		selected:            ui.NewSignal(""),
 		selectedFile:        ui.NewSignal(""),
-		leftW:               ui.NewSignal[float32](320),
+		leftW:               ui.NewSignal[float32](456),
 		leftSplit:           ui.NewSignal[float32](54),
-		rightPct:            ui.NewSignal[float32](62),
-		detailPct:           ui.NewSignal[float32](55),
+		rightPct:            ui.NewSignal[float32](70),
+		detailPct:           ui.NewSignal[float32](70),
 		tabs:                ui.NewSignalFunc([]editorTab{{kind: tabLog}}, nil),
 		activeTab:           ui.NewSignal("log"),
 		tabHistory:          []string{"log"},
 		leftTool:            ui.NewSignal("commit"),
-		branchesPane:        ui.NewSignal(true),
+		branchesPane:        ui.NewSignal(false),
 		branchesW:           ui.NewSignal[float32](210),
 		comparePct:          ui.NewSignal[float32](38),
 		compareOutlineRows:  ui.NewSignalFunc[[]outlineNode](nil, nil),
@@ -2234,7 +2234,7 @@ func (a *App) View() {
 				// collapsed; the editor area takes the rest.
 				ui.Show(func() bool { return a.leftTool.Get() != "" }, func() {
 					ui.Split(a.leftW, a.leftToolWindow, a.editorArea).
-						Limits(ui.SplitLimits{FirstMin: 260, FirstMax: 640}).
+						Limits(ui.SplitLimits{FirstMin: 260, FirstMax: 640, SecondMin: 490}).
 						Style(s.Grow(1), s.Height(s.Fill))
 				}, func() {
 					ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(a.editorArea)
@@ -2261,37 +2261,39 @@ func (a *App) errorBanner() {
 	})
 }
 
-// topBar is Rebased's frame bar: project menu, branch widget
-// (the Branches popup), Update Project… and Push…, then Search
-// and Settings at the right. Fetch lives in the Branches popup
-// and the Git menu, as in IntelliJ — not as a top-bar button.
+var toolbarIcon = s.Of(s.Width(28), s.Height(28), s.Padding(0), s.BorderWidth(0),
+	s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.Border)))
+
+// Monochrome 16-point paths inherit the theme and disabled state.
+func iconButton(path string) ui.Element {
+	icon := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" d="` + path + `"/></svg>`))
+	return ui.Button("").Style(toolbarIcon).Children(func() { ui.Icon(icon).Style(s.Width(16), s.Height(16)) })
+}
+
 func (a *App) topBar() {
-	ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), barWrap,
+	ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), barWrap,
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Button(func() string { return a.project.Get() + " ▾" }).Key("project").
 			Label(func() string { return "Project " + a.project.Get() }).
-			Tooltip(a.rootPath).Style(shrinky).
+			Tooltip(a.rootPath).Style(shrinky, s.BorderWidth(0), s.Background(s.Palette.Surface)).
 			PopoverMenuButton(a.projectMenu, ui.PopoverMenuButtonOptions{})
+		iconButton("M13 3L3 13M3 5v8h8").Key("update").Label("Update Project").Tooltip(a.L("Update Project…")).
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
+		iconButton("M3 13L13 3M5 3h8v8").Key("push").Label("Push").Tooltip(a.L("Push…")).
+			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openPush)
 		// The branch button is the Branches popup entry point, as in
 		// Rebased/IntelliJ: click opens recent/local/remote branches,
 		// each with its operations submenu.
 		ui.Button(func() string { return "⎇ " + a.branchLabel.Get() + " ▾" }).Key("branch").
 			Label(func() string { return "Branch " + a.branchLabel.Get() }).
-			Style(shrinky).
+			Style(shrinky, s.BorderWidth(0), s.Background(s.Palette.Surface)).
 			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 			PopoverMenuButton(a.branchesMenu, ui.PopoverMenuButtonOptions{Open: a.branchesOpen})
-		ui.Button(a.L("↙ Update Project…")).Key("update").Label("Update Project").
-			Style(shrinky).
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openUpdate)
-		ui.Button(a.L("↗ Push…")).Key("push").Label("Push").
-			Style(shrinky).
-			Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).OnClick(a.openPush)
 		ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
-		ui.Button(a.L("⌕ Search")).Key("search").Label("Search commits").
-			Style(shrinky).
+		iconButton("M11 6.5a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0M10 10l4 4").Key("search").Label("Search commits").Tooltip(a.L("Search")).
 			Disabled(func() bool { return !a.opened.Get() }).
 			OnClick(a.focusLogSearch)
-		ui.Button("⚙").Key("settings").Label("Settings").Style(shrinky).OnClick(a.openSettings)
+		ui.Button("⚙").Style(toolbarIcon, s.FontSize(16)).Key("settings").Label("Settings").Tooltip(a.L("Settings")).OnClick(a.openSettings)
 	})
 }
 
@@ -2316,40 +2318,41 @@ func panelHeader(title string, tools ...string) {
 // diff as a preview editor tab; double-click pins it.
 func (a *App) commitPanel() {
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), barWrap,
 			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text(a.L("Commit")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
-			ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
-			ui.Button(a.L("Diff")).Key("commit-diff").Label("Show Diff").Style(shrinky).
+		})
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(0, 8), s.Gap(4), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
+			iconButton("M6 3L2 7l4 4M10 5l4 4-4 4M2 7h7M7 9h7").Key("commit-diff").Label("Show Diff").
 				Tooltip("Show diff of the selected changed file (⌘D)").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.tracked.Get())+len(a.untracked.Get()) == 0
 				}).OnClick(a.showSelectedDiff)
-			ui.Button("↻").Key("Commit-↻").Label("Refresh changes").Style(shrinky).
+			iconButton("M13 6a5.5 5.5 0 1 0 0 5M13 2v4H9").Key("Commit-↻").Label("Refresh changes").Tooltip(a.L("Refresh changes")).
 				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
-			ui.Button(a.L("Add")).Key("commit-add").Label("Add to VCS").Style(shrinky).
+			iconButton("M8 2v12M2 8h12").Key("commit-add").Label("Add to VCS").
 				Tooltip("Add selected unversioned files to Git (all when none selected)").
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.untracked.Get()) == 0
 				}).OnClick(a.addUnversioned)
-			ui.Button(a.L("Rollback…")).Key("commit-rollback").Label("Rollback").Style(shrinky).
+			iconButton("M6 2L2 6l4 4M2 6h8a3.5 3.5 0 0 1 0 7H7").Key("commit-rollback").Label("Rollback").Tooltip(a.L("Rollback")).
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.rollbackTargetsForMenu()) == 0
 				}).OnClick(a.rollbackFromMenu)
-			ui.Button(a.L("Stash Silently")).Key("commit-stash-silently").
-				Label("Stash Silently").Style(shrinky).
+			iconButton("M8 2v7M5 6l3 3 3-3M2 10v3h12v-3").Key("commit-stash-silently").
+				Label("Stash Silently").Tooltip(a.L("Stash Silently")).
 				Disabled(func() bool {
 					return a.busy.Get() || !a.opened.Get() ||
 						len(a.tracked.Get())+len(a.untracked.Get()) == 0 ||
 						a.opState.Get() != "" || a.conflictCount() > 0
 				}).OnClick(a.doStashSilently)
-			ui.Button(a.L("Group by ▾")).Key("commit-group-by").
-				Label("Group changes by").Style(shrinky).
+			iconButton("M2 3h4v4H2zM9 4h5M9 7h5M4 7v5h3M9 11h5M9 14h5").Key("commit-group-by").
+				Label("Group changes by").Tooltip(a.L("Group changes by")).
 				PopoverMenuButton(a.commitGroupMenu, ui.PopoverMenuButtonOptions{})
-			ui.Button("⋯").Key("commit-more").Label("More commit actions").Style(shrinky).
+			iconButton("M3 8h.5M8 8h.5M13 8h.5").Key("commit-more").Label("More commit actions").Tooltip(a.L("More commit actions")).
 				PopoverMenuButton(a.commitMoreMenu, ui.PopoverMenuButtonOptions{})
 		})
 		a.crlfBanner()
@@ -2458,20 +2461,23 @@ func (a *App) commitPanel() {
 			}).RowHeight(24).Select(a.wdSelected).SelectMany(a.wdMany).
 			OnActivate(func(c git.Change) { a.openWorkingDiff(c.Path) }).
 			Label("Unversioned files").Style(s.Height(96), s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12)).Children(func() {
+			ui.Checkbox(a.optAmend, a.L("Amend")).Label("Amend last commit").Disabled(a.busy.Get).OnClick(a.toggleAmend)
+			ui.Box().Style(s.Width(10))
+			ui.Text(func() string { _, reason := a.commitState(); return reason }).Style(s.FontSize(11), muted, oneLine, s.Grow(1), shrinky)
+		})
 		a.msgEl = ui.TextArea(a.msg)
 		a.msgEl.Placeholder("Commit message").Label("Commit message").
-			Style(s.Height(72), s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Align(s.Center), barWrap).Children(func() {
-			ui.PrimaryButton(a.L("Commit")).Key("commit").Style(shrinky).
+			Style(s.Height(s.Percent(27.4)), s.MinHeight(72), s.Margin(0, 14))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(4), s.Align(s.Center), barWrap).Children(func() {
+			ui.PrimaryButton(a.L("Commit")).Key("commit").Style(shrinky, s.Padding(6, 8)).
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
 				OnClick(a.doCommit)
-			ui.Button(a.L("Commit and Push…")).Key("commit-push").Style(shrinky).
+			ui.Button(a.L("Commit and Push…")).Key("commit-push").Style(shrinky, s.Padding(6, 8)).
 				Disabled(func() bool { ok, _ := a.commitState(); return !ok }).
 				OnClick(a.doCommitAndPush)
-			// Why Commit is disabled, or what it will take.
-			ui.Text(func() string { _, reason := a.commitState(); return reason }).
-				Style(s.FontSize(11), muted, oneLine, s.Grow(1), shrinky)
-			ui.Button("⚙").Key("commit-gear").Label("Commit options").
+			ui.Box().Style(s.Grow(1), s.Basis(0))
+			ui.Button("⚙").Key("commit-gear").Label("Commit options").Style(toolbarIcon, s.FontSize(16)).
 				Disabled(func() bool { return a.busy.Get() || !a.opened.Get() }).
 				OnClick(a.openCommitOptions)
 		})
@@ -2634,32 +2640,6 @@ func (a *App) isProjectFile(path string) bool {
 func (a *App) logPanel() {
 	rows := ui.NewMemoFunc(a.displayRows, nil)
 	ui.Column().Style(fill, s.Background(s.Palette.Background)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
-			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Show(func() bool { return !a.branchesPane.Get() }, func() {
-				ui.Button(a.L("Branches ⟩")).Key("branches-show").
-					Label("Show Branches pane").Style(shrinky).
-					OnClick(func() {
-						a.branchesPane.Set(true)
-						a.scheduleWindowSave()
-					})
-			})
-			ui.Text(a.L("Commits")).Style(s.FontSize(12), s.FontWeight(s.Bold), oneLine, shrinky)
-			ui.Box().Style(s.Grow(1), s.Basis(0), shrinky)
-			ui.Text(func() string {
-				if a.logFilterActive() {
-					return fmt.Sprintf("%d matches in full history",
-						len(a.filtered()))
-				}
-				if a.logHasMore.Get() {
-					return fmt.Sprintf("%d of %d commits loaded",
-						len(a.rawCommits), a.logTotal.Get())
-				}
-				return fmt.Sprintf("%d commits", a.logTotal.Get())
-			}).Style(s.FontSize(12), muted, oneLine, shrinky)
-			ui.Button("↻").Key("log-refresh").Label("Refresh log").
-				Disabled(func() bool { return a.busy.Get() }).OnClick(a.load)
-		})
 		a.logToolbar()
 		ui.Show(func() bool {
 			return a.repo != nil && len(a.commits.Get()) == 0
@@ -2790,7 +2770,7 @@ func buildOutline(files []git.FileChange) []outlineNode {
 }
 
 func (a *App) statusBar() {
-	ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 10), s.Gap(14), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Gap(14), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Text(func() string { return "⎇ " + a.branchLabel.Get() }).Style(s.FontSize(11), oneLine, shrinky)
 		ui.Text(func() string {
@@ -2801,7 +2781,10 @@ func (a *App) statusBar() {
 			commits := a.commits.Get()
 			for i, c := range commits {
 				if c.Hash == a.selected.Get() {
-					return fmt.Sprintf("selected commit %d / %d", i+1, len(commits))
+					if a.logHasMore.Get() {
+						return fmt.Sprintf("selected commit %d · %d of %d commits loaded", i+1, len(a.rawCommits), a.logTotal.Get())
+					}
+					return fmt.Sprintf("selected commit %d / %d commits", i+1, len(commits))
 				}
 			}
 			return fmt.Sprintf("%d commits", len(commits))

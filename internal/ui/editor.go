@@ -531,35 +531,24 @@ func (a *App) tabStates() []config.EditorTabState {
 // dead Git/Terminal buttons are gone — Git operations live in
 // the Git menu / operations popup, and there is no terminal.
 func (a *App) activityRail() {
-	ui.Column().Style(s.Width(44), s.Height(s.Fill), s.Padding(8, 0), s.Gap(6), s.Align(s.Center),
+	ui.Column().Style(s.Width(38), s.Height(s.Fill), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 1, 0, 0)).Children(func() {
 		railButton := func(icon, label, tool string) {
-			ui.Button(icon).Key("rail-"+strings.ToLower(label)).
+			iconButton(icon).Key("rail-"+strings.ToLower(label)).
 				Label(label).Tooltip(label+" tool window").
-				Style(s.Width(34), s.Height(34)).
+				Style(s.Width(37), s.Height(40), s.When(func() bool { return a.leftTool.Get() == tool }, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Background))).
 				Disabled(func() bool { return !a.opened.Get() }).
 				OnClick(func() { a.toggleLeftTool(tool) })
-			ui.Text(func() string {
-				if a.leftTool.Get() == tool {
-					return label + " ●"
-				}
-				return label
-			}).Style(s.FontSize(8), muted, oneLine)
 		}
-		railButton("▦", "Project", "project")
-		railButton("☰", "Commit", "commit")
+		railButton("M1 8h4M11 8h4M11 8a3 3 0 1 1-6 0a3 3 0 1 1 6 0", "Commit", "commit")
+		ui.Box().Style(s.Height(11))
+		railButton("M1.5 3h5l2 2h6v8h-13z", "Project", "project")
 		ui.Box().Style(s.Grow(1))
-		ui.Button("⎇").Key("rail-log").Label("Log").
+		iconButton("M4 5v6M4 10c0-3 8-1 8-5M6 3a2 2 0 1 1-4 0a2 2 0 1 1 4 0M14 3a2 2 0 1 1-4 0a2 2 0 1 1 4 0M6 13a2 2 0 1 1-4 0a2 2 0 1 1 4 0").Key("rail-log").Label("Log").
 			Tooltip("Show Log (editor tab)").
-			Style(s.Width(34), s.Height(34)).
+			Style(s.Width(37), s.Height(40)).
 			Disabled(func() bool { return !a.opened.Get() }).
 			OnClick(a.showLogTab)
-		ui.Text(func() string {
-			if a.activeTab.Get() == "log" {
-				return "Log ●"
-			}
-			return "Log"
-		}).Style(s.FontSize(8), muted, oneLine)
 	})
 }
 
@@ -751,13 +740,20 @@ func (a *App) logTab() {
 		ui.SplitPercent(a.rightPct, a.logPanel, func() {
 			ui.SplitVerticalPercent(a.detailPct, a.changedFilesPane, a.commitDetailsPane).
 				Style(fill)
-		}).Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 260}).Style(fill)
+		}).Limits(ui.SplitLimits{FirstMin: 180, SecondMin: 150}).Style(fill)
 	}
 	ui.Show(a.branchesPane.Get, func() {
 		ui.Split(a.branchesW, a.branchesPaneView, commitsAndRight).
-			Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 420}).Style(fill)
+			Limits(ui.SplitLimits{FirstMin: 150, FirstMax: 420, SecondMin: 330}).Style(fill)
 	}, func() {
-		ui.Column().Style(fill).Children(commitsAndRight)
+		ui.Row().Style(fill).Children(func() {
+			ui.Box().Style(s.Width(38), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+				ui.Button(a.L("Branches")).Key("branches-show").Label("Show Branches pane").
+					Style(s.Width(108), s.Height(38), s.Rotate(-90), s.X(-35), s.Y(35), s.BorderWidth(0), s.Background(s.Palette.Surface)).
+					OnClick(func() { a.branchesPane.Set(true); a.scheduleWindowSave() })
+			})
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), shrinky).Children(commitsAndRight)
+		})
 	})
 }
 

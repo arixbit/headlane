@@ -346,7 +346,7 @@ func TestDeepen5RowHeightAndRefLabel(t *testing.T) {
 		t.Fatalf("compact row height = %d", got)
 	}
 	for _, density := range []string{"", "comfortable", "cozy"} {
-		if got := (Deepen5Settings{RowDensity: density}).RowHeight(); got != 24 {
+		if got := (Deepen5Settings{RowDensity: density}).RowHeight(); got != 26 {
 			t.Fatalf("density %q row height = %d", density, got)
 		}
 	}

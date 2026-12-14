@@ -42,7 +42,7 @@ func TestDefaultFrameIsLogTabCommitToolWindow(t *testing.T) {
 		t.Fatalf("leftTool = %q, want commit", a.leftTool.Peek())
 	}
 	for _, want := range []string{
-		"Log", "Branches", "Commits", "Changed Files", "Commit Details",
+		"Log", "Branches", "Changed Files", "Commit Details",
 		"Commit", "Changes", "Unversioned Files  1",
 		"main  second commit", "git.go", "with a body",
 	} {
@@ -255,6 +255,13 @@ func TestClickProjectFileOpensSourceTabAndSave(t *testing.T) {
 func TestBranchesPaneFilterAndHide(t *testing.T) {
 	a := NewApp(makeRepo(t))
 	tt := ui.NewTester(a.View, 1642, 1015)
+	tt.Frame()
+	if a.branchesPane.Peek() {
+		t.Fatal("Branches should start collapsed")
+	}
+	if err := tt.Click("Show Branches pane"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if !tt.HasText("Local") || !tt.HasText("main ✓") {
 		t.Errorf("branches pane missing local main; texts=%q", tt.Texts())

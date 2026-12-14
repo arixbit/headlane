@@ -65,7 +65,7 @@ func TestMainPageShowsRealRepo(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1642, 1015)
 	for _, want := range []string{
-		"Commit", "Project", "Log", "Branches", "Commits",
+		"Commit", "Project", "Log", "Branches",
 		"Changed Files", "Commit Details",
 		"2 commits", "Commit and Push…",
 		"main  second commit", // branch label + real subject

@@ -385,13 +385,13 @@ func (s Deepen5Settings) GraphColors() []string {
 }
 
 // RowHeight is the Log row height in pixels for the configured
-// density: 20 compact, 24 otherwise (comfortable, "", or
+// density: 20 compact, 26 otherwise (comfortable, "", or
 // anything unrecognised).
 func (s Deepen5Settings) RowHeight() int {
 	if cleanEnum(s.RowDensity, "comfortable", "compact") == "compact" {
 		return 20
 	}
-	return 24
+	return 26
 }
 
 // RefLabel renders a ref name under the configured style:
