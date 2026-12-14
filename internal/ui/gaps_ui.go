@@ -662,7 +662,6 @@ func (a *App) applyWindowState() {
 		a.pendingActiveTab = ws.ActiveTab
 		a.pendingTabsRepo = ws.RepoPath
 		a.pendingLeftTool = ws.LeftTool
-		a.pendingBranchesPane = ws.BranchesPane
 		a.pendingCommitGroupDir = ws.CommitGroupByDir
 	}
 	if ws.BranchesWidth >= 150 && ws.BranchesWidth <= 420 {
@@ -718,17 +717,14 @@ func (a *App) SaveWindowState() {
 	if leftTool == "" {
 		leftTool = "none"
 	}
-	branchesPane := "hide"
-	if a.branchesPane.Peek() {
-		branchesPane = "show"
-	}
+
 	ws := &config.WindowState{
 		Width: a.winW, Height: a.winH,
 		LeftWidth: a.leftW.Peek(), LeftSplit: a.leftSplit.Peek(),
 		RightPct: a.rightPct.Peek(), DetailPct: a.detailPct.Peek(),
 		Tab: a.leaf.Peek(), SelectedCommit: a.selected.Peek(),
 		LeftTool: leftTool, EditorTabs: a.tabStates(),
-		ActiveTab: a.activeTab.Peek(), BranchesPane: branchesPane,
+		ActiveTab:        a.activeTab.Peek(),
 		BranchesWidth:    a.branchesW.Peek(),
 		CommitGroupByDir: a.commitGroupByDir.Peek(),
 	}
@@ -741,7 +737,7 @@ func (a *App) SaveWindowState() {
 		old := a.settings.Window
 		ws.RepoPath = old.RepoPath
 		ws.EditorTabs, ws.ActiveTab = old.EditorTabs, old.ActiveTab
-		ws.LeftTool, ws.BranchesPane = old.LeftTool, old.BranchesPane
+		ws.LeftTool = old.LeftTool
 		ws.CommitGroupByDir = old.CommitGroupByDir
 		if ws.SelectedCommit == "" {
 			ws.SelectedCommit = old.SelectedCommit

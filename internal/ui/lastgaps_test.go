@@ -308,8 +308,8 @@ func TestPresentationSettingsPersistAndMenuLanguage(t *testing.T) {
 	}
 	// Compact refs reach the Log description.
 	desc := a.description(git.Commit{
-		Subject: "work", Refs: "HEAD -> main, origin/feature/x"})
-	if strings.Contains(desc, "origin/") || !strings.Contains(desc, "feature/x") {
+		Subject: "work", Refs: "HEAD -> feature/x, origin/feature/x, hidden"})
+	if strings.Contains(desc, "origin/") || strings.Contains(desc, "hidden") || !strings.Contains(desc, "feature/x") {
 		t.Errorf("compact description = %q", desc)
 	}
 }

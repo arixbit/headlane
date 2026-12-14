@@ -126,7 +126,6 @@ type App struct {
 	pendingActiveTab      string
 	pendingTabsRepo       string
 	pendingLeftTool       string
-	pendingBranchesPane   string
 	pendingCommitGroupDir bool
 
 	msg  *ui.Signal[string]
@@ -1490,14 +1489,11 @@ func (a *App) load() {
 				a.leftTool.Set(a.pendingLeftTool)
 			}
 		}
-		if a.pendingBranchesPane != "" {
-			a.branchesPane.Set(a.pendingBranchesPane == "show")
-		}
 		a.commitGroupByDir.Set(a.pendingCommitGroupDir)
 		a.rebuildChangeRows()
 	}
 	a.pendingTabs, a.pendingActiveTab, a.pendingTabsRepo = nil, "", ""
-	a.pendingLeftTool, a.pendingBranchesPane = "", ""
+	a.pendingLeftTool = ""
 	a.startWatcher()
 	a.maybeAutoRefreshIndex()
 	a.recordRecent(repo.Root)
@@ -2134,7 +2130,7 @@ func (a *App) View() {
 	ui.Watch(func() string {
 		return fmt.Sprint(a.leftW.Get(), a.leftSplit.Get(), a.rightPct.Get(),
 			a.detailPct.Get(), a.selected.Get(), a.leaf.Get(),
-			a.leftTool.Get(), a.activeTab.Get(), a.branchesPane.Get(),
+			a.leftTool.Get(), a.activeTab.Get(),
 			a.branchesW.Get(), a.comparePct.Get(), a.commitGroupByDir.Get(),
 			len(a.tabs.Get()))
 	}, func(_, _ string) { a.scheduleWindowSave() })
@@ -2660,12 +2656,12 @@ func (a *App) description(c git.Commit) string {
 		labels = append(labels, c.StashRef)
 	}
 	for _, ref := range strings.Split(c.Refs, ", ") {
-		ref = strings.TrimPrefix(ref, "HEAD -> ")
-		if ref == "" || ref == "HEAD" {
+		// Other branch names belong in the branch picker, not the subject.
+		if !strings.HasPrefix(ref, "HEAD -> ") && !strings.HasPrefix(ref, "tag: ") {
 			continue
 		}
 		labels = append(labels, a.d5s().settings.RefLabel(
-			config.CompactRefLabel(ref, a.settings.CompactRefs)))
+			config.CompactRefLabel(strings.TrimPrefix(ref, "HEAD -> "), a.settings.CompactRefs)))
 	}
 	if len(labels) == 0 {
 		return c.Subject

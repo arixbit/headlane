@@ -345,3 +345,57 @@ func tabStatesForTest() []config.EditorTabState {
 		{Kind: "merge", Path: "README.md"},
 	}
 }
+
+func TestBranchesRequireClickAfterRestore(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("HEADLANE_CONFIG", cfg)
+	dir := makeRepo(t)
+	runGit(t, dir, "branch", "other-hidden")
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config.Default()
+	settings.Window = &config.WindowState{RepoPath: root, BranchesPane: "show", BranchesWidth: 240}
+	if err := settings.SaveTo(cfg); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(dir)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if a.branchesPane.Peek() || tt.HasText("other-hidden") || a.branchesW.Peek() != 240 {
+		t.Errorf("old window state exposed branches or lost width")
+	}
+	if !a.branchesPane.Peek() {
+		if err := tt.Click("Show Branches pane"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if !tt.HasText("Filter log to other-hidden") {
+		t.Fatal("branch not available after click")
+	}
+	a.load()
+	tt.Frame()
+	if !a.branchesPane.Peek() {
+		t.Fatal("refresh collapsed the open pane")
+	}
+	a.switchRepo(makeRepo(t))
+	tt.Frame()
+	if a.branchesPane.Peek() {
+		t.Error("new repository inherited an open pane")
+	}
+	a.d5s().settings.RepoLayouts[root] = config.RepoLayout{BranchesPane: "show", BranchesWidth: 250}
+	a.switchRepo(dir)
+	tt.Frame()
+	if a.branchesPane.Peek() || tt.HasText("other-hidden") || a.branchesW.Peek() != 250 {
+		t.Error("repository layout exposed branches or lost width")
+	}
+	if err := tt.Click("Branch main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("other-hidden") {
+		t.Error("branch missing from top bar popup")
+	}
+}

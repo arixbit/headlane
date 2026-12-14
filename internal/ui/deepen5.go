@@ -308,10 +308,7 @@ func (a *App) storeRepoLayout(root string) {
 	if leftTool == "" {
 		leftTool = "none"
 	}
-	branchesPane := "hide"
-	if a.branchesPane.Peek() {
-		branchesPane = "show"
-	}
+
 	d.settings.RepoLayouts[root] = config.RepoLayout{
 		Tab: a.leaf.Peek(), LeftSplit: a.leftSplit.Peek(),
 		RightPct: a.rightPct.Peek(), DetailPct: a.detailPct.Peek(),
@@ -319,7 +316,6 @@ func (a *App) storeRepoLayout(root string) {
 		LeftTool:         leftTool,
 		EditorTabs:       a.tabStates(),
 		ActiveTab:        a.activeTab.Peek(),
-		BranchesPane:     branchesPane,
 		BranchesWidth:    a.branchesW.Peek(),
 		CommitGroupByDir: a.commitGroupByDir.Peek(),
 	}
@@ -339,6 +335,11 @@ func (a *App) rememberRepoLayout(newRoot string) {
 	}
 	if d.lastRepoRoot != "" && d.lastRepoRoot != newRoot {
 		a.storeRepoLayout(d.lastRepoRoot)
+	}
+	// Branch visibility lasts only until the repository changes. Never
+	// reopen a saved branch list, including layouts from older versions.
+	if d.lastRepoRoot != newRoot {
+		a.branchesPane.Set(false)
 	}
 	if layout, ok := d.settings.RepoLayouts[newRoot]; ok && d.lastRepoRoot != newRoot {
 		if layout.LeftSplit > 0 {
@@ -364,7 +365,6 @@ func (a *App) rememberRepoLayout(newRoot string) {
 		a.pendingActiveTab = layout.ActiveTab
 		a.pendingTabsRepo = newRoot
 		a.pendingLeftTool = layout.LeftTool
-		a.pendingBranchesPane = layout.BranchesPane
 		a.pendingCommitGroupDir = layout.CommitGroupByDir
 		if layout.BranchesWidth >= 150 && layout.BranchesWidth <= 420 {
 			a.branchesW.Set(layout.BranchesWidth)
